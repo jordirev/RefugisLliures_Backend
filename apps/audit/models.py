@@ -3,7 +3,7 @@ Model d'`audit` (schema `audit`), docs/design/postgres-schema.md §2.24, §3, §
 
 `AuditLog` és el registre d'accés i accions (art. 32 RGPD / DSA). Només s'hi escriu (cap endpoint el llegeix) i és
 **immutable**: el rol `app` no té `UPDATE`. Les FK són `DO_NOTHING` + `db_constraint=False`: les restriccions reals
-(`ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED`), la RLS i els grants són a la migració. Les files `legal_hold` (CSAM)
+(`ON DELETE CASCADE`), la RLS i els grants són a les migracions. Les files `legal_hold` (CSAM)
 no cauen amb l'usuari: el *trigger* `users_detach_legal_hold` (`moderation.0001`) les desvincula.
 """
 from datetime import timedelta
@@ -47,7 +47,7 @@ class AuditLog(models.Model):
             # `audit_logs_metadata_ck` (objecte < 16 KiB) és a la migració (SQL pla)
         ]
         indexes = [
-            models.Index(fields=['expire_at'], name='audit_logs_expire_idx', condition=Q(legal_hold=False)),
+            models.Index(fields=['expire_at'], name='audit_logs_expire_idx'),
             models.Index(fields=['actor', '-created_at'], name='audit_logs_actor_idx'),
             models.Index(fields=['subject'], name='audit_logs_subject_idx', condition=Q(subject__isnull=False)),
         ]
