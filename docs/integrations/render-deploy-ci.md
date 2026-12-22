@@ -20,7 +20,7 @@ Variables (noms) a `env/.env.development` i `env/.env.production`: `SECRET_KEY, 
 ## GitHub Actions (`.github/workflows/`)
 | Workflow | Disparador | Què fa |
 |---|---|---|
-| `django.yml` | push/PR a `main`, `develop`, `migration` | Servei `postgis/postgis:18-3.6` → `apt-get install gdal-bin libgdal-dev postgresql-client` → Python 3.14 (`actions/setup-python@v5`) → `pip install tox` → *bootstrap* de la BD de proves (`scripts/dev/setup_local_postgres.sh`, amb `PGHOST=localhost`, `PG_START_CLUSTER=0`; exporta `TEST_DATABASE_URL_*` a `$GITHUB_ENV`) → `tox -e py` (pytest + coverage XML) → Codecov (`CODECOV_TOKEN`) → SonarQube scan (`SONAR_TOKEN`) |
+| `django.yml` | push a `main`, `develop`, `migration` i qualsevol PR | Servei `postgis/postgis:18-3.6` → `apt-get install gdal-bin libgdal-dev postgresql-client` → Python 3.14 (`actions/setup-python@v5`) → `pip install tox` → *bootstrap* de la BD de proves (`scripts/dev/setup_local_postgres.sh`, amb `PGHOST=localhost`, `PG_START_CLUSTER=0`; exporta `TEST_DATABASE_URL_*` a `$GITHUB_ENV`) → `tox -e py` (pytest + coverage XML) → Codecov (`CODECOV_TOKEN`) → SonarQube scan (`SONAR_TOKEN`) |
 | `ping-website.yml` | cron `*/9 * * * *` + manual | `curl` a `/swagger/`; falla si no és 200/301/302 |
 | `process-visits.yml` | cron `0 3 * * *` (UTC) + manual | GDAL + `pip install -r requirements.txt` → `python manage.py process_yesterday_visits` i, si la variable `PURGES_ENABLED` és `true`, les tres purgues; secrets `DATABASE_URL_APP`, `FIREBASE_SERVICE_ACCOUNT_KEY` i `PRODUCTION='true'` |
 
@@ -29,7 +29,7 @@ Variables (noms) a `env/.env.development` i `env/.env.production`: `SECRET_KEY, 
 - El *bootstrap* de la BD de proves escriu la sortida de l'script a un fitxer (`$RUNNER_TEMP/pg.env`) abans de fer `eval`, de manera que si falla **el pas falla en veu alta** (dins d'`eval "$(...)"` l'error s'ignoraria i els tests caurien a SQLite sense avisar), i després comprova que `TEST_DATABASE_URL_APP` i `TEST_DATABASE_URL_MIGRATOR` no són buides **[FET]**.
 - GDAL/GEOS són necessaris perquè `django.contrib.gis` sempre és actiu (vegeu [neon.md](neon.md)).
 - `tox.ini` té `passenv = TEST_DATABASE_URL_APP, TEST_DATABASE_URL_MIGRATOR`: sense això tox no hi passaria les variables i els tests de BD se saltarien/fallarien.
-- La branca d'integració `migration` és als dos disparadors (`push` i `pull_request`) perquè les PR de cada chunk (`migracio/<chunk>` → `migration`) passin la CI.
+- Les PR passen la CI sigui quina sigui la branca base, també les encadenades (una PR que parteix d'una altra).
 
 ## SonarCloud (`sonar-project.properties`)
 `projectKey=jordirev_RefugisLliures_Backend`, `organization=jordirev`, `sources=api,apps`, coverage de `coverage.xml` (tox: `--cov=api --cov=apps`; `.coveragerc` també amb `source = api, apps`). Exclou tests, settings, urls, `__init__`, i del coverage també `services/**` i `utils/**`.
