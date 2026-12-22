@@ -47,10 +47,10 @@ def media_to_dict(media, presign):
     }
 
 
-def refuge_to_dict(refuge, links=None, media=None, visitors=None):
+def refuge_to_dict(refuge, media=None, visitors=None):
     """
-    Refugi (amb `amenities` ja carregades pel `select_related`) -> diccionari de la resposta.
-    `links`: URLs ordenades; `media`: llista de `MediaItem` o `None`; `visitors`: llista d'UIDs o `None`.
+    Refugi del selector (amb `amenities` i `links_list` ja carregats) -> diccionari de la resposta.
+    `media`: llista de `MediaItem` o `None`; `visitors`: llista d'UIDs o `None`.
     """
     try:
         amenities = refuge.amenities
@@ -64,7 +64,7 @@ def refuge_to_dict(refuge, links=None, media=None, visitors=None):
         'places': refuge.places,
         'info_comp': {f: int(bool(getattr(amenities, f, False))) for f in RefugeAmenities.AMENITY_FIELDS},
         'description': refuge.description,
-        'links': list(links if links is not None else getattr(refuge, 'links_list', None) or []),
+        'links': list(getattr(refuge, 'links_list', None) or []),
         'type': refuge.type_id,
         'modified_at': refuge.modified_at.isoformat() if refuge.modified_at else None,
         'region': refuge.region,

@@ -74,7 +74,7 @@ def get_refuge_media(refuge_id, viewer_uid: Optional[str] = None, is_admin: bool
 def get_visitor_uids_by_refuge(refuge_ids: Iterable) -> dict:
     """
     UIDs dels visitants de diversos refugis en 1 consulta (cerca amb filtres d'un admin; evita l'N+1 de R8):
-    `{refuge_id: [uid, ...]}` amb el mateix ordre que `get_visitor_uids`; un refugi sense visitants no hi surt.
+    `{refuge_id: [uid, ...]}` per ordre de visita; un refugi sense visitants no hi surt.
     """
     out = {}
     rows = (VisitedRefuge.objects.filter(refuge_id__in=list(refuge_ids))
@@ -93,8 +93,7 @@ def get_visitor_uids(refuge_id) -> list:
     pk = parse_refuge_id(refuge_id)
     if pk is None:
         return []
-    return list(VisitedRefuge.objects.filter(refuge_id=pk).order_by('created_at', 'user_id')
-                .values_list('user_id', flat=True))
+    return get_visitor_uids_by_refuge([pk]).get(pk, [])
 
 
 def get_media_by_key(refuge_id, key: str) -> Optional[RefugeMedia]:
