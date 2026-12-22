@@ -5,8 +5,8 @@ Contracte:
 - Comanda a `apps/uploads/management/commands/purge_upload_intents.py`; delega en
   `apps.uploads.services.purge_expired_intents(batch_size=1000) -> int` (intents esborrats), que s'executa amb
   `system_context()` propi (no hi ha usuari: es pot cridar sense cap context de RLS).
-- Esborra els intents amb `expire_at < now()` (qualsevol estat) en lots de 1.000 (`DELETE … WHERE id IN (SELECT … LIMIT
-  1000)`), fins que no en queda cap; conserva els no caducats.
+- Esborra els intents amb `expire_at < now()` (qualsevol estat) en lots de 1.000 (`DELETE … = ANY(ARRAY(SELECT … LIMIT
+  1000))`), fins que no en queda cap; conserva els no caducats.
 - Sortida: «Intents de pujada purgats: N».
 - Si falla: `CommandError` (codi de sortida != 0, com D28) amb un missatge fix (sense el text de l'excepció), traça al log.
 - No toca R2 (el lifecycle de `quarantine/` ja l'esborra al cap d'1 dia) ni cap altra taula.
@@ -21,6 +21,7 @@ from django.core.management.base import CommandError
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from apps.core.rls import system_context
 from apps.experiences.tests.helpers import make_experience
 from apps.uploads.tests.helpers import intent_ids, make_intent, sql
 
@@ -77,6 +78,19 @@ def test_esborra_per_lots_de_1000(world):
     deletes = [x['sql'] for x in q.captured_queries if x['sql'].lstrip().upper().startswith('DELETE')]
     assert 3 <= len(deletes) <= 4, len(deletes)                                   # 1000 + 1000 + 500 (+ un lot buit)
     assert intent_ids() == [keep]
+
+
+def test_el_lot_es_respecta_amb_qualsevol_pla(world):
+    """Amb un *nested loop* (el tria si la taula té estadístiques de buida), `IN (... LIMIT n)` no limita."""
+    from apps.uploads import services
+    for i in range(5):
+        make_intent('u1', 'avatar', **EXPIRED)
+    with connection.cursor() as cur:
+        for node in ('hashjoin', 'mergejoin', 'hashagg', 'sort', 'material'):
+            cur.execute(f'SET LOCAL enable_{node} = off')
+        with system_context():
+            cur.execute(services.PURGE_SQL, [2])
+            assert cur.rowcount == 2
 
 
 def test_funciona_sense_context_de_rls(world):

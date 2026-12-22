@@ -33,18 +33,14 @@ SHA = '5a' * 32
 
 
 def force_hash(sha256=None, phash=None):
-    """`ModerationService.check` real, però amb el hash del contingut substituït (el de la llista)."""
-    from apps.moderation.moderation_service import ModerationService
-    original = ModerationService.check
+    """`selectors.hash_match` real, però amb el hash del contingut substituït (el de la llista)."""
+    from apps.moderation import selectors
+    original = selectors.hash_match
 
-    def check(self, media):
-        if sha256 is not None:
-            media.sha256 = sha256
-        if phash is not None:
-            media.phash = phash
-        return original(self, media)
+    def hash_match(**hashes):
+        return original(sha256=sha256 or hashes['sha256'], phash_hex=phash or hashes['phash_hex'])
 
-    return patch.object(ModerationService, 'check', check)
+    return patch.object(selectors, 'hash_match', hash_match)
 
 
 def blocked_upload(client, world, r2store, uid_claims='u1', target='refuge'):
