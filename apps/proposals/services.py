@@ -30,6 +30,7 @@ from django.db import IntegrityError, transaction
 from apps.uploads.media import r2_media_service
 from apps.core.timezone_utils import get_madrid_timezone
 from apps.core.db_functions import TransactionNow
+from apps.core.ids import parse_uuid
 from apps.core.rls import system_context
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia
@@ -134,7 +135,7 @@ def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: O
 
 def _lock_pending(proposal_id) -> RefugeProposal:
     """La proposta pendent bloquejada `FOR UPDATE`; si no hi és, 404 o 409 segons el seu estat (2n `SELECT` sense bloqueig)."""
-    pk = refuge_selectors.parse_refuge_id(proposal_id)
+    pk = parse_uuid(proposal_id)
     if pk is None:
         raise ProposalNotFound('Proposal not found')
     proposal = RefugeProposal.objects.select_for_update().filter(pk=pk, status=Status.PENDING).first()

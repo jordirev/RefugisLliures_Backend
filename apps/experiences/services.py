@@ -14,6 +14,7 @@ from django.db import IntegrityError, connection, transaction
 
 from apps.uploads.media import r2_media_service
 from apps.core.db_functions import TransactionNow
+from apps.core.ids import parse_uuid
 from apps.core.rls import system_context
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import RefugeMedia
@@ -60,7 +61,7 @@ def _insert_checked(**fields) -> Experience:
 
 def create_experience(*, refuge_id, creator_uid: str, comment: str, condition: int) -> Experience:
     """Crea l'experiència (existència del refugi + `INSERT … RETURNING`); el *trigger* vota a la mitjana del refugi."""
-    pk = selectors.parse_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound('Refuge not found')
     return _insert_checked(refuge_id=pk, creator_id=creator_uid, comment=comment, condition=condition)

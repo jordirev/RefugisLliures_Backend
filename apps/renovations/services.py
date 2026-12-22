@@ -11,6 +11,7 @@ from typing import Optional
 
 from django.db import IntegrityError, connection, transaction
 
+from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import get_madrid_today
 from apps.refuges import selectors as refuge_selectors
 
@@ -122,7 +123,7 @@ def _lock_member(renovation_pk, member_uid: str) -> None:
 
 
 def _renovation_pk(renovation_id):
-    pk = selectors.parse_renovation_id(renovation_id)
+    pk = parse_uuid(renovation_id)
     if pk is None:
         raise RenovationNotFound()
     return pk
@@ -147,7 +148,7 @@ def create_renovation(uid: str, *, refuge_id, ini_date, fin_date, description: s
     Crea la reforma i el seu enllaç a la mateixa transacció (el *constraint trigger* diferit exigeix l'enllaç).
     `RefugeNotFound`, `OverlappingRenovation` (comprovació prèvia sota bloqueig; l'`EXCLUDE` de la BD hi és de reserva).
     """
-    pk = refuge_selectors.parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound()
     with transaction.atomic():

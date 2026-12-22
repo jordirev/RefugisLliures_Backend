@@ -6,26 +6,16 @@ Una consulta per cas d'ús i **sense cache**. Cada reforma duu dues anotacions:
 - `group_link`: `LEFT JOIN` a `renovation_group_links`; la RLS el deixa a `None` a qui no és creador, participant ni
   admin (el serializer n'omet la clau). `expelled_uids` no es llegeix mai.
 """
-import uuid
 from typing import Optional
 
 from django.contrib.postgres.expressions import ArraySubquery
 from django.db.models import F, OuterRef
 
+from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import get_madrid_today
 from apps.refuges import selectors as refuge_selectors
 
 from .models import Renovation, RenovationParticipant
-
-
-def parse_renovation_id(value) -> Optional[uuid.UUID]:
-    """Els IDs són UUID; qualsevol altra cosa (p. ex. un ID antic de Firestore) no existeix (404, no 500)."""
-    if isinstance(value, uuid.UUID):
-        return value
-    try:
-        return uuid.UUID(str(value)) if value is not None else None
-    except (ValueError, AttributeError, TypeError):
-        return None
 
 
 def annotated():
@@ -38,7 +28,7 @@ def annotated():
 
 def get_renovation(renovation_id) -> Optional[Renovation]:
     """Reforma anotada (1 consulta) o `None` si no existeix o l'ID no és un UUID."""
-    pk = parse_renovation_id(renovation_id)
+    pk = parse_uuid(renovation_id)
     return annotated().filter(pk=pk).first() if pk else None
 
 
@@ -52,7 +42,7 @@ def list_refuge_renovations(refuge_id, active_only: bool = False) -> Optional[li
     Reformes d'un refugi per `(ini_date, id)`; només les vigents si `active_only`. `None` si el refugi no existeix
     (o l'ID no és un UUID). 2 consultes: existència del refugi + dades (cal per distingir «sense reformes» de «404»).
     """
-    pk = refuge_selectors.parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         return None
     qs = annotated().filter(refuge_id=pk)

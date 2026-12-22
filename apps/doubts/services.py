@@ -10,6 +10,7 @@ from typing import Optional
 
 from django.db import IntegrityError, connection, transaction
 
+from apps.core.ids import parse_uuid
 from apps.refuges import selectors as refuge_selectors
 
 from . import selectors
@@ -65,7 +66,7 @@ def _insert_checked(model, **fields):
 
 def create_doubt(*, refuge_id, creator_uid: str, message: str) -> Doubt:
     """Crea un dubte (2 consultes: existència del refugi + `INSERT … RETURNING`); `created_at` el posa la BD."""
-    pk = selectors.parse_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound('Refuge not found')
     doubt = _insert_checked(Doubt, refuge_id=pk, creator_id=creator_uid, message=message)

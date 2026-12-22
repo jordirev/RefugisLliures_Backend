@@ -13,6 +13,7 @@ from django.db import connection
 from django.db.models import OuterRef, Subquery
 from django.db.models.functions import JSONObject
 
+from apps.core.ids import parse_uuid
 from apps.refuges.models import RefugeMedia
 
 from .models import FavouriteRefuge, UserAccount, UserAvatar, UserPublicProfile, VisitedRefuge
@@ -89,9 +90,8 @@ def first_visible_media(refuge_ids: list) -> dict:
 
 def get_refuge_with_first_media(refuge_id):
     """`(refuge, first_media | None)` d'un refugi (2 consultes) o `None` si no existeix."""
-    from apps.refuges.selectors import parse_refuge_id
     from apps.refuges.models import Refuge
-    pk = parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     refuge = Refuge.objects.filter(pk=pk).first() if pk else None
     if refuge is None:
         return None

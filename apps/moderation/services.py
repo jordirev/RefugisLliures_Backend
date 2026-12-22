@@ -23,6 +23,7 @@ from django.db.models.functions import Now
 from apps.uploads.media import r2_media_service
 from apps.accounts import services as account_services
 from apps.audit import services as audit
+from apps.core.ids import parse_uuid
 from apps.core.purge import purge_in_batches
 from apps.core.rls import system_context
 from apps.refuges import selectors as refuge_selectors
@@ -82,13 +83,6 @@ def _constraint_name(exc: IntegrityError) -> Optional[str]:
     return getattr(getattr(exc.__cause__, 'diag', None), 'constraint_name', None)
 
 
-def _parse_uuid(value) -> Optional[uuid.UUID]:
-    try:
-        return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
-    except (ValueError, AttributeError, TypeError):
-        return None
-
-
 def _opt_str(value) -> Optional[str]:
     return str(value) if value else None
 
@@ -104,7 +98,7 @@ def create_report(*, reporter_uid: str, refuge_id, media_key: str, reason: str,
 
     Raises: `RefugeNotFound`, `MediaNotFound`, `OwnMedia`, `AlreadyReported`.
     """
-    refuge_pk = refuge_selectors.parse_refuge_id(refuge_id)
+    refuge_pk = parse_uuid(refuge_id)
     if refuge_pk is None or not refuge_selectors.refuge_exists(refuge_pk):
         raise RefugeNotFound()
     if media_key.startswith(HOLD_PREFIX):            # evidència retinguda: no és pública
@@ -217,7 +211,7 @@ def resolve_report(*, report_id, action: str, statement: str, admin_uid: str) ->
 
     Raises: `ReportNotFound`, `AlreadyResolved`, `EvidenceHoldError`.
     """
-    pk = _parse_uuid(report_id)
+    pk = parse_uuid(report_id)
     report = MediaReport.objects.filter(pk=pk).first() if pk else None
     if report is None:
         raise ReportNotFound()
@@ -305,7 +299,7 @@ def register_upload_block(*, uid: str, refuge_id, hold_key: str, upload_id: str,
     a la denúncia i auditoria `legal_hold` (`hash_block` i `user_blocked`, actor sistema, sense l'UID a les metadades).
     El bloqueig de l'usuari i el moviment de l'evidència els fa qui crida. Retorna l'`id` de la denúncia.
     """
-    refuge_pk = refuge_selectors.parse_refuge_id(refuge_id) if refuge_id else None
+    refuge_pk = parse_uuid(refuge_id) if refuge_id else None
     with system_context():            # escriptura creuada: denúncia automàtica i avís per a un altre usuari (§2.20)
         report = MediaReport.objects.create(
             refuge_id=refuge_pk, media_key=hold_key, reason=CSAM_REASON, priority=ReportPriority.HIGH,

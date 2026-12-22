@@ -19,6 +19,7 @@ from firebase_admin import auth as firebase_auth
 from apps.audit import services as audit
 from apps.uploads.media import r2_media_service
 from apps.core.age_utils import is_old_enough
+from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import get_madrid_timezone
 from apps.core.rls import rls_context, system_context
 from apps.experiences.models import Experience
@@ -153,7 +154,7 @@ def confirm_age(uid: str, birth_date: date) -> None:
 # ---------- Preferits i visitats ----------
 
 def _refuge_pk(refuge_id) -> uuid.UUID:
-    pk = refuge_selectors.parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound(f'Refugi amb ID {refuge_id} no trobat')
     return pk
