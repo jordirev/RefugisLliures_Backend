@@ -13,9 +13,11 @@ continua pendent.
   `description: null` -> `''`; `region`/`departement` `''` -> `NULL`.
 - `condition` present (create o update) **reinicia** la mitjana del refugi (§2.9): `c = valor`, `n = 1`,
   `condition_reset_at = now()`; absent o `null`, no la toca.
-- `delete`: la proposta es marca aprovada, es rebutgen les altres pendents del refugi (`CHECK refuge_ref_ck`, §2.18),
-  es llegeixen les claus d'R2 dels seus mitjans amb `system_context()`, s'esborra el refugi amb **un sol `DELETE`**
-  (la BD cascadeja amb els privilegis del propietari, §8.5) i s'esborren els fitxers d'R2; si R2 falla es desfà tot.
+- `delete`: la proposta es marca aprovada, es rebutgen les altres pendents del refugi (`CHECK refuge_ref_ck`, §2.18), es
+  bloqueja el refugi `FOR UPDATE` (cap proposta ni mitjà nou s'hi pot afegir entremig), es tornen a rebutjar les
+  arribades mentrestant, es llegeixen les claus d'R2 dels seus mitjans amb `system_context()`, s'esborra el refugi amb
+  **un sol `DELETE`** (la BD cascadeja amb els privilegis del propietari, §8.5) i s'esborren els fitxers d'R2; si R2
+  falla es desfà tot.
 """
 import logging
 from typing import Optional
@@ -78,8 +80,7 @@ class MediaStorageError(Exception):
 
 def _snapshot(refuge: Refuge) -> dict:
     """El refugi en forma d'API (la del detall) sense `visitors` ni mitjans: foto històrica immutable."""
-    data = RefugiSerializer(refuge_to_dict(refuge)).data         # sense `is_authenticated`: no hi surten ni `visitors` ni mitjans
-    return {key: value for key, value in dict(data).items() if key not in ('visitors', 'images_metadata')}
+    return dict(RefugiSerializer(refuge_to_dict(refuge)).data)   # sense `is_authenticated`: ni `visitors` ni mitjans
 
 
 def find_possible_duplicates(payload: dict) -> list:
@@ -205,7 +206,7 @@ def _apply_create(proposal: RefugeProposal):
     return refuge.pk
 
 
-def _apply_update(proposal: RefugeProposal):
+def _apply_update(proposal: RefugeProposal) -> None:
     payload = proposal.payload
     columns = _refuge_columns(payload)
     columns['modified_at'] = _madrid_date(proposal.created_at)
@@ -217,7 +218,6 @@ def _apply_update(proposal: RefugeProposal):
             RefugeAmenities.objects.create(refuge_id=proposal.refuge_id, **flags)
     if 'links' in payload:
         _replace_links(proposal.refuge_id, payload['links'] or [])
-    return proposal.refuge_id
 
 
 def _delete_files(service, keys: list, what: str) -> list:
@@ -241,15 +241,26 @@ def _own_keys(refuge_id, keys: list) -> list:
 
 
 def _apply_delete(proposal: RefugeProposal, media_service=None):
-    """Esborra el refugi (un sol `DELETE`) i els seus fitxers d'R2; retorna les miniatures a esborrar després del `COMMIT`."""
+    """
+    Esborra el refugi (un sol `DELETE`) i els seus fitxers d'R2; retorna les miniatures, que s'esborren fora del
+    savepoint de l'aprovació.
+    """
     refuge_id = proposal.refuge_id
-    # Les altres pendents del refugi es rebutgen abans (si no, el `SET NULL` violaria `refuge_ref_ck`).
-    RefugeProposal.objects.filter(refuge_id=refuge_id, status=Status.PENDING).exclude(pk=proposal.pk).update(
-        status=Status.REJECTED, reviewed_at=TransactionNow(), rejection_reason=DELETED_REASON, reviewer=None)
+
+    def reject_pending():            # si en quedés cap de pendent, el `SET NULL` del `DELETE` violaria `refuge_ref_ck`
+        RefugeProposal.objects.filter(refuge_id=refuge_id, status=Status.PENDING).exclude(pk=proposal.pk).update(
+            status=Status.REJECTED, reviewed_at=TransactionNow(), rejection_reason=DELETED_REASON, reviewer=None)
+
+    # Primer les propostes i després el refugi: el mateix ordre de bloqueig que l'aprovació d'un `update` (cap deadlock).
+    reject_pending()
+    # `FOR UPDATE` espera els `INSERT` en vol (la seva FK té `KEY SHARE` del refugi) i atura els nous: un cop agafat, ja
+    # es veuen totes les propostes i els mitjans que hi pengen.
+    if not Refuge.objects.select_for_update().filter(pk=refuge_id).exists():
+        raise RefugeNotFound('Refuge does not exists')
+    reject_pending()
     with system_context():           # tots els mitjans, també els amagats i els d'altres usuaris o d'experiències
         rows = list(RefugeMedia.objects.filter(refuge_id=refuge_id).values_list('key', 'thumb_key'))
-    if not Refuge.objects.filter(pk=refuge_id).delete()[0]:
-        raise RefugeNotFound('Refuge does not exists')
+    Refuge.objects.filter(pk=refuge_id).delete()
     keys = _own_keys(refuge_id, [key for key, _ in rows])
     thumbs = _own_keys(refuge_id, [thumb for _, thumb in rows if thumb])
     if keys:
@@ -259,7 +270,7 @@ def _apply_delete(proposal: RefugeProposal, media_service=None):
     return thumbs
 
 
-def approve_proposal(*, proposal_id, reviewer_uid: str, media_service=None) -> RefugeProposal:
+def approve_proposal(*, proposal_id, reviewer_uid: str, media_service=None) -> None:
     """
     Aprova la proposta i n'aplica l'acció, tot en una transacció. `ProposalNotFound`, `ProposalAlreadyReviewed`,
     `LinkAlreadyUsed` (cap canvi), `MediaStorageError` (R2 caigut en un `delete`: cap canvi).
@@ -267,22 +278,18 @@ def approve_proposal(*, proposal_id, reviewer_uid: str, media_service=None) -> R
     thumbs = []
     with transaction.atomic():
         proposal = _lock_pending(proposal_id)
-        new_refuge_id = proposal.refuge_id
+        refuge_id = proposal.refuge_id
         if proposal.action == Action.CREATE:
-            new_refuge_id = _apply_create(proposal)
+            refuge_id = _apply_create(proposal)
         elif proposal.action == Action.UPDATE:
             _apply_update(proposal)
         # La proposta passa a aprovada abans d'esborrar el refugi: la resta de pendents d'aquell refugi es rebutgen a part.
         updated = RefugeProposal.objects.filter(pk=proposal.pk, status=Status.PENDING).update(
-            status=Status.APPROVED, reviewer_id=reviewer_uid, reviewed_at=TransactionNow(), refuge_id=new_refuge_id)
+            status=Status.APPROVED, reviewer_id=reviewer_uid, reviewed_at=TransactionNow(), refuge_id=refuge_id)
         if updated != 1:
             raise ProposalAlreadyReviewed(Status.APPROVED)
         if proposal.action == Action.DELETE:
             thumbs = _apply_delete(proposal, media_service)
-        proposal.status, proposal.reviewer_id, proposal.refuge_id = Status.APPROVED, reviewer_uid, new_refuge_id
-        if proposal.action == Action.DELETE:
-            proposal.refuge_id = None
-        proposal.refresh_from_db(fields=['reviewed_at'])
     if thumbs:                      # miniatures: si falla només queden fitxers orfes
         service = media_service or r2_media_service.get_refugi_media_service()
         try:
@@ -291,16 +298,12 @@ def approve_proposal(*, proposal_id, reviewer_uid: str, media_service=None) -> R
             failed = thumbs
         if failed:
             logger.warning('Miniatures òrfenes a R2: %d fitxers', len(failed))
-    return proposal
 
 
-def reject_proposal(*, proposal_id, reviewer_uid: str, reason: Optional[str] = None) -> RefugeProposal:
+def reject_proposal(*, proposal_id, reviewer_uid: str, reason: Optional[str] = None) -> None:
     """Rebutja la proposta (no s'aplica res); sense motiu, `rejection_reason` queda a `NULL`."""
     with transaction.atomic():
         proposal = _lock_pending(proposal_id)
         RefugeProposal.objects.filter(pk=proposal.pk, status=Status.PENDING).update(
             status=Status.REJECTED, reviewer_id=reviewer_uid, reviewed_at=TransactionNow(),
             rejection_reason=reason or None)
-        proposal.status, proposal.reviewer_id, proposal.rejection_reason = Status.REJECTED, reviewer_uid, reason or None
-        proposal.refresh_from_db(fields=['reviewed_at'])
-    return proposal

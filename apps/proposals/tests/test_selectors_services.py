@@ -6,14 +6,13 @@ puguin fer `patch('apps.proposals.services.x')`.
 selectors (lectures; sense cache; la RLS filtra: propi o admin)
 - `list_proposals(*, status=None, refuge_id=None, creator_uid=None) -> list[RefugeProposal]`
       1 consulta, `(created_at DESC, id DESC)`; `refuge_id` no UUID -> `[]`
-- `get_proposal(proposal_id) -> RefugeProposal | None`        1 consulta; id no UUID -> `None`
 
 services (escriptures; excepcions de domini, cap tupla; s'executen dins `rls_context` de l'actor)
 - excepcions: `RefugeNotFound` (update/delete d'un refugi inexistent), `ProposalNotFound`, `ProposalAlreadyReviewed`
   (amb `.status`), `LinkAlreadyUsed` (un enllaç del payload ja és d'un altre refugi: PK de `refuge_links`, R12)
 - `create_proposal(*, creator_uid, action, refuge_id=None, payload=None, comment=None) -> RefugeProposal`
-- `approve_proposal(*, proposal_id, reviewer_uid) -> RefugeProposal`      una sola `transaction.atomic()`
-- `reject_proposal(*, proposal_id, reviewer_uid, reason=None) -> RefugeProposal`
+- `approve_proposal(*, proposal_id, reviewer_uid) -> None`      una sola `transaction.atomic()`
+- `reject_proposal(*, proposal_id, reviewer_uid, reason=None) -> None`
 
 Semàntica (idèntica a l'actual, §2.18): `modified_at` = data (Madrid) de **creació** de la proposta; `info_comp` d'un
 `update` substitueix els 12 indicadors; `links` es substitueixen sencers; `coord` -> Point(long, lat); `condition`
@@ -120,22 +119,6 @@ def test_list_1_consulta(selectors, world):
     assert q.count == 1, q.queries
 
 
-def test_get_proposal(selectors, world):
-    pid = make_proposal(creator='u1', comment='hola')
-    with user('u1'):
-        p = selectors.get_proposal(pid)
-        assert str(p.pk) == pid and p.comment == 'hola' and p.creator_id == 'u1'
-        assert selectors.get_proposal(str(uuid.uuid4())) is None
-    with user('u2'):
-        assert selectors.get_proposal(pid) is None                                       # RLS
-
-
-@pytest.mark.parametrize('bad', BAD_IDS)
-def test_get_proposal_amb_id_invalid_es_none(selectors, world, bad):
-    with admin():
-        assert selectors.get_proposal(bad) is None
-
-
 # =================================== create_proposal ===================================
 
 def test_create_guarda_payload_sense_foto_ni_refugi(services, world):
@@ -175,6 +158,22 @@ def test_create_delete_sense_payload_i_amb_foto(services, refuge):
         p = services.create_proposal(creator_uid='u1', action='delete', refuge_id=str(refuge.pk), comment='allau')
     row = proposal_row(str(p.pk))
     assert row['payload'] is None and row['refuge_snapshot']['id'] == str(refuge.pk) and row['action'] == 'delete'
+
+
+def test_la_foto_d_un_refugi_amb_tots_els_camps_al_maxim_hi_cap(services, world):
+    """Cap refugi construït amb propostes vàlides pot superar els 64 KiB de `refuge_proposals_size_ck` (D39)."""
+    from apps.proposals import serializers as s
+    links = [f'https://a.test/{i}/'.ljust(s.URL_MAX_LENGTH, 'x') for i in range(s.MAX_LINKS)]
+    payload = new_payload(name='🏔' * 255, region='🏔' * 255, departement='🏔' * 255, links=links,
+                          description='🏔' * (s.DESCRIPTION_MAX_BYTES // 4))
+    serializer = s.CreateProposalSerializer(data={'action': 'create', 'payload': payload})
+    assert serializer.is_valid(), serializer.errors
+    pid = make_proposal(payload=serializer.validated_data['payload'])
+    approve(services, pid)
+    with user('u1'):
+        p = services.create_proposal(creator_uid='u1', action='update', refuge_id=new_refuge_id(pid),
+                                     payload={'places': 1})
+    assert proposal_row(str(p.pk))['refuge_snapshot']['links'] == links
 
 
 def test_la_foto_es_immutable_encara_que_el_refugi_canviï(services, refuge):
@@ -218,9 +217,9 @@ def test_approve_create_crea_refugi_amenities_i_enllacos(services, world):
     pid = make_proposal(payload=new_payload(description='Al costat del llac', region='Pirineus', departement='Lleida',
                                             links=['https://a.test/x', 'https://a.test/y']),
                         creator='u1', created_at=datetime(2025, 3, 4, 12, 0, tzinfo=dt_timezone.utc))
-    p = approve(services, pid)
+    approve(services, pid)
     rid = new_refuge_id(pid)
-    assert uuid7_ok(rid) and str(p.refuge_id) == rid
+    assert uuid7_ok(rid)
     s = refuge_state(rid)
     assert (s['name'], s['type'], s['altitude'], s['places']) == ('Refugi Nou', 'non gardé', 1800, 15)
     assert (s['long'], s['lat']) == pytest.approx((1.234, 42.567))               # Point(long, lat)

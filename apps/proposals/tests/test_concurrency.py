@@ -11,9 +11,10 @@ import json
 import threading
 
 import pytest
-from django.db import connections
+from django.db import connections, transaction
 
 from apps.core.rls import rls_context
+from apps.core.tests.concurrency import start_blocked
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.integration, pytest.mark.slow, pytest.mark.real_permissions]
 
@@ -191,3 +192,31 @@ def test_reinici_de_la_mitjana_contra_un_vot_d_experiencia_a_la_vegada(commit_wo
     results = run_parallel(django_db_blocker, [approve_job(services, pid), vote])
     assert [r[0] for r in results] == ['ok', 'ok'], results
     assert commit_world.state(rid) in {(3.0, 1), (1.5, 2)}
+
+
+def test_aprovar_un_delete_rebutja_una_proposta_que_s_estava_creant(commit_world, migrator_db, services):
+    """L'`INSERT` en vol no es veu al primer rebuig: el bloqueig del refugi l'espera i el segon rebuig l'agafa (PR9)."""
+    rid = commit_world.refuge()
+    delete = commit_world.proposal('delete', rid)
+    with transaction.atomic(using='migrator'):
+        late = commit_world.proposal('update', rid, {'places': 99})
+        locktype, finish = start_blocked(migrator_db, approve_job(services, delete))
+    assert locktype is not None and finish()[0] == 'ok', finish()
+    assert commit_world.count() == 0 and commit_world.row(delete)[0] == 'approved'
+    assert commit_world.row(late) == ('rejected', None, 'refuge has been deleted', None)
+
+
+def test_aprovar_un_delete_esborra_d_r2_un_mitja_que_s_estava_publicant(commit_world, migrator_db, services, r2):
+    """La confirmació d'una pujada en vol: el seu mitjà cau amb la cascada i el fitxer no pot quedar orfe a R2."""
+    rid = commit_world.refuge()
+    delete = commit_world.proposal('delete', rid)
+    key = f'refugis-lliures/{rid}/en-vol.webp'
+    with transaction.atomic(using='migrator'):
+        with migrator_db.cursor() as cur:
+            cur.execute('INSERT INTO refuges.refuge_media (key, refuge_id, creator_uid, media_type, content_type, '
+                        "rights_confirmed_at) VALUES (%s, %s, 'c1', 'image', 'image/webp', now())", [key, rid])
+            cur.execute('SET CONSTRAINTS ALL IMMEDIATE')           # com la publicació: agafa el `KEY SHARE` del refugi
+        locktype, finish = start_blocked(migrator_db, approve_job(services, delete))
+    assert locktype is not None and finish()[0] == 'ok', finish()
+    assert commit_world.count() == 0 and commit_world.count('refuges.refuge_media') == 0
+    assert r2.deleted_keys() == {key}
