@@ -132,7 +132,7 @@ El roadmap del Trello demana el mateix: comprovar si ja hi ha un refugi a prop o
 ### 4.2 Autenticació i autorització
 - [ ] Firebase Auth es manté; `verify_id_token(..., check_revoked=True)` almenys a les operacions sensibles: esborrar el compte, accions d'administrador (B9).
 - [ ] Comprovar la **propietat al controller** per a dubtes i respostes, com ja fan les experiències (C1).
-- [ ] Revisar els `permission_classes` de cada vista: el permís per defecte global és `AllowAny`.
+- [x] Revisar els `permission_classes` de cada vista: el permís per defecte global és `IsAuthenticated` i un test comprova que cada vista declara els seus.
 - [ ] Esborrat d'usuari: transacció a Postgres (cascades), després esborrar els objectes de R2 i després `auth.delete_user` a Firebase (M10). Ha de ser **idempotent i reintentable** (Cloud Tasks), perquè les tres peces no comparteixen una transacció.
 - [ ] Decidir la retenció de `audit_logs`, `moderation_notices` i l'anonimització de `reporter_uid` (I3).
 

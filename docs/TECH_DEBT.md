@@ -7,7 +7,7 @@
 
 | # | Problema | Evidència | Tipus |
 |---|---|---|---|
-| C1 | **(Parcialment RESOLT: experiències —chunk 7— i dubtes/respostes —chunk 6— comproven la propietat al service, 403 `not_owner` + RLS; la resta, pendent)** **Permisos d'objecte inoperants**: `has_object_permission` mai s'executa (no s'executarà mai a cap vista). Abans qualsevol usuari autenticat podia fer PATCH/DELETE de qualsevol experiència, dubte o resposta; ara les apps migrades ho comproven al service i la RLS ho reforça. No queda cap permís `Is*Creator` ni `IsOwnerOrReadOnly` a `apps/auth/permissions.py`. | `apps/auth/permissions.py`; cap `check_object_permissions` a `api/`; `apps/experiences/services.py: _check_owner` | FET |
+| C1 | **RESOLT**: **Permisos d'objecte inoperants** (`has_object_permission` mai s'executa). Abans qualsevol usuari autenticat podia fer PATCH/DELETE de qualsevol experiència, dubte o resposta; ara la propietat es comprova al service i la RLS ho reforça. No queda cap permís `Is*Creator` ni `IsOwnerOrReadOnly`. | `apps/{experiences,doubts}/services.py: _check_owner`, `apps/renovations/services.py`, `apps/refuges/services.py: delete_media` | FET |
 | C2 | **RESOLT (chunk 8)**: la doble aprovació d'una proposta era possible per la cache trencada. Ara l'aprovació és una transacció que bloqueja la proposta `FOR UPDATE … WHERE status = 'pending'` (`apps/proposals/services.py`); no hi ha cache de propostes. | `apps/proposals/services.py: approve_proposal`, `apps/proposals/tests/test_concurrency.py` | FET |
 
 ## Alt
@@ -49,7 +49,7 @@
 | B6 | ~~DAOs de llistes d'usuari retornen tuples truthy → el controller no detecta fallades.~~ **RESOLT (chunk 3)**: `UserDAO` eliminat; els services llancen excepcions de domini. | `apps/accounts/services.py` | FET |
 | B7 | **RESOLT** (models usen `logging`; `api/models/user.py` ja no existeix). Imports `from venv import logger` / `from asyncio.log import logger` als models. | `api/models/experience.py:9`, `api/models/refugi_lliure.py:4` | FET |
 | B8 | Codis HTTP diferents dels documentats a Swagger (media DELETE 200 vs 204, favorits POST 200 vs 201, visita DELETE 200). | vistes corresponents | FET (segons informe de fluxos) |
-| B9 | `verify_id_token` sense `check_revoked=True` → la branca `RevokedIdTokenError` mai s'activa. | `apps/auth/middleware.py:60,86` | FET + INFERÈNCIA (SDK) |
+| B9 | `verify_id_token` sense `check_revoked=True` → la branca `RevokedIdTokenError` mai s'activa. | `apps/auth/middleware.py` | FET + INFERÈNCIA (SDK) |
 | B10 | **RESOLT**: el token només es verifica al middleware; `FirebaseAuthentication` en passa l'usuari a DRF. | `apps/auth/middleware.py`, `apps/auth/authentication.py` | FET |
 | B11 | ~~Dues rutes d'inicialització de Firebase amb criteris diferents~~ **RESOLT (chunk 11, D43)**: `FirestoreService` ha desaparegut; només queda `firebase_config.py`. | `apps/auth/firebase_config.py` | FET |
 | B12 | `settings.py` tria `.env.production` amb `RENDER`/`PRODUCTION` però `firebase_config` també considera `CI=true` com a producció → a CI s'usen settings de dev i Firebase de prod. | `refugis_lliures/settings.py:21`, `apps/auth/firebase_config.py:24-30` | FET |

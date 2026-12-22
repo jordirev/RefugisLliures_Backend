@@ -7,8 +7,8 @@ Aplica a **totes** les peticions. El client obté un ID token de Firebase Auth i
 ## Peces
 | Peça | Fitxer |
 |---|---|
-| Middleware Django | `apps/auth/middleware.py` (registrat a `refugis_lliures/settings.py:74`) |
-| Autenticació DRF | `apps/auth/authentication.py` (`REST_FRAMEWORK.DEFAULT_AUTHENTICATION_CLASSES`, `refugis_lliures/settings.py:158-160`) |
+| Middleware Django | `apps/auth/middleware.py` (registrat a `refugis_lliures/settings.py`) |
+| Autenticació DRF | `apps/auth/authentication.py` (`REST_FRAMEWORK.DEFAULT_AUTHENTICATION_CLASSES`, `refugis_lliures/settings.py`) |
 | Permisos | `apps/auth/permissions.py` + `rest_framework.permissions.IsAuthenticated` |
 | Hook de RLS (context per transacció) | `apps/core/rls_hook.py` (instal·lat a `CoreConfig.ready`, `apps/core/apps.py`) → `apps/core/rls.py: apply_context` |
 | Middleware d'errors del health | `apps/health/middleware.py` (`HealthDatabaseErrorMiddleware`, registrat després del d'auth) |
@@ -60,9 +60,9 @@ sequenceDiagram
 ```
 
 ## Passos
-1. **Exclusió per prefix** — `EXCLUDED_PATHS` (`apps/auth/middleware.py:20-25`) es compara amb `path.startswith` (`:98-103`). `/api/refuges/` inclou media, visits i renovations d'un refugi (`/api/refuges/<id>/renovations/`; `/api/renovations/…` no hi cau) **[FET]**.
-2. **Verificació** — `auth.verify_id_token(token)` (`:60`), sense `check_revoked` → `RevokedIdTokenError` (`:86`) no es pot donar **[INFERÈNCIA sobre l'SDK]**.
-3. **Atributs a la request** (`:63-77`): `request.firebase_user` (claims), `request.user_uid`, `request.user_claims` (= tot el token decodificat, inclosos custom claims), `request.user` (objecte `FirebaseUser` amb `uid`, `claims`, `is_authenticated=True`).
+1. **Exclusió per prefix** — `EXCLUDED_PATHS` (`apps/auth/middleware.py`) es compara amb `path.startswith`. `/api/refuges/` inclou media, visits i renovations d'un refugi (`/api/refuges/<id>/renovations/`; `/api/renovations/…` no hi cau) **[FET]**.
+2. **Verificació** — `auth.verify_id_token(token)`, sense `check_revoked` → `RevokedIdTokenError` no es pot donar **[INFERÈNCIA sobre l'SDK]**.
+3. **Atributs a la request**: `request.firebase_user` (claims), `request.user_uid`, `request.user_claims` (= tot el token decodificat, inclosos custom claims), `request.user` (objecte `FirebaseUser` amb `uid`, `claims`, `is_authenticated=True`).
 4. **DRF** — `FirebaseAuthentication.authenticate` (`apps/auth/authentication.py`) retorna el `FirebaseUser` a partir d'aquests atributs; si no hi són i hi ha header (mal format en una ruta exclosa), 401 «Format del token invàlid». No verifica mai cap token.
 5. **Permisos** — el default és `IsAuthenticated` (`REST_FRAMEWORK` a `refugis_lliures/settings.py`). Els que realment actuen:
    - `IsAuthenticated` (DRF)
@@ -82,9 +82,9 @@ sequenceDiagram
 ## Errors
 | Cas | Resposta |
 |---|---|
-| Sense token en ruta privada | 401 `{"error":"No autenticat","message":"Token d'autenticació no proporcionat"}` (`:45-46,105-110`) |
-| Token expirat | 401 `"Token expirat"` (`:82-84`) |
-| Token invàlid | 401 `"Token invàlid"` (`:90-92`) |
+| Sense token en ruta privada | 401 `{"error":"No autenticat","message":"Token d'autenticació no proporcionat"}` |
+| Token expirat | 401 `"Token expirat"` |
+| Token invàlid | 401 `"Token invàlid"` |
 | Altre error | 401 `"Error verificant el token"` **sense** el text de l'excepció (el detall — configuració, certificats, xarxa — no es retorna al client); al log només el tipus d'excepció **[FET]** |
 | Permís denegat | 403 (DRF) |
 
