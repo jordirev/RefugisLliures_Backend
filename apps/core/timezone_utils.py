@@ -50,7 +50,7 @@ def make_madrid_aware(value: datetime) -> datetime:
 
 
 def isoformat_madrid(value):
-    """`datetime` -> ISO 8601 amb l'offset d'`Europe/Madrid` (com ara); `None` es manté."""
+    """`datetime` -> ISO 8601 amb l'offset d'`Europe/Madrid`; `None` es manté."""
     if value is None:
         return None
     if isinstance(value, datetime):

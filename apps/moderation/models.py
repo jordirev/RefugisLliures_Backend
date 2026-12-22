@@ -138,10 +138,12 @@ class MediaReport(models.Model):
                                    name='media_reports_action_ck'),
             models.CheckConstraint(condition=Q(source__in=ReportSource.values), name='media_reports_source_values_ck'),
             models.CheckConstraint(
-                condition=~Q(reason=ReportReason.OTHER) | (Q(details__isnull=False) & ~Exact(btrim('details'), Value(''))),
+                condition=~Q(reason=ReportReason.OTHER)
+                | (Q(details__isnull=False) & ~Exact(btrim('details'), Value(''))),
                 name='media_reports_other_details_ck'),
             models.CheckConstraint(
-                condition=Q(details__isnull=True) | LessThanOrEqual(char_length('details'), Value(REPORT_DETAILS_MAX_LENGTH)),
+                condition=Q(details__isnull=True)
+                | LessThanOrEqual(char_length('details'), Value(REPORT_DETAILS_MAX_LENGTH)),
                 name='media_reports_details_len_ck'),
             models.CheckConstraint(
                 condition=Q(statement__isnull=True)
