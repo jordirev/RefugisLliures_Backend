@@ -1,4 +1,4 @@
-"""Ajuda per provar carreres de manera determinista amb dues connexions de debò (dades compromeses; sense `sleep` fix)."""
+"""Carreres deterministes amb dues connexions de debò (dades compromeses; sense cap `sleep` fix)."""
 import threading
 import time
 

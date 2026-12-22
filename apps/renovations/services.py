@@ -98,7 +98,7 @@ def _fk_checked_now(constraint: str):
 
 
 def _advisory_lock(key: str) -> None:
-    """Bloqueig assessor de transacció (s'allibera al `COMMIT`/`ROLLBACK`; compatible amb PgBouncer en mode transacció)."""
+    """Bloqueig assessor de transacció: s'allibera al `COMMIT`/`ROLLBACK` i és compatible amb PgBouncer."""
     with connection.cursor() as cur:
         cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', [key])
 

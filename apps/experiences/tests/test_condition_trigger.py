@@ -269,7 +269,7 @@ def test_un_vot_posterior_al_reset_no_es_antic(world):
 
 
 def test_un_vot_que_ha_esperat_l_aprovacio_no_es_torna_a_comptar(world):
-    """La transacció del vot comença abans que la de l'aprovació però vota després: el reinici és posterior al `now()`."""
+    """La transacció del vot comença abans que la de l'aprovació però vota després: reinici posterior al `now()`."""
     r, _ = world
     reset_at = timezone.now() + timedelta(minutes=1)
     set_refuge_state(r, 1.0, 1, reset_at)

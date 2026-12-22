@@ -83,7 +83,7 @@ class Answer(models.Model):
             models.UniqueConstraint(fields=['doubt', 'id'], name='answers_doubt_id_uq'),
         ]
         indexes = [
-            models.Index(fields=['doubt', 'created_at', 'id'], name='answers_doubt_created_idx'),   # llista de respostes
+            models.Index(fields=['doubt', 'created_at', 'id'], name='answers_doubt_created_idx'),   # llista
             models.Index(fields=['doubt', 'parent_answer'], name='answers_doubt_parent_idx'),      # cascada de la FK composta
             models.Index(fields=['creator'], name='answers_creator_idx'),                           # FK / esborrat d'usuari
         ]

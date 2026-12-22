@@ -80,7 +80,7 @@ def test_models_i_migracions_sincronitzats(migrator_db, app):
         pytest.fail(f'models i migracions de {app} desincronitzats (exit {exc.code})')
 
 
-@pytest.mark.parametrize('app,prefix', [('experiences', '0001'), ('refuges', '0002')])
+@pytest.mark.parametrize('app,prefix', [('experiences', '0001'), ('experiences', '0002'), ('refuges', '0002')])
 def test_cada_runsql_es_reversible(app, prefix):
     from django.db.migrations.loader import MigrationLoader
     from django.db.migrations.operations.special import RunSQL

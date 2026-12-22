@@ -1,7 +1,7 @@
 """
 Concurrència de la mitjana de condició (§2.9): el *trigger* bloqueja la fila del refugi (`SELECT … FOR NO KEY
-UPDATE`) i serialitza els vots, de manera que dos (o més) vots simultanis no es trepitgen (cap *lost update*, la mitjana i `n`
-són exactes). No cal `select_for_update` a l'aplicació.
+UPDATE`) i serialitza els vots, de manera que dos (o més) vots simultanis no es trepitgen (cap *lost update*, la
+mitjana i `n` són exactes). No cal `select_for_update` a l'aplicació.
 
 Cada fil usa la seva pròpia connexió `app`; les dades es comprometen de debò amb la connexió `migrator` (fixture
 `commit_world`, que les esborra abans i després).
@@ -148,7 +148,7 @@ def test_dos_patch_simultanis_de_la_mateixa_experiencia(commit_world, migrator_d
 
 
 def test_un_vot_no_espera_qui_te_una_fk_oberta_cap_al_refugi(commit_world, migrator_db):
-    """La confirmació de diverses fotos manté un `KEY SHARE` del refugi: un vot no l'ha d'esperar (`lock_timeout` → 500)."""
+    """Confirmar diverses fotos manté un `KEY SHARE` del refugi: un vot no l'ha d'esperar (`lock_timeout` → 500)."""
     from apps.experiences import services
     rid, uids = commit_world(1)
     with transaction.atomic(using='migrator'):

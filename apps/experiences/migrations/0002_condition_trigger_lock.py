@@ -5,8 +5,8 @@ from apps.core.migration_utils import PostgresRunSQL
 # La mateixa funció de `0001_initial` (§2.9) amb dos canvis; `CREATE OR REPLACE` en conserva el `REVOKE` i els triggers:
 # - `FOR NO KEY UPDATE`: continua serialitzant els vots, però no espera el `KEY SHARE` que una altra transacció té sobre
 #   el refugi per una FK (p. ex. una confirmació de diverses fotos), que acabava en `lock_timeout` i un 500.
-# - `condition_counted_at` no pot quedar abans del reinici que la fila bloquejada ja porta (la transacció del vot pot haver
-#   començat abans que la de l'aprovació): si no, el proper canvi de valor es comptaria com un segon vot.
+# - `condition_counted_at` no pot quedar abans del reinici que la fila bloquejada ja porta (la transacció del vot pot
+#   haver començat abans que la de l'aprovació): si no, el proper canvi de valor es comptaria com un segon vot.
 FN_CONDITION = """
 CREATE OR REPLACE FUNCTION activity.fn_experience_condition() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, refuges AS $$

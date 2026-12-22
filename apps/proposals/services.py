@@ -251,7 +251,7 @@ def _apply_delete(proposal: RefugeProposal, media_service=None):
         RefugeProposal.objects.filter(refuge_id=refuge_id, status=Status.PENDING).exclude(pk=proposal.pk).update(
             status=Status.REJECTED, reviewed_at=TransactionNow(), rejection_reason=DELETED_REASON, reviewer=None)
 
-    # Primer les propostes i després el refugi: el mateix ordre de bloqueig que l'aprovació d'un `update` (cap deadlock).
+    # Primer les propostes i després el refugi: el mateix ordre de bloqueig que l'aprovació d'un `update`.
     reject_pending()
     # `FOR UPDATE` espera els `INSERT` en vol (la seva FK té `KEY SHARE` del refugi) i atura els nous: un cop agafat, ja
     # es veuen totes les propostes i els mitjans que hi pengen.
