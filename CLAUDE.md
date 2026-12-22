@@ -61,7 +61,7 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 2. El middleware exclou per prefix `/api/refuges/` (també media/visits/renovations): la protecció depèn només de `permission_classes`.
 3. Serializer, model i `CHECK` de la BD han d'aplicar les mateixes regles (cas `ini_date <= fin_date` a reformes: un dia és vàlid).
 4. Cap `default=` en serializers d'update (el bug del PATCH d'usuari que reseteja `language` es va corregir al chunk 3).
-5. `R2MediaService.delete_file` retorna `False`, no llança: comprova el booleà. Tota pujada (única via: upload-intents + `confirm`) ha de passar per `apps.uploads.services.process_and_publish` (neteja EXIF, tipus real, claus UUID); no facis `put_object` de bytes de l'usuari directament.
+5. `R2MediaService.delete_file` retorna `False`, no llança (tampoc per un error de xarxa): comprova el booleà. A les pujades, `quarantine/` i l'avatar substituït només s'esborren `on_commit` (GOTCHAS #75). Tota pujada (única via: upload-intents + `confirm`) ha de passar per `apps.uploads.services.process_and_publish` (neteja EXIF, tipus real, claus UUID); no facis `put_object` de bytes de l'usuari directament.
 6. Variables `R2_*` es llegeixen amb `os.getenv`; `decouple` no omple `os.environ` → exporta-les a l'entorn.
 7. Canviar el text d'un error pot canviar el codi HTTP.
 8. El context de RLS (`set_config(..., true)`) és local a la transacció i només el posa el hook a peticions HTTP; en comandes/jobs usa `rls_context()`/`system_context()`. Migracions sempre `--database=migrator`. `ATOMIC_REQUESTS` no desfà escriptures a R2.

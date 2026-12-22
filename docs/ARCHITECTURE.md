@@ -31,7 +31,7 @@ apps/                   features migrades a PostgreSQL: una app Django per featu
   refuges/              models, selectors (lectures), services (escriptures), serializers, views, urls, management/commands/load_refuges.py, migrations, tests/
   experiences/          experiències (chunk 7): models (Experience), selectors, services, serializers, views, urls (`experiences/`), migració 0001 (FK, RLS, trigger de condició), tests/
   proposals/            propostes de refugi (chunk 8): models (RefugeProposal), selectors (llistes), services (crear amb duplicats, aprovar/rebutjar en transacció, esborrat amb R2), serializers (payload validat), views, urls (`refuges-proposals/`, `my-refuges-proposals/`), migració 0001 (CHECK `jsonb`, FK `SET NULL`, RLS, escriptura del catàleg per a admin/sistema), tests/
-  uploads/              pujada directa de mitjans (chunk 7): models (UploadIntent), services (intents, confirmació, `process_and_publish`, purga), serializers, views (rutes a `refugis_lliures/urls.py`), management/commands/purge_upload_intents.py, migració 0001, tests/
+  uploads/              pujada directa de mitjans (chunk 7): models (UploadIntent), services (intents, confirmació, `process_and_publish`, purga), serializers, views, urls (`media/upload-intents/`), management/commands/purge_upload_intents.py, migració 0001, tests/
   moderation/           moderació (chunk 9): models (MediaReport, ModerationNotice, HashBlocklistEntry), selectors, services (denunciar, resoldre amb retenció CSAM, `register_upload_block`, purga), serializers, views, urls (`media/reports/`, `admin/media-reports/`, `users/<uid>/moderation-notices/`), management/commands/{purge_moderation,load_hash_blocklist}.py, migració 0001 (RLS, `fn_hash_match`, triggers `legal_hold`), tests/
   audit/                auditoria (chunk 9): model AuditLog, `AuditLogService.log` (mai llança), management/commands/purge_audit_logs.py, migració 0001, tests/
 scripts/                manage_admins.py (custom claims), dev/setup_local_postgres.sh (Postgres local de proves)
@@ -137,7 +137,6 @@ Detall amb diagrames i motivació: [design/patterns.md](design/patterns.md).
 |---|---|
 | Cerca de refugis | una sola consulta SQL (`apps/refuges/selectors.py: search_queryset`), sense estratègies |
 | Aprovació de propostes | `apps/proposals/services.py: approve_proposal`: una transacció amb bloqueig `FOR UPDATE` i `_apply_create/_apply_update/_apply_delete` (les estratègies de Firestore han desaparegut al chunk 8) |
-| Strategy (paths R2) | `RefugiMediaStrategy`, `UserAvatarStrategy` (`apps/uploads/media/r2_media_service.py`) |
 | Llistes d'usuari (preferits/visitats) | `_UserRefugeList` abstracta amb PK composta + funcions `_add`/`_remove` compartides (`apps/accounts/models.py`, `services.py`); el Template method d'`UserController` ha desaparegut |
 
 ## 8. Convencions

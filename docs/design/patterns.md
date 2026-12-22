@@ -17,7 +17,7 @@ VIEWS       apps/<feature>/views.py  (APIView + @swagger_auto_schema, serializer
    │
    ├── SELECTORS apps/<feature>/selectors.py  (lectures, una consulta per cas d'ús)
    └── SERVICES  apps/<feature>/services.py   (escriptures, transaction.atomic, propietat)
-   │           └── apps/uploads/media: r2_media_service (Strategy+Factory) · image_processing · moderation
+   │           └── apps/uploads/media: r2_media_service (Factory) · image_processing · moderation
    │
 EXTERNS     PostgreSQL (Neon) · Cloudflare R2 · Firebase Auth
 ```
@@ -41,7 +41,6 @@ Les features migrades (`apps/<feature>/`) són **`selectors.py`** (lectures; una
 | On | Interfície | Concrets | Selector |
 |---|---|---|---|
 | Cerca de refugis | _(eliminat al chunk 2: era `api/daos/search_strategies.py` amb 15 estratègies; ara és una sola consulta SQL a `apps/refuges/selectors.py`)_ | — | — |
-| Paths de media — `apps/uploads/media/r2_media_service.py` | `MediaPathStrategy` (`get_base_path`) | `RefugiMediaStrategy`, `UserAvatarStrategy` | factories (vegeu Factory) |
 | Aprovació de propostes — `apps/proposals/services.py` | una transacció amb bloqueig pessimista; una funció per acció | `_apply_create/_apply_update/_apply_delete` | `approve_proposal` (les estratègies de Firestore van desaparèixer al chunk 8) |
 
 **Strategy de moderació (feature images)**: `ModerationProvider` (interfície) amb `HashBlocklistProvider` actiu i stubs desactivats `PhotoDNAProvider` / `GoogleContentSafetyProvider`; `ModerationService` els executa en ordre i el primer que bloqueja guanya (fail-closed si un falla). `apps/moderation/moderation_service.py`, [flux 12](../flows/12-media-moderation.md).
@@ -50,7 +49,7 @@ Les features migrades (`apps/<feature>/`) són **`selectors.py`** (lectures; una
 Cap des del chunk 11: `CacheService` i `FirestoreService` han desaparegut.
 
 ### Factory
-- **Funcions factory** de R2: `get_refugi_media_service()` → `R2MediaService(RefugiMediaStrategy())`; `get_user_avatar_service()` → `R2MediaService(UserAvatarStrategy())`.
+- **Funcions factory** de R2: `get_refugi_media_service()` → `R2MediaService('refugis-lliures')`; `get_user_avatar_service()` → `R2MediaService('users-avatars')` (només canvia el prefix de les claus).
 
 ### Template Method (+ hook)
 - (Eliminat al chunk 3: `UserController._manage_refugi_list` i el seu hook de `visitors`. Els preferits i els visitats comparteixen ara la classe abstracta `_UserRefugeList` i les funcions `_add`/`_remove` d'`apps/accounts/services.py`; no hi ha hook: `visitors` surt de `user_visited_refuges`.)
