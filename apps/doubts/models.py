@@ -7,7 +7,7 @@ Models de `doubts` (schema `activity`), docs/design/postgres-schema.md §2.16-2.
   `RunSQL`. Això inclou la FK composta `(doubt_id, parent_answer_id) -> answers (doubt_id, id)`, que Django 5.2 no
   sap expressar: `parent_answer` és una FK simple sense restricció i garanteix a la BD que el pare existeix i és del
   mateix dubte; en esborrar una resposta s'esborra tot el seu subarbre.
-- `answers_count` no es desa (§4): es calcula amb `Count('answers')` (`selectors.list_doubts`).
+- `answers_count` no es desa (§4): és la longitud de les respostes ja carregades (`selectors.list_doubts`).
 """
 from django.db import models
 from django.db.models import F, Func, IntegerField, Q, TextField, UUIDField, Value
@@ -83,7 +83,7 @@ class Answer(models.Model):
             models.UniqueConstraint(fields=['doubt', 'id'], name='answers_doubt_id_uq'),
         ]
         indexes = [
-            models.Index(fields=['doubt', 'created_at', 'id'], name='answers_doubt_created_idx'),   # llista + recompte
+            models.Index(fields=['doubt', 'created_at', 'id'], name='answers_doubt_created_idx'),   # llista de respostes
             models.Index(fields=['doubt', 'parent_answer'], name='answers_doubt_parent_idx'),      # cascada de la FK composta
             models.Index(fields=['creator'], name='answers_creator_idx'),                           # FK / esborrat d'usuari
         ]

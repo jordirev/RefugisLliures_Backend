@@ -2,7 +2,7 @@
 
 > **[FET]** comprovat al codi · **[INFERÈNCIA]** deducció · **[NO VERIFICAT]** depèn de config externa.
 
-> **Migrat a PostgreSQL (chunk 6).** El domini viu a l'app `apps/doubts` (schema `activity`: `activity.doubts` i `activity.answers`; disseny [§2.16-2.17](../design/postgres-schema.md)). `doubt_views.py`, `doubt_serializer.py`, el model i el mapper de dubtes i `IsDoubtCreator`/`IsAnswerCreator` ja no existeixen o no es fan servir des de les vistes **[FET]**; `DoubtController` i `DoubtDAO` (Firestore) queden vius només perquè els importa `refuge_proposal_dao` en aprovar l'esborrat d'un refugi ([TECH_DEBT D1](../TECH_DEBT.md)). Les comprovacions d'existència de refugi usen `apps.refuges.selectors.refuge_exists` (PostgreSQL), així que aquest domini **ja no pateix** [TECH_DEBT R1](../TECH_DEBT.md) **[FET]**.
+> **Migrat a PostgreSQL (chunk 6).** El domini viu a l'app `apps/doubts` (schema `activity`: `activity.doubts` i `activity.answers`; disseny [§2.16-2.17](../design/postgres-schema.md)). El codi antic de Firestore (vistes, `DoubtController`, `DoubtDAO`, mapper) ja no existeix ([TECH_DEBT D1](../TECH_DEBT.md)) **[FET]**. Les comprovacions d'existència de refugi usen `apps.refuges.selectors.refuge_exists` (PostgreSQL), així que aquest domini **ja no pateix** [TECH_DEBT R1](../TECH_DEBT.md) **[FET]**.
 
 ## Endpoints (`apps/doubts/views.py`, rutes a `apps/doubts/urls.py`, sota `doubts/`)
 | Mètode | URL | Vista | Permisos | Resposta |
@@ -17,7 +17,7 @@
 **Permisos [FET]** (`_ContentPermissionsMixin` i `WRITE_PERMISSIONS` a `apps/doubts/views.py`): els tres `POST` exigeixen `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` (decisió del PO 26/10, [D30](../migration/DECISIONS_AUTONOMES.md)); `GET` i `DELETE` només `IsAuthenticated, HasProfile`, de manera que un usuari bloquejat o sense edat confirmada pot llegir i esborrar el que és seu (RGPD).
 
 ## Forma JSON [FET] (`apps/doubts/serializers.py`)
-- **Dubte**: `{id, refuge_id, creator_uid, message, created_at, answers_count, answers: [...]}`. **`answers` surt sempre**, `[]` si no n'hi ha (D30: abans s'ometia la clau; el frontend té `answers?`, no es trenca). `answers_count` no es desa: és un `Count('answers')` anotat a la consulta (al `POST` surt `0`).
+- **Dubte**: `{id, refuge_id, creator_uid, message, created_at, answers_count, answers: [...]}`. **`answers` surt sempre**, `[]` si no n'hi ha (D30: abans s'ometia la clau; el frontend té `answers?`, no es trenca). `answers_count` no es desa: és el nombre de respostes precarregades (al `POST` surt `0`).
 - **Resposta**: `{id, creator_uid, message, created_at, parent_answer_id}` (`parent_answer_id = null` per a les directes). IDs UUID v7; dates ISO 8601 amb el desplaçament de Madrid.
 - **Arbre de respostes**: llista **plana** per dubte, ordenada per `(created_at, id)` ascendent; el client munta l'arbre amb `parent_answer_id`. Els dubtes surten per `(created_at, id)` descendent. Sense paginació.
 - Entrada: `message` retallat (`strip`), no buit, ≤ 2000 caràcters, sense NUL (mateixes regles que el CHECK de la BD, [D31](../migration/DECISIONS_AUTONOMES.md)). Un `refuge_id` del cos que no és UUID dona 404 (no 400).
@@ -59,10 +59,10 @@ sequenceDiagram
 ```
 
 ## Passos [FET]
-- Crear dubte: `services.create_dubt` → `refuge_exists` (404 `Refuge not found`) + `INSERT`: 2 consultes.
+- Crear dubte: `services.create_doubt` → `refuge_exists` (404 `Refuge not found`) + `INSERT`: 2 consultes.
 - Crear resposta: `get_doubt` (+ `get_answer` si és rèplica) + `INSERT`; no hi ha cap comptador a actualitzar.
 - Esborrar dubte o resposta: lectura + comprovació de propietat + 1 `DELETE`. Si un esborrat concurrent ja l'ha eliminat, 404.
-- Llistar: `selectors.list_doubts` fa **2 consultes** amb qualsevol nombre de files (`annotate(Count('answers'))` + `Prefetch`), sense N+1. Sense cache.
+- Llistar: `selectors.list_doubts` fa **2 consultes** amb qualsevol nombre de files (dubtes + `Prefetch` de les respostes; `answers_count` és un `len()` en memòria, perquè un `Count` a la BD llegia les respostes dues vegades), sense N+1. Sense cache.
 - Esborrat d'usuari: `DELETE users.users` cascadeja els seus dubtes i respostes (FK `creator_uid`); ja no és un pas de Firestore ([deep-dive](../deep-dives/user-deletion.md)). Esborrar un refugi a PostgreSQL cascadeja també els seus dubtes.
 
 ## Errors [FET]

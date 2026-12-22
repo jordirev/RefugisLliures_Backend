@@ -1,17 +1,21 @@
 """
 Mitjana de la condició del refugi per *trigger* (§2.9; `docs/deep-dives/condition-average.md`), amb el rol `app`.
 
-Regles (`activity.fn_experience_condition()`, `SECURITY DEFINER`, bloqueja la fila del refugi `FOR UPDATE`):
-- INSERT amb valor `v`: `c = (coalesce(c, 0)·n + v) / (n + 1)`, `n = n + 1`; `condition_counted_at = now()`.
+Regles (`activity.fn_experience_condition()`, `SECURITY DEFINER`, bloqueja la fila del refugi `FOR NO KEY UPDATE`):
+- INSERT amb valor `v`: `c = (coalesce(c, 0)·n + v) / (n + 1)`, `n = n + 1`;
+  `condition_counted_at = greatest(now(), condition_reset_at)`.
 - UPDATE de `condition` `v -> v'` (valor diferent): `c = clamp(c + (v' - v) / n, 0, 3)`, `n` igual.
 - UPDATE d'un valor «antic» (`condition_counted_at < refuges.condition_reset_at`) o amb `n = 0`: compta com a vot nou
-  (`c = (c·n + v') / (n + 1)`, `n + 1`, `condition_counted_at = now()`).
+  (`c = (c·n + v') / (n + 1)`, `n + 1`, `condition_counted_at` com a l'INSERT).
 - UPDATE sense canvi de valor (o d'una altra columna): cap efecte.
 - Esborrar l'experiència o el compte: no toca el refugi (el valor no és dada personal).
 - Un usuari normal (`app`) no pot fer `UPDATE refuges`; només el trigger (propietari `migrator`) ho fa.
 """
+from datetime import timedelta
+
 import pytest
 from django.db import DatabaseError, connection, transaction
+from django.utils import timezone
 
 from apps.core.rls import rls_context, system_context
 from apps.experiences.tests.helpers import (
@@ -262,6 +266,18 @@ def test_un_vot_posterior_al_reset_no_es_antic(world):
     assert_state(r, 2.0, 2)
     update_as({'uid': 'u1'}, e, condition=0)
     assert_state(r, 2.0 + (0 - 2) / 2, 2)
+
+
+def test_un_vot_que_ha_esperat_l_aprovacio_no_es_torna_a_comptar(world):
+    """La transacció del vot comença abans que la de l'aprovació però vota després: el reinici és posterior al `now()`."""
+    r, _ = world
+    reset_at = timezone.now() + timedelta(minutes=1)
+    set_refuge_state(r, 1.0, 1, reset_at)
+    e = make_experience(r, 'u1', condition=3)
+    assert_state(r, 2.0, 2)
+    assert exp_row(e)['condition_counted_at'] == reset_at
+    update_as({'uid': 'u1'}, e, condition=1)
+    assert_state(r, 1.0, 2)                                    # ajusta el seu vot, no en suma un altre
 
 
 def test_amb_n_zero_el_patch_compta_com_a_vot_nou(world):

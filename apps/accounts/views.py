@@ -267,10 +267,11 @@ class UserDetailAPIView(APIView):
     @swagger_auto_schema(
         tags=['Users'],
         operation_description=(
-            "Elimina l'usuari: passos de Firestore (dominis encara no migrats), fitxers d'R2 (avatar i fotos) i, al "
-            "final, la fila de PostgreSQL (cascada: perfil, avatar, preferits, visitats) i el compte de Firebase Auth. "
-            "Si un pas falla, 500 i l'usuari es conserva (reintentable). El client no ha d'esborrar el compte de "
-            "Firebase: només tanca la sessió local. \nRequereix autenticació i ser el mateix usuari."),
+            "Elimina l'usuari: en una sola transacció, les seves dades de PostgreSQL i els fitxers d'R2 (avatar i "
+            "fotos) i, un cop confirmada, el compte de Firebase Auth. Si falla la transacció (R2 inclòs), 500 i no "
+            "s'esborra res; si falla Firebase, 500 amb les dades ja esborrades. En tots dos casos es pot repetir la "
+            "petició: és idempotent (204 si l'usuari ja no hi és). El client no ha d'esborrar el compte de Firebase: "
+            "només tanca la sessió local. \nRequereix autenticació i ser el mateix usuari."),
         responses={204: SUCCESS_204_NO_CONTENT, 401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN,
                    404: ERROR_404_USER_NOT_FOUND, 500: ERROR_500_INTERNAL_ERROR})
     def delete(self, request, uid):
