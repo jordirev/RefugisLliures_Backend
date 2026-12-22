@@ -175,10 +175,11 @@ def test_les_rutes_que_no_existeixen(anonymous, admin):
 
 
 def test_la_documentacio_es_publica(anonymous):
-    for path in ('/swagger/', '/redoc/', '/swagger.json', '/swagger.yaml'):
+    for path, kind in (('/swagger/', 'text/html'), ('/redoc/', 'text/html'), ('/swagger.json', 'application/json'),
+                       ('/swagger.yaml', 'application/yaml')):
         response = requests.get(f'{anonymous.base_url}{path}', timeout=90)
         assert response.status_code == 200
-        assert response.headers['Content-Type'].startswith('text/html')
+        assert response.headers['Content-Type'].startswith(kind)
 
 
 def test_l_admin_de_django_no_es_veu_sense_token(anonymous):
