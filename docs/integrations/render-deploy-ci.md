@@ -22,7 +22,7 @@ Variables (noms) a `env/.env.development` i `env/.env.production`: `SECRET_KEY, 
 |---|---|---|
 | `django.yml` | push/PR a `main`, `develop`, `migration` | Servei `postgis/postgis:18-3.6` → `apt-get install gdal-bin libgdal-dev postgresql-client` → Python 3.14 (`actions/setup-python@v5`) → `pip install tox` → *bootstrap* de la BD de proves (`scripts/dev/setup_local_postgres.sh`, amb `PGHOST=localhost`, `PG_START_CLUSTER=0`; exporta `TEST_DATABASE_URL_*` a `$GITHUB_ENV`) → `tox -e py` (pytest + coverage XML) → Codecov (`CODECOV_TOKEN`) → SonarQube scan (`SONAR_TOKEN`) |
 | `ping-website.yml` | cron `*/9 * * * *` + manual | `curl` a `/swagger/`; falla si no és 200/301/302 |
-| `process-visits.yml` | cron `0 3 * * *` (UTC) + manual | `pip install -r requirements.txt` → `python manage.py process_yesterday_visits` amb secrets `R2_*`, `FIREBASE_SERVICE_ACCOUNT_KEY` i `PRODUCTION='true'` |
+| `process-visits.yml` | cron `0 3 * * *` (UTC) + manual | GDAL + `pip install -r requirements.txt` → `python manage.py process_yesterday_visits` i, si la variable `PURGES_ENABLED` és `true`, les tres purgues; secrets `DATABASE_URL_APP`, `FIREBASE_SERVICE_ACCOUNT_KEY` i `PRODUCTION='true'` |
 
 ### CI i PostgreSQL (migració, chunk 1) [FET]
 - El servei de Postgres és efímer (contrasenya de superusuari només per a CI, no secreta) i de la **mateixa versió major que Neon (17)**. La Neon real **no** s'usa mai a CI.
