@@ -93,6 +93,13 @@ def test_create_a_un_refugi_esborrat_alhora_es_not_found_i_no_deixa_fila(service
     assert exp_ids() == []
 
 
+def test_create_amb_el_creador_esborrat_alhora_es_propaga_a_l_acte(services, world):
+    """La FK del creador també es comprova ara (500 amb `error_id` a la vista), però no és un «no trobat»."""
+    from django.db import IntegrityError
+    with rls_context(uid='fantasma'), pytest.raises(IntegrityError):
+        services.create_experience(refuge_id=world[0].pk, creator_uid='fantasma', comment='x', condition=1)
+
+
 def test_create_no_pot_crear_en_nom_d_un_altre(services, world):
     from django.db import DatabaseError
     with rls_context(uid='u2'), pytest.raises(DatabaseError):

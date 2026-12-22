@@ -18,7 +18,7 @@
 | DELETE | `/api/renovations/{id}/participants/{uid}/` (sortir / expulsar) | `RenovationParticipantDetailAPIView.delete` | IsAuthenticated, HasProfile; propietat al service |
 | GET | `/api/refuges/{id}/renovations/?active_only=` | `RefugeRenovationsAPIView.get` | IsAuthenticated, HasProfile |
 
-- Els permisos d'escriptura es trien per mètode a `get_permissions()` de cada vista; `apps/auth/permissions.py` no canvia (D35). **Només l'escriptura de contingut** (crear, editar, unir-se) exigeix no estar bloquejat i tenir l'edat confirmada; `GET` i `DELETE` no, perquè un bloquejat pugui llegir i retirar el que és seu **[FET]**.
+- Els permisos d'escriptura es trien per mètode: `ContentWritePermissionsMixin` (`apps/auth/permissions.py`) amb els `write_methods` de cada vista (D35). **Només l'escriptura de contingut** (crear, editar, unir-se) exigeix no estar bloquejat i tenir l'edat confirmada; `GET` i `DELETE` no, perquè un bloquejat pugui llegir i retirar el que és seu **[FET]**.
 - `IsRenovationCreator` ja no s'usa: la propietat es comprova als *services* (a més de la RLS) **[FET]**.
 - `GET /refuges/{id}/renovations/`: **`active_only` (D32)** — `true`, `True` i `1` filtren les vigents; absent, `false` o `0` retornen totes (comportament d'abans). Resol [TECH_DEBT B1](../TECH_DEBT.md) (abans la query s'ignorava). Refugi inexistent o ID que no és UUID → 404 «Refugi no trobat» **[FET]**.
 - Els IDs de reforma i de refugi són **UUID v7** opacs; un ID que no és UUID (p. ex. un antic de Firestore) dona 404, no 500 **[FET]**.

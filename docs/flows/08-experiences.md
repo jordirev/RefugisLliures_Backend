@@ -12,7 +12,7 @@
 | PATCH | `/api/experiences/{experience_id}/` | `ExperienceDetailAPIView.patch` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed; **propietat al service** (creador o admin; si no, 403 `not_owner`) | JSON `{comment?, condition?}` → 200 `{experience}` |
 | DELETE | `/api/experiences/{experience_id}/` | `.delete` | IsAuthenticated + HasProfile (**sense** IsNotBlocked/IsAgeConfirmed, D38); propietat al service | — → 200 `{success, message}` |
 
-Els permisos es trien per mètode a `get_permissions()` (`_ContentPermissionsMixin`: `POST`/`PATCH` → `WRITE_PERMISSIONS`, la resta → `PERMISSIONS`). Un usuari bloquejat pot llegir i esborrar el que és seu (RGPD), però no crear ni editar **[FET]**. Les vistes només accepten JSON (`parser_classes = [JSONParser]`).
+Els permisos es trien per mètode (`ContentWritePermissionsMixin`, `apps/auth/permissions.py`: `POST`/`PATCH` hi afegeixen `IsNotBlocked` i `IsAgeConfirmed`). Un usuari bloquejat pot llegir i esborrar el que és seu (RGPD), però no crear ni editar **[FET]**. Les vistes només accepten JSON (`parser_classes = [JSONParser]`).
 
 ## Model de dades [FET]
 - `activity.experiences` (`apps/experiences/models.py: Experience`): `id` (uuid v7, `DEFAULT uuidv7()`), `refuge_id` → `refuges.refuges`, `creator_uid` → `users.users`, `comment`, `created_at`, `modified_at`, `condition` (smallint 0–3, **obligatòria**), `condition_counted_at` (el reescriu el trigger). Índexs `experiences_refuge_idx (refuge_id, modified_at DESC, id DESC)` i `experiences_creator_idx (creator_uid, modified_at DESC)`.
@@ -43,7 +43,7 @@ sequenceDiagram
     V->>V: permisos (IsNotBlocked, IsAgeConfirmed) · serializer (400)
     V->>SV: create_experience(refuge_id, uid, comment, condition)
     SV->>DB: refuge_exists (404 «Refuge not found»)
-    SV->>DB: savepoint · INSERT experiences · SET CONSTRAINTS ALL IMMEDIATE
+    SV->>DB: savepoint · INSERT experiences · SET CONSTRAINTS … IMMEDIATE
     Note over DB: trigger BEFORE INSERT: vota a la mitjana del refugi (FOR NO KEY UPDATE)
     alt el refugi s'ha esborrat alhora (FK experiences_refuge_id_fk)
         SV-->>C: 404
@@ -61,7 +61,7 @@ sequenceDiagram
 
 ## Passos
 - **Llistar** (`selectors.list_experiences`): **2 consultes** amb qualsevol nombre de files (experiències + `Prefetch('media', to_attr='media_list')`). Ordre `(modified_at, id)` descendent; mitjans de més recent a menys, per `(uploaded_at DESC, key DESC)`. Els mitjans amb `status ≠ visible` només els veuen el seu autor i els admins (`refuges.selectors.media_visible_to` + la RLS de `refuge_media`). La vista comprova abans l'existència del refugi (`refuge_selectors.refuge_exists`; un id no UUID també és 404). Sense cache.
-- **Crear** (`services.create_experience`): existència del refugi → `_insert_checked`: `INSERT` dins d'un *savepoint* amb `SET CONSTRAINTS ALL IMMEDIATE` perquè una FK diferida que falla (refugi esborrat entre la lectura i l'`INSERT`) surti com a `IntegrityError` d'aquí (`constraint_name == 'experiences_refuge_id_fk'` → `RefugeNotFound` → 404) i no al `COMMIT` com a 500. Qualsevol altra violació es propaga (500).
+- **Crear** (`services.create_experience`): existència del refugi → `INSERT` dins de `fk_checked_now` (`apps/core/db_errors.py`: *savepoint* + `SET CONSTRAINTS … IMMEDIATE` de les FK del refugi i del creador) perquè una FK diferida que falla (refugi esborrat entre la lectura i l'`INSERT`) surti com a `IntegrityError` d'aquí (`constraint_name == 'experiences_refuge_id_fk'` → `RefugeNotFound` → 404) i no al `COMMIT` com a 500. Qualsevol altra violació es propaga (500).
 - **Editar** (`services.update_experience`): `get_experience` (404 si no existeix o id no UUID) → `_check_owner` (403 `not_owner`) → `UPDATE` de `comment`/`condition` i sempre `modified_at = TransactionNow()`. Si canvia la `condition`, el trigger `BEFORE UPDATE OF condition` ajusta la mitjana del refugi. La resposta recarrega `modified_at` i torna a llegir els mitjans visibles.
 - **Esborrar** (`services.delete_experience`): `get_experience` → `_check_owner` → dins `transaction.atomic()`: bloqueja l'experiència (`SELECT … FOR UPDATE`; una confirmació concurrent que hi insereixi un mitjà necessita `KEY SHARE` de la fila i s'espera, així no pot colar-s'hi un mitjà que la cascada esborri sense esborrar-ne el fitxer) → llegeix `key`/`thumb_key` dels mitjans de l'experiència amb `system_context()` (un mitjà amagat d'un altre no és visible per al creador, però la cascada l'esborra igualment i el fitxer no pot quedar orfe) → `DELETE` de l'experiència (la BD cascadeja `refuge_media` i `moderation.upload_intents`) i `delete_files(keys)` a R2. Si R2 llança o informa de `failed` → `MediaStorageError` → es desfà el `DELETE` (500 `{error, error_id}`, es conserven fila i mitjans, D38). Les miniatures s'esborren després de la transacció: si fallen només queda un warning (`Miniatures òrfenes a R2`). **No toca la mitjana del refugi** (esborrar un vot no el retira). Retorna 200, no 204.
 

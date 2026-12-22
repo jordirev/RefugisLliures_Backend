@@ -17,7 +17,7 @@ S'inclouen des d'`refugis_lliures/urls.py` a l'arrel de l'API (`path('', include
 | DELETE | idem | `.delete` | IsAuthenticated + HasProfile (sense bloqueig ni edat: RGPD) | — |
 | GET | `/api/users/{uid}/visits/` | `UserVisitsAPIView` | IsAuthenticated + HasProfile + IsSameUser | — |
 
-- Decisió del PO (26/10): `ContentWritePermissionsMixin` afegeix `IsNotBlocked` i `IsAgeConfirmed` només a POST/PUT/PATCH, després de `HasProfile` (GOTCHAS #15). Un usuari bloquejat o sense edat confirmada pot llegir i esborrar la seva visita **[FET]**.
+- Decisió del PO (26/10): `ContentWritePermissionsMixin` (`apps/auth/permissions.py`) afegeix `IsNotBlocked` i `IsAgeConfirmed` només a POST/PUT/PATCH, després de `HasProfile` (GOTCHAS #15). Un usuari bloquejat o sense edat confirmada pot llegir i esborrar la seva visita **[FET]**.
 - L'UID sempre surt del token: només es pot actuar sobre la pròpia participació. A `/users/{uid}/visits/` `IsSameUser` dona 403 si l'`uid` de la URL no és el del token **[FET]**.
 - El middleware exclou `/api/refuges/` per prefix: la protecció és només de `permission_classes` (GOTCHAS #2).
 
@@ -55,7 +55,7 @@ sequenceDiagram
     C->>V: POST /api/refuges/{rid}/visits/{date}/ {num_visitors}
     V->>V: permisos (HasProfile, IsNotBlocked, IsAgeConfirmed) + serializer (1-100)
     V->>S: create_visit(uid, rid, date, n)
-    S->>R: parse_refuge_id + refuge_exists (404 si no)
+    S->>R: parse_uuid + refuge_exists (404 si no)
     S->>S: data estricta YYYY-MM-DD (400) i >= avui Madrid (400)
     S->>DB: fn_visit_lock(refuge_id, date) (advisory xact)
     S->>DB: INSERT refuge_visits ON CONFLICT (refuge_id, visit_date) DO NOTHING
