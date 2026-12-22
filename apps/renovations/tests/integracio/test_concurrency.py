@@ -10,7 +10,7 @@ from apps.core.tests.concurrency import start_blocked
 from apps.renovations import services
 from apps.renovations.tests.helpers import LINK, day
 from apps.visits.tests.conftest import commit_world  # noqa: F401  (fixture)
-from apps.visits.tests.test_concurrency import run_parallel
+from apps.visits.tests.integracio.test_concurrency import run_parallel
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.integration, pytest.mark.slow, pytest.mark.real_permissions]
 
