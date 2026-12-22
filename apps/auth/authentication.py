@@ -10,6 +10,7 @@ class FirebaseUser:
     is_authenticated = True
     is_active = True
     is_anonymous = False
+    is_staff = False              # `/admin/` de Django el llegeix: cap usuari de Firebase hi té accés
 
     def __init__(self, uid, claims):
         self.uid = uid
