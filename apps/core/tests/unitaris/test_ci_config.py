@@ -1,5 +1,6 @@
 """Configuració de CI i tox (chunk 1): postgis, bootstrap, variables TEST_DATABASE_URL_* i branca `migration`."""
 import configparser
+import os
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,7 @@ def test_workflow_instal_la_gdal_i_executa_el_bootstrap():
     assert 'TEST_DATABASE_URL_APP' in text and 'TEST_DATABASE_URL_MIGRATOR' in text
 
 
+@pytest.mark.skipif(os.name == 'nt', reason="Windows no desa el permís d'execució")
 def test_script_de_bootstrap_existeix_i_es_executable():
     p = ROOT / 'scripts/dev/setup_local_postgres.sh'
     assert p.exists() and p.stat().st_mode & 0o111
