@@ -1,0 +1,5 @@
+# Només per a `python manage.py e2e` (docs/guides/e2e.md): S3 simulat en lloc de Cloudflare R2.
+-r requirements.txt
+moto[s3]==5.1.4
+flask==3.1.3
+flask-cors==6.0.5
