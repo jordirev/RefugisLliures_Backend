@@ -5,11 +5,16 @@ from importlib.util import find_spec
 from django.apps import apps
 from django.conf import settings
 from django.db import connections, transaction
+from psycopg import sql
 
 from .base import DB, ID_PREFIX, NAME_PREFIX, UID_PREFIX, Seed, SeedError
 
 PARAMS = {'uid': UID_PREFIX, 'id': ID_PREFIX, 'name': NAME_PREFIX}
 _SCHEMAS = ('users', 'refuges', 'activity', 'proposals', 'moderation', 'audit')
+
+
+def _identifier(table):
+    return sql.Identifier(*table.split('.'))
 
 
 def _module(label):
@@ -68,7 +73,7 @@ def _delete(cur, labels):
         if label not in labels:
             continue
         for table, where in _module(label).CLEANUP:
-            cur.execute(f'DELETE FROM {table} WHERE {where}', PARAMS)
+            cur.execute(sql.SQL('DELETE FROM {} WHERE {}').format(_identifier(table), sql.SQL(where)), PARAMS)
             if cur.rowcount:
                 deleted[table] = deleted.get(table, 0) + cur.rowcount
     return deleted
@@ -103,6 +108,7 @@ def fingerprint():
         tables = [row[0] for row in cur.fetchall()]
         result = {}
         for table in tables:
-            cur.execute(f'SELECT count(*), coalesce(sum(hashtextextended(t::text, 0)), 0)::text FROM {table} t')
+            cur.execute(sql.SQL('SELECT count(*), coalesce(sum(hashtextextended(t::text, 0)), 0)::text FROM {} t')
+                        .format(_identifier(table)))
             result[table] = cur.fetchone()
     return result
