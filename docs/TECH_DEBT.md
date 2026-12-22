@@ -7,7 +7,7 @@
 
 | # | Problema | Evidència | Tipus |
 |---|---|---|---|
-| C1 | **(Parcialment RESOLT: experiències —chunk 7— i dubtes/respostes —chunk 6— comproven la propietat al service, 403 `not_owner` + RLS; la resta, pendent)** **Permisos d'objecte inoperants**: `has_object_permission` mai s'executa (no s'executarà mai a cap vista). Abans qualsevol usuari autenticat podia fer PATCH/DELETE de qualsevol experiència, dubte o resposta; ara les apps migrades ho comproven al service i la RLS ho reforça. Queda `IsOwnerOrReadOnly` com a codi mort a `apps/auth/permissions.py` (`IsExperienceCreator` s'ha eliminat al chunk 7 i `IsRenovationCreator` al chunk 8). | `apps/auth/permissions.py`; cap `check_object_permissions` a `api/`; `apps/experiences/services.py: _check_owner` | FET |
+| C1 | **(Parcialment RESOLT: experiències —chunk 7— i dubtes/respostes —chunk 6— comproven la propietat al service, 403 `not_owner` + RLS; la resta, pendent)** **Permisos d'objecte inoperants**: `has_object_permission` mai s'executa (no s'executarà mai a cap vista). Abans qualsevol usuari autenticat podia fer PATCH/DELETE de qualsevol experiència, dubte o resposta; ara les apps migrades ho comproven al service i la RLS ho reforça. No queda cap permís `Is*Creator` ni `IsOwnerOrReadOnly` a `apps/auth/permissions.py`. | `apps/auth/permissions.py`; cap `check_object_permissions` a `api/`; `apps/experiences/services.py: _check_owner` | FET |
 | C2 | **RESOLT (chunk 8)**: la doble aprovació d'una proposta era possible per la cache trencada. Ara l'aprovació és una transacció que bloqueja la proposta `FOR UPDATE … WHERE status = 'pending'` (`apps/proposals/services.py`); no hi ha cache de propostes. | `apps/proposals/services.py: approve_proposal`, `apps/proposals/tests/test_concurrency.py` | FET |
 
 ## Alt
@@ -50,11 +50,11 @@
 | B7 | **RESOLT** (models usen `logging`; `api/models/user.py` ja no existeix). Imports `from venv import logger` / `from asyncio.log import logger` als models. | `api/models/experience.py:9`, `api/models/refugi_lliure.py:4` | FET |
 | B8 | Codis HTTP diferents dels documentats a Swagger (media DELETE 200 vs 204, favorits POST 200 vs 201, visita DELETE 200). | vistes corresponents | FET (segons informe de fluxos) |
 | B9 | `verify_id_token` sense `check_revoked=True` → la branca `RevokedIdTokenError` mai s'activa. | `apps/auth/middleware.py:60,86` | FET + INFERÈNCIA (SDK) |
-| B10 | Lògica d'autenticació duplicada entre middleware i `FirebaseAuthentication`. | `apps/auth/middleware.py`, `apps/auth/authentication.py` | FET |
+| B10 | **RESOLT**: el token només es verifica al middleware; `FirebaseAuthentication` en passa l'usuari a DRF. | `apps/auth/middleware.py`, `apps/auth/authentication.py` | FET |
 | B11 | ~~Dues rutes d'inicialització de Firebase amb criteris diferents~~ **RESOLT (chunk 11, D43)**: `FirestoreService` ha desaparegut; només queda `firebase_config.py`. | `apps/auth/firebase_config.py` | FET |
 | B12 | `settings.py` tria `.env.production` amb `RENDER`/`PRODUCTION` però `firebase_config` també considera `CI=true` com a producció → a CI s'usen settings de dev i Firebase de prod. | `refugis_lliures/settings.py:21`, `apps/auth/firebase_config.py:24-30` | FET |
-| B13 | `tox.ini` declara `envlist=py39`; CI usa Python 3.10 amb `tox -e py`. | `tox.ini`, `.github/workflows/django.yml:16,31` | FET |
-| B14 | Comentaris contradictoris d'horari del procés diari ("3:00 Madrid" a settings vs "3:00 UTC" al workflow). | `refugis_lliures/settings.py:276`, `.github/workflows/process-visits.yml:5-6` | FET |
+| B13 | **RESOLT**: `tox.ini` declara `py314` i CI usa Python 3.14. | `tox.ini`, `.github/workflows/django.yml` | FET |
+| B14 | **RESOLT**: `CRONJOBS` (el que deia «3:00 Madrid») s'ha eliminat; l'horari és el del workflow (3:00 UTC). | `.github/workflows/process-visits.yml` | FET |
 
 ## Nou deute (feature images)
 
@@ -76,11 +76,11 @@
 | P4 | `ATOMIC_REQUESTS` només cobreix Postgres: les escriptures a R2 no es desfan si la petició acaba amb excepció (Firestore i Redis ja no existeixen, chunk 11); cada service ho tracta explícitament (R2 dins la transacció o després del `COMMIT`). | `refugis_lliures/settings.py` (`ATOMIC_REQUESTS`) | FET |
 | P5 | Cost per petició: el hook fa un `set_config` (1 consulta) a **totes** les peticions, també a les anònimes i públiques, i `ATOMIC_REQUESTS` obre una transacció a Neon. Pot pesar en latència i en connexions del pooler mentre el domini encara és a Firestore. | `apps/core/rls_hook.py`, `refugis_lliures/settings.py` | FET (patró) + INFERÈNCIA (impacte) |
 | P6 | **RESOLT (30/10/2026)**: els e2e 1–10 (`scripts/e2e/`) s'han executat contra Neon `dev` (pooler PgBouncer, PG18) amb servidor local + Firebase Auth Emulator i són verds; els tests unitaris continuen sent locals/CI, sense pooler (procediment a [guides/testing.md](guides/testing.md)). | `docs/migration/PROGRESS.md` | FET |
-| P7 | Els tests dels chunks corren en local amb Python 3.13 (contenidor) i a CI amb 3.10; `tox.ini` declara `py39` (B13). Una divergència de versions podria amagar errors. | `.github/workflows/django.yml`, `tox.ini` | INFERÈNCIA |
-| P8 | `django_db_setup` dona al rol `app` DML sobre les taules de Django de `public` només a la BD de proves (per a `force_authenticate` amb `auth.User`); a producció `app` no hi té grants (§7.2), així que codi que en depengui fallaria fora dels tests. | `conftest.py` (arrel) | FET |
+| P7 | **RESOLT**: contenidor local, `.venv`, `tox.ini` i CI corren Python 3.14. | `.github/workflows/django.yml`, `tox.ini` | FET |
+| P8 | **RESOLT**: `django_db_setup` ja no dona cap grant extra al rol `app` (cap test crea un `auth.User`): als tests té els mateixos grants que a producció. | `conftest.py` (arrel) | FET |
 | P9 | **Baixa**: `PUBLIC` té `TEMP` sobre la BD per defecte, de manera que `app` (i qualsevol rol) pot crear taules temporànies. Proposta: afegir `REVOKE TEMP ON DATABASE refugisdb FROM PUBLIC` al *bootstrap* del propietari (§1.3 del disseny) i a l'script local; `check_neon` la podria verificar. | `docs/design/postgres-schema.md` §1.3, `scripts/dev/setup_local_postgres.sh` | INFERÈNCIA (comportament per defecte de Postgres) |
 | P10 | `check_neon` (comanda que usa taula temporal) i `django_db_setup` assumeixen que `TEMP` està permès; si s'aplica P9 caldrà `GRANT TEMP` només on calgui. | `apps/core/management/commands/check_neon.py` | INFERÈNCIA |
-| P11 | **Baixa**: `FirebaseAuthentication` (DRF) registra `str(e)` d'una excepció inesperada de verificació de token (`logger.error(f"Error verificant token: {str(e)}")`); el middleware ja només registra el tipus. | `apps/auth/authentication.py:69` | FET |
+| P11 | **RESOLT**: `FirebaseAuthentication` ja no verifica tokens ni registra cap excepció. | `apps/auth/authentication.py` | FET |
 
 ## Nou deute (migració Firestore → PostgreSQL, chunk 2: refugis) — estat intermedi fins als chunks 3–8
 
@@ -109,7 +109,7 @@
 
 | # | Problema | Evidència | Tipus |
 |---|---|---|---|
-| U1 | **RESOLT (chunk 7)**: `num_shared_experiences` és un `count(*)` SQL (una sola consulta amb `num_renovated_refuges`); el perfil propi ja no depèn de Firestore. | `apps/accounts/selectors.py: get_legacy_counts` | FET |
+| U1 | **RESOLT (chunk 7)**: `num_shared_experiences` és un `count(*)` SQL (una sola consulta amb `num_renovated_refuges`); el perfil propi ja no depèn de Firestore. | `apps/accounts/selectors.py: get_profile_counts` | FET |
 | U2 | **RESOLT (chunk 10, D42)**: l'esborrat d'usuari és un procediment únic: una transacció (bloqueig `FOR UPDATE` de la fila, claus d'R2, reformes vigents, pas 2 de §8.4, `comment` de propostes, R2, `DELETE`, auditoria `user.deleted`) i Firebase Auth després del `COMMIT` (vista `non_atomic_requests`). Si R2 falla, tot es desfà; si Firebase falla, les dades ja són fora i el `DELETE` és reintentable i idempotent. Queda fora la cua `media_deletion_queue` (R2 s'esborra dins la transacció). | `apps/accounts/services.py: delete_user` | RESOLT |
 | U3 | **El job diari de visites i PostgreSQL (ajornat pel PO, 26/10)**: `process-visits.yml` declara `DATABASE_URL_APP`, però el secret de GitHub **no es crea de moment** (D29): el PO pot moure els jobs a Cloud Run i llavors el workflow no caldria. Mentre no hi sigui, el job cau a SQLite i falla (ara amb codi ≠ 0, D28). Les visites ja són a PostgreSQL (chunk 4) i el `continue` per refugi legacy ha desaparegut. Abans de posar el job en producció: crear el secret **o** moure'l a Cloud Run. | `.github/workflows/process-visits.yml`, `apps/visits/management/commands/process_yesterday_visits.py` | AJORNAT |
 | U4 | **Escriptures d'usuari amb `system_context()` (D20)**: strikes/bloqueig (`increment_moderation_strikes`, `set_blocked`), avatar des de pujades i `add_visited` del job diari salten la RLS; l'autorització és de qui crida. Revisat al chunk 9: `resolve_report` només s'executa des de vistes `IsFirebaseAdmin` i `register_upload_block` des del flux de confirmació; els tests d'`apps/moderation` ho cobreixen. | `apps/accounts/services.py`, `apps/moderation/services.py` | FET |
@@ -152,9 +152,7 @@
 
 | Element | Evidència | Tipus |
 |---|---|---|
-| `IsOwnerOrReadOnly`, `SafeMethodsOnly` | definits a `apps/auth/permissions.py:25-84`, sense ús fora de tests | FET (grep) |
 | Rollbacks basats en excepció de `delete_file` | vegeu A4 | FET |
-| `CRONJOBS` (django-crontab) | mai s'instal·la el crontab (`build.sh`) | FET |
 | `R2_* = None` de compatibilitat | **RESOLT**: ja no existeix; només queda el comentari «compatibilitat» de `get_r2_bucket_name()` (`apps/uploads/media/r2_config.py:33-36`) | FET |
 | Fixture `authenticated_client` | **RESOLT**: eliminada amb `api/tests/conftest.py` (les seves 9 fixtures no les usava ningú) quan es va eliminar la carpeta `api/` | FET |
 | `htmlcov/` referencia `convert_mezzanine_field.py`, que ja no existeix | artefacte antic (ignorat per git) | FET |

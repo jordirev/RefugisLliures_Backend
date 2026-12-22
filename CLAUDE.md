@@ -14,7 +14,7 @@ Documentació detallada a [`docs/`](docs/README.md). Llegenda als docs: **[FET]*
 ## Comandes
 ```bash
 py -3.14 -m venv .venv && .venv\Scripts\activate   # Windows; Python 3.14 també a CI i producció
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # requirements.txt (producció) + eines de test
 python manage.py runserver            # requereix env/ local + Postgres (DATABASE_URL_APP) + GDAL; R2_* només per als endpoints de media
 python manage.py migrate --database=migrator   # SEMPRE amb el rol migrator (app no té DDL)
 python manage.py check_neon --alias default    # (o migrator) comprova Postgres/PostGIS
@@ -40,7 +40,7 @@ Swagger: `/swagger/`, `/redoc/`. Totes les rutes de l'API sota `/api/` (`refugis
 View (APIView) → Serializer → selectors (lectures) / services (escriptures) → models (ORM + RLS) [+ R2MediaService]
 apps/<feature>/{views, serializers, selectors, services, models, urls, migrations, management/commands, tests}
 ```
-- **View**: fina; declara `permission_classes` (el default global és `AllowAny`!; tot endpoint autenticat porta `IsAuthenticated, HasProfile, …`, llevat de `POST /users/`), valida amb el serializer, crida un selector o un service i mapa les excepcions de domini a HTTP. El context de RLS el posa el hook.
+- **View**: fina; declara `permission_classes` (el default global, `IsAuthenticated`, tanca una vista que ho oblidi però no comprova `HasProfile`; tot endpoint autenticat porta `IsAuthenticated, HasProfile, …`, llevat de `POST /users/`), valida amb el serializer, crida un selector o un service i mapa les excepcions de domini a HTTP. El context de RLS el posa el hook.
 - **Errors 500 amb traçabilitat** (política del PO per a les features migrades): la resposta és `{"error": "<missatge específic del punt que ha fallat>", "error_id": "<uuid>"}` i el mateix `error_id` es desa al log amb la traça completa (`logger.exception`). **Mai** es retorna `str(e)` ni el nom/text de l'excepció (pot dur SQL, hosts, bucket, claus o rutes). Ho fa el helper `apps.core.errors.server_error(message, exc, logger=logger)`; el missatge és un text fix per punt ("Error en esborrar el fitxer a R2", "Error de base de dades en cercar refugis", "Error en generar la URL de la imatge"…).
 - **selectors.py**: lectures; una consulta per cas d'ús (`select_related`/`Prefetch`/`ArraySubquery`), filtres al `WHERE`, **sense cache**. Els tests comproven el nombre de consultes.
 - **services.py**: escriptures; `transaction.atomic`, `select_for_update` si cal, R2; llancen excepcions de domini (no tuples). Aquí van les **comprovacions de propietat** (a més de la RLS).
@@ -79,7 +79,6 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 
 ## Seguretat
 - **No llegeixis ni imprimeixis** fitxers de `env/` (service accounts, `.env.*`, `api-keys.env`). No estan versionats; només se'n poden esmentar els noms de variables.
-- No posis credencials reals a `run_process_visits.sh` / `run_process_visits.bat`.
 - Defaults inseguros a `refugis_lliures/settings.py` (`DEBUG=True`, `ALLOWED_HOSTS='*'`, CORS obert): en producció depenen de Render.
 
 ## Índex de docs

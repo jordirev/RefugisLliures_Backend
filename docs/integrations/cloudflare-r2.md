@@ -18,7 +18,6 @@ Variables (només noms), llegides amb `os.getenv` dins `get_r2_client()`: `R2_AC
 On es defineixen **[FET]**:
 - GitHub Actions: secrets a `.github/workflows/process-visits.yml`.
 - Tests: valors falsos a `conftest.py` de l'arrel.
-- `run_process_visits.sh` / `run_process_visits.bat`: placeholders.
 - A Render: **[NO VERIFICAT]** (s'han de configurar al dashboard).
 
 ### Configuració del bucket (manual, al dashboard de Cloudflare) **[JA FET]**

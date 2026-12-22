@@ -82,7 +82,6 @@ INSTALLED_APPS = [
     'rest_framework',
     'corsheaders',
     'drf_yasg',
-    'django_crontab',
     'apps.core',
     'apps.accounts',
     'apps.refuges',
@@ -249,9 +248,6 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
-# Whitenoise configuration for serving static files in production
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
-
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
@@ -326,9 +322,3 @@ SWAGGER_SETTINGS = {
     'JSON_EDITOR': True,
     'SUPPORTED_SUBMIT_METHODS': ['get', 'post', 'put', 'delete', 'patch'],
 }
-
-# Django-crontab settings
-CRONJOBS = [
-    # Processa les visites d'ahir cada dia a les 3:00 AM (hora de Madrid)
-    ('0 3 * * *', 'django.core.management.call_command', ['process_yesterday_visits'], {'verbosity': 1}),
-]
