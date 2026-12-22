@@ -164,6 +164,9 @@ class RefugeMediaDeleteResponseSerializer(serializers.Serializer):
 
 # ---------- Serializer d'entrada (query params de la cerca) ----------
 
+MAX_INT32 = 2 ** 31 - 1        # `places` és un `integer`: amb un màxim més gran, Django elimina el filtre
+
+
 class RefugiSearchFiltersSerializer(serializers.Serializer):
     name = serializers.CharField(required=False, default='', allow_blank=True)
     type = serializers.CharField(
@@ -172,8 +175,8 @@ class RefugiSearchFiltersSerializer(serializers.Serializer):
     condition = serializers.CharField(
         required=False, allow_blank=True, default='',
         help_text='Llista de condicions separades per comes (0: pobre, 1: correcte, 2: bé, 3: excel·lent)')
-    places_min = serializers.IntegerField(required=False, allow_null=True, min_value=0)
-    places_max = serializers.IntegerField(required=False, allow_null=True, min_value=0)
+    places_min = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=MAX_INT32)
+    places_max = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=MAX_INT32)
     altitude_min = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=8848)
     altitude_max = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=8848)
 
