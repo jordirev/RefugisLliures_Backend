@@ -56,6 +56,14 @@ request.user_uid = 'test-admin-uid'
 ```
 (patró de les vistes d'admin de `apps/proposals/tests/`).
 
+## 6. Desbloquejar un usuari
+Cap endpoint desbloqueja un compte (`users.users.is_blocked`): ni tan sols descartar la denúncia automàtica d'un fals positiu de la llista de hashes. Es fa amb una comanda (rol `app`, BD `default`):
+```bash
+python manage.py unblock_user <uid>                   # neteja el bloqueig i conserva els strikes
+python manage.py unblock_user <uid> --reset-strikes   # també posa els strikes a 0
+```
+Sense `--reset-strikes`, un usuari amb 3 strikes o més torna a quedar bloquejat amb el pròxim. No crea cap avís ni resol cap denúncia; queda a l'auditoria (`moderation.user_unblocked`). Un UID desconegut és un `CommandError`.
+
 ## Errors habituals
 | Símptoma | Causa / solució |
 |---|---|

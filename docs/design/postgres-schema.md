@@ -1075,7 +1075,7 @@ Denúncies de mitjans (DSA art. 16). L'id determinista SHA-256 desapareix: la un
 | `anonymized_at` | `timestamptz` | SÍ | — | instant en què el *trigger* ha desvinculat el denunciant (`reporter_uid → NULL`) |
 
 Restriccions (nom `media_reports_*`):
-- **Unicitat**: `media_reports_unique_reporter_uq` — `UNIQUE (refuge_id, media_key, reporter_uid) WHERE reporter_uid IS NOT NULL` (**una denúncia per (refugi, mitjà, denunciant)**; el 409 «already_reported» és un `IntegrityError` d'aquesta restricció) i `media_reports_unique_auto_uq` — `UNIQUE NULLS NOT DISTINCT (refuge_id, media_key) WHERE source = 'automatic'` (una automàtica per mitjà; `UniqueConstraint(..., condition=Q(...), nulls_distinct=False)`, PG ≥ 15). Les denúncies desvinculades (`reporter_uid IS NULL`, `source='user'`) queden **fora** d'ambdues perquè dues d'anonimitzades sobre el mateix mitjà no col·lisionin.
+- **Unicitat**: `media_reports_unique_reporter_uq` — `UNIQUE (refuge_id, media_key, reporter_uid) WHERE reporter_uid IS NOT NULL` (**una denúncia per (refugi, mitjà, denunciant)**; el 409 «already_reported» és un `IntegrityError` d'aquesta restricció) i `media_reports_unique_auto_uq` — `UNIQUE NULLS NOT DISTINCT (refuge_id, media_key) WHERE source = 'automatic' AND status = 'pending'` (una automàtica **pendent** per mitjà: una de resolta no impedeix que el mitjà torni a la cua, §8.4; `moderation.0002`; `UniqueConstraint(..., condition=Q(...), nulls_distinct=False)`, PG ≥ 15). Les denúncies desvinculades (`reporter_uid IS NULL`, `source='user'`) queden **fora** d'ambdues perquè dues d'anonimitzades sobre el mateix mitjà no col·lisionin.
 - `reason IN (…16…)`; `status`, `priority`, `action`, `source` amb els seus `IN`.
 - `media_reports_other_details_ck`: `reason <> 'other' OR (details IS NOT NULL AND btrim(details) <> '')`; `details IS NULL OR char_length(details) <= 1000`.
 - `media_reports_source_ck`: `(source = 'user' AND (reporter_uid IS NOT NULL OR anonymized_at IS NOT NULL)) OR (source = 'automatic' AND reporter_uid IS NULL)`; `media_reports_hold_ck`: `anonymized_at IS NULL OR legal_hold`.
@@ -1229,7 +1229,7 @@ Registre d'accés i accions (art. 32 RGPD / DSA). Només s'hi escriu (cap endpoi
 | `expire_at` | `timestamptz` | NO | `now() + interval '365 days'` | `CHECK (expire_at > created_at)`; substitueix el TTL de Firestore. Les files `legal_hold` porten `expire_at = created_at + 5 anys` (decisió N2, pendent d'assessorament legal) |
 | `legal_hold` | `boolean` | NO | `false` | `true` en entrades relacionades amb CSAM (`moderation.hash_block`, `moderation.user_blocked` amb motiu CSAM, `moderation.resolve`/`media.report` de CSAM): en esborrar l'usuari es **desvinculen** (`actor_uid`/`subject_uid := NULL`) en lloc de cascadar-se |
 
-Índexs: `(expire_at) WHERE NOT legal_hold` (purga diària `DELETE … WHERE expire_at < now() AND NOT legal_hold` en lots, `system_context()`); `(actor_uid, created_at DESC)` (FK; consulta forense per actor); `(subject_uid) WHERE subject_uid IS NOT NULL` (FK). No hi ha índex per `target_*`: cap consulta de l'aplicació el necessita (si l'admin ho vol cercar, `BRIN (created_at)` o un índex en aquell moment).
+Índexs: `(expire_at)` (purga diària `DELETE … WHERE expire_at < now()` en lots, `system_context()`; sense predicat des d'`audit.0002`: `expire_at` ja du el termini de les `legal_hold`); `(actor_uid, created_at DESC)` (FK; consulta forense per actor); `(subject_uid) WHERE subject_uid IS NOT NULL` (FK). No hi ha índex per `target_*`: cap consulta de l'aplicació el necessita (si l'admin ho vol cercar, `BRIN (created_at)` o un índex en aquell moment).
 RLS (`SELECT` propi perquè `INSERT … RETURNING` de Django també exigeix passar la política de lectura; evitable amb `bulk_create` sense `RETURNING`):
 ```sql
 ALTER TABLE audit.audit_logs ENABLE ROW LEVEL SECURITY;
@@ -1240,7 +1240,7 @@ CREATE POLICY audit_delete ON audit.audit_logs FOR DELETE TO app USING ({SYS}); 
 Grants: `SELECT, INSERT, DELETE` (**cap `UPDATE`**: registre immutable).
 `AuditLogService.log` «mai ha de trencar el flux»: sota una transacció per petició, una excepció SQL **avorta la transacció**; l'`INSERT` s'ha d'embolicar en un `transaction.atomic()` niuat (*savepoint*) que s'empassa l'error.
 
-> **Chunk 9 (implementat)** a `apps/audit/migrations/0001_initial.py` i `apps/audit/services.py`. Fidel al disseny, amb aquests detalls: `AuditLogService.log` fa l'`INSERT` en un *savepoint* i **mai llança**; actor `'system'`/`None` → `actor_uid` NULL amb `system_context()` acotat; quan `target_type = 'user'` l'UID afectat va a `subject_uid` (cap UID a `target_id`/`metadata`); `legal_hold` es deriva de l'acció (CSAM) i **no és retroactiu** (`app` no té `UPDATE`); `expire_at` = `now() + 365 d` (5 anys si `legal_hold`); CHECK de `metadata` (objecte, < 16 KiB). Les FK són `CASCADE DEFERRABLE INITIALLY DEFERRED` i `AuditLogService` fa `SET CONSTRAINTS … IMMEDIATE` per detectar un actor inexistent. Purga: `purge_audit_logs` (lots de 5.000, sense planificar, R18).
+> **Chunk 9 (implementat)** a `apps/audit/migrations/0001_initial.py` i `apps/audit/services.py`. Fidel al disseny, amb aquests detalls: `AuditLogService.log` fa l'`INSERT` en un *savepoint* i **mai llança**; actor `'system'`/`None` → `actor_uid` NULL amb `system_context()` acotat; quan `target_type = 'user'` l'UID afectat va a `subject_uid` (cap UID a `target_id`/`metadata`); `legal_hold` es deriva de l'acció (CSAM) i **no és retroactiu** (`app` no té `UPDATE`); `expire_at` = `now() + 365 d` (5 anys si `legal_hold`); CHECK de `metadata` (objecte, < 16 KiB). Les FK són `CASCADE DEFERRABLE INITIALLY IMMEDIATE` (`audit.0002`): un actor inexistent falla a l'`INSERT`, dins el *savepoint*. Purga: `purge_audit_logs` (lots de 5.000, sense planificar, R18).
 
 ---
 
@@ -1268,8 +1268,8 @@ Els **catàlegs oberts** (idiomes i tipus de refugi) són **taules amb FK** (§2
 | `NoticeType` | `moderation_notices.type` | `content_hidden`, `content_restored`, `content_removed`, `strike`, `account_blocked`, `upload_blocked` | `NOTICE_TYPES` |
 | `NoticeAction` | `moderation_notices.action` | `dismiss`, `remove`, `remove_and_strike`, `auto_hide`, `upload_blocked` | valors usats al codi |
 | `BlockedReason` | `users.blocked_reason` | `csam_confirmed`, `strikes`, `moderation_hash_match` | `MediaReportController`, `apps.uploads.services` |
-| `HashCategory` | `moderation_hash_blocklist.category` | `csam`, `other` | `ModerationService` (docstring) |
-| `AuditAction` (no es força) | `audit_logs.action` | `media.upload_intent`, `media.upload_confirm`, `media.delete`, `media.list`, `media.report`, `moderation.resolve`, `moderation.auto_hide`, `moderation.hash_block`, `moderation.user_blocked`, `moderation.reports_list`, `avatar.upload`, `user.age_confirmed` | `audit_log_service.py`; la BD només comprova el format `^[a-z_]+\.[a-z_]+$` |
+| `HashCategory` | `moderation_hash_blocklist.category` | `csam`, `other` | `load_hash_blocklist` |
+| `AuditAction` (no es força) | `audit_logs.action` | `media.upload_intent`, `media.upload_confirm`, `media.delete`, `media.list`, `media.report`, `moderation.resolve`, `moderation.auto_hide`, `moderation.hash_block`, `moderation.user_blocked`, `moderation.user_unblocked`, `moderation.reports_list`, `user.age_confirmed`, `user.deleted` | `apps/audit/services.py`; la BD només comprova el format `^[a-z_]+\.[a-z_]+$` |
 
 ---
 
@@ -1595,7 +1595,7 @@ i la restricció real es crea a la migració amb `RunSQL` (amb `reverse_sql`), p
 - Els tests que comproven cascades s'han de fer contra Postgres real (SQLite no té aquestes FK).
 - La integritat continua garantida: la FK existeix a la BD, només que la crea la migració i no Django.
 
-**Matriu completa de FK** (cada fila és una `RunSQL` `ADD CONSTRAINT`; nom `<taula>_<columna>_fk`; totes `DEFERRABLE INITIALLY DEFERRED`):
+**Matriu completa de FK** (cada fila és una `RunSQL` `ADD CONSTRAINT`; nom `<taula>_<columna>_fk`; totes `DEFERRABLE INITIALLY DEFERRED`, tret de les d'`audit_logs`, `INITIALLY IMMEDIATE`, §2.24):
 
 | Taula · columna | → Destí | `ON DELETE` |
 |---|---|---|
@@ -1660,13 +1660,15 @@ class MediaReport(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['refuge', 'media_key', 'reporter'], condition=Q(reporter__isnull=False),
                                     name='media_reports_unique_reporter_uq'),
-            models.UniqueConstraint(fields=['refuge', 'media_key'], condition=Q(source='automatic'), nulls_distinct=False,
+            models.UniqueConstraint(fields=['refuge', 'media_key'], condition=Q(source='automatic', status='pending'),
+                                    nulls_distinct=False,
                                     name='media_reports_unique_auto_uq'), ...]
 ```
 
 ### 6.5 Convencions de migració i de transaccions
 
 - Cada migració que crea una taula inclou, **a la mateixa migració**, les `FK` (§6.3), els `GRANT` (matriu §7.2), la RLS (`ENABLE ROW LEVEL SECURITY` + polítiques) i els triggers; amb `reverse_sql` per a tot.
+- **Treure o substituir un índex o una `UniqueConstraint` amb condició** d'un schema de domini: Django emet `DROP INDEX IF EXISTS "nom"` **sense schema** i, com que no és al `search_path`, no fa res ni avisa. Cal `SeparateDatabaseAndState` amb `PostgresRunSQL` i el nom qualificat (exemples: `audit.0002`, `moderation.0002`).
 - Si la taula té una PK o un camp únic de **text**, Django hi crea un índex extra `*_like` (`varchar/text_pattern_ops`, només útil per a `LIKE 'x%'`). Cap consulta en fa ús: la mateixa migració l'esborra amb `DropDjangoLikeIndexes` (`apps.core.migration_utils`) i un test de l'esquema comprova que no n'hi ha cap fora de `public` (decisió del PO, chunk 2).
 - Un test d'arquitectura compara `information_schema.role_table_grants`, `pg_policies` i `pg_class.relrowsecurity` del rol `app` amb aquest document (falla si hi ha una taula sense RLS, un grant de més o de menys).
 - Les migracions s'apliquen amb `neon_migrator` (endpoint directe); l'aplicació s'executa amb `neon` (rol `app`, pooler). Les proves d'integració **han de** córrer com a `app` (si no, el propietari ignora la RLS).

@@ -50,10 +50,10 @@ Errors amb codi: `{"error": "<codi>", "code": "<codi>", "message": "<text>"}`. E
 ## Model de dades [FET]
 | Taula (PostgreSQL) | Columnes principals | Notes |
 |---|---|---|
-| `moderation.media_reports` | `id` (UUID), `refuge_id` (FK `SET NULL`), `media_key`, `reporter_uid` (FK `SET NULL`), `reason`, `details`, `media_creator_uid`, `status`, `priority`, `source`, `legal_hold`, `anonymized_at`, `resolved_*`, `action`, `statement` | RLS. `UNIQUE (refuge, media_key, reporter)` (parcial) → 409. Els `CHECK` de la BD i els serializers coincideixen (GOTCHAS #5) |
+| `moderation.media_reports` | `id` (UUID), `refuge_id` (FK `CASCADE`), `media_key`, `reporter_uid` (FK `CASCADE`), `reason`, `details`, `media_creator_uid`, `status`, `priority`, `source`, `legal_hold`, `anonymized_at`, `resolved_*`, `action`, `statement` | RLS. Les files `legal_hold` no cauen en cascada: un *trigger* les desvincula abans. `UNIQUE (refuge, media_key, reporter)` (parcial) → 409; una sola automàtica **pendent** per mitjà. Els `CHECK` de la BD i els serializers coincideixen (GOTCHAS #5) |
 | `moderation.moderation_notices` | `user_id`, `type`, `statement`, `refuge_id`, `media_key`, `reason`, `action`, `report_id`, `automated`, `strikes` | RLS: cada usuari només veu els seus. `type ∈ content_hidden, content_restored, content_removed, strike, account_blocked, upload_blocked`. `redress` és un text constant de l'API (art. 20 DSA), no es desa |
 | `moderation.moderation_hash_blocklist` | `sha256?`, `phash?` (bigint amb signe), `category`, `source`, `added_at` | **Il·legible per a `app`**: només s'hi accedeix amb `moderation.fn_hash_match(sha256, phash, distància)` (`SECURITY DEFINER`). S'alimenta amb `load_hash_blocklist` ([guia](../guides/hash-blocklist.md)). Comença buida (PO, 28/10) |
-| `audit.audit_logs` | `actor_uid` (NULL = sistema), `action`, `target_type`, `target_id`, `subject_uid`, `metadata`, `legal_hold`, `expire_at` | Sense `UPDATE`/`DELETE` per a `app`. Ja no hi ha TTL de Firestore: el purga `purge_audit_logs` |
+| `audit.audit_logs` | `actor_uid` (NULL = sistema), `action`, `target_type`, `target_id`, `subject_uid`, `metadata`, `legal_hold`, `expire_at` | Sense `UPDATE` per a `app`; `DELETE` només amb `system_context()` (la purga `purge_audit_logs`) |
 | `users.users` (chunk 3) | `age_confirmed_at`, `age_threshold` (16), `moderation_strikes`, `is_blocked`, `blocked_reason` (`csam_confirmed`/`strikes`/`moderation_hash_match`), `blocked_at` | **Mai** es desa la data de naixement |
 | `refuges.refuge_media.status` | `visible \| hidden_pending_review \| removed` | L'estat del mitjà viu a la fila del mitjà (inclosos els d'experiència) |
 
@@ -79,7 +79,7 @@ sequenceDiagram
     end
     A->>S: list_reports(pending) → una consulta amb LEFT JOIN
     A->>S: resolve_report(id, action, statement)  (transaction.atomic)
-    S->>DB: SELECT denúncies pendents del mitjà FOR UPDATE per id (409 already_resolved)
+    S->>DB: SELECT refuge_media FOR UPDATE i, després, denúncies pendents del mitjà FOR UPDATE per id (409 already_resolved)
     Note over S: resol TOTES les denúncies pendents del mateix mitjà
     alt dismiss
         S->>DB: status = visible (si estava ocult) + avís content_restored
@@ -93,7 +93,7 @@ sequenceDiagram
             S->>DB: status = removed
         end
         opt remove_and_strike
-            S->>UD: strikes + 1 → ≥ 3 → is_blocked = true
+            S->>UD: strikes + 1 → ≥ 3 → is_blocked = true (si ja ho estava, es conserva el motiu i no hi ha un altre avís)
         end
         S->>DB: avís content_removed / strike (+ account_blocked)
     end
@@ -105,8 +105,9 @@ sequenceDiagram
 - Les denúncies i l'auditoria de les accions CSAM porten `legal_hold = true` (retenció de 5 anys). En esborrar un usuari o un refugi, els triggers `SECURITY DEFINER` `users.fn_users_detach_legal_hold` / `refuges.fn_refuges_detach_legal_hold` desvinculen les files `legal_hold` (`reporter_uid`/`refuge_id` NULL, `anonymized_at`) **conservant `details`** (decisió del PO, 28/10); les no `legal_hold` cauen en cascada. Detall: [deep-dives/user-deletion.md](../deep-dives/user-deletion.md).
 
 ## Moderació automàtica (`apps/moderation/services.py`, `apps/uploads/services.py`)
-- La comprovació s'executa a cada pujada (`confirm`) **abans** de publicar: sha256 exacte + pHash amb distància de Hamming ≤ 6, tot dins `moderation.fn_hash_match` (l'aplicació mai llegeix la taula). Els proveïdors externs (PhotoDNA, Google Content Safety) continuen desactivats. Si la comprovació falla → **fail-closed** (`processing_error`, no es publica).
+- La comprovació s'executa a cada pujada (`confirm`) **abans** de publicar: sha256 exacte + pHash amb distància de Hamming ≤ 6, tot dins `moderation.fn_hash_match` (l'aplicació mai llegeix la taula). La crida (`moderation.selectors.hash_match`) és a `process_and_publish`; un segon proveïdor (PhotoDNA, Google Content Safety) seria una altra crida allà mateix. Si la comprovació falla → **fail-closed** (`processing_error`, no es publica).
 - Coincidència (`apps.moderation.services.register_upload_block`, una transacció): el fitxer **no** es publica; l'original es mou a `moderation-hold/<upload_id>` (**sense l'UID**, D41: l'autor ja és a `media_creator_uid`), `is_blocked = true`, denúncia automàtica `child_sexual_abuse` `priority=high` `source=automatic` `legal_hold`, avís `account_blocked` i dues entrades d'auditoria `legal_hold`. L'admin no rep previsualització de l'evidència.
+- Un fals positiu (o un recurs acceptat) es desbloqueja amb `python manage.py unblock_user <uid>` ([guia](../guides/admin-management.md#6-desbloquejar-un-usuari)): descartar la denúncia automàtica **no** desbloqueja l'usuari.
 - Futur (domini propi a Cloudflare + CSAM Scanning Tool + PhotoDNA/NCMEC): [guides/cloudflare-domain-csam.md](../guides/cloudflare-domain-csam.md).
 
 ## Permisos (`apps/auth/permissions.py`)
@@ -121,13 +122,13 @@ sequenceDiagram
 - `PATCH /api/users/{uid}/age-confirmation/` (`services.confirm_age`, respon 200 amb el perfil propi): mateixa regla. El càlcul (`apps/core/age_utils.py`) usa la data d'avui a Europe/Madrid. La data de naixement no es desa ni es registra a l'auditoria.
 
 ## Auditoria (`apps/audit/services.py`)
-Accions: `media.upload_intent`, `media.upload_confirm`, `avatar.upload`, `media.delete`, `media.list`, `media.report`, `moderation.auto_hide`, `moderation.hash_block`, `moderation.user_blocked`, `moderation.resolve`, `moderation.reports_list`, `user.age_confirmed`.
+Accions: `media.upload_intent`, `media.upload_confirm` (també l'avatar, amb `target_type = 'avatar'`), `media.delete`, `media.list`, `media.report`, `moderation.auto_hide`, `moderation.hash_block`, `moderation.user_blocked`, `moderation.user_unblocked`, `moderation.resolve`, `moderation.reports_list`, `user.age_confirmed`, `user.deleted`.
 - `AuditLogService.log(actor_uid, action, target_type, target_id, metadata)` **mai llança**: `INSERT` en un *savepoint*; un error només es registra al log (GOTCHAS #85).
 - Actor `'system'`/`None` → `actor_uid` NULL (amb `system_context()` acotat). `target_type = 'user'` → l'UID afectat va a `subject_uid` (cap UID a `target_id`/`metadata`, perquè l'esborrat d'usuari l'anonimitzi).
 - Retenció: `expire_at` = 365 dies, o 5 anys si l'acció és CSAM (`legal_hold`, derivat de l'acció; **no retroactiu**: `app` no té `UPDATE`). Purga: `python manage.py purge_audit_logs` (diària, lots de 5.000, **sense planificar**, TECH_DEBT R18).
 
 ## Gotchas
-- `dismiss` no restaura un mitjà `removed` (només `hidden_pending_review`).
+- `dismiss` no restaura un mitjà `removed` (només `hidden_pending_review`) ni posa `legal_hold` a les denúncies germanes d'una de CSAM.
 - La resolució actua sobre el **mitjà**, no sobre una denúncia aïllada: totes les pendents del mateix mitjà queden resoltes amb la mateixa acció i motivació.
-- Denunciar i resoldre toquen files d'altres usuaris: el bloqueig `FOR UPDATE` de la fila del mitjà serialitza denunciants simultanis (un sol avís) i `resolve_report` bloqueja les denúncies per `id` (GOTCHAS #83, #84).
-- `purge_moderation` (mensual: denúncies i avisos a 24 mesos de resoldre's, `legal_hold` 5 anys) tampoc no està planificada (R18). Quan s'esborra un denunciant, els mitjans ocults només per les seves denúncies **no** tornen a la cua (§8.4 pas 2, chunk 10; TECH_DEBT R23).
+- Denunciar i resoldre toquen files d'altres usuaris: el bloqueig `FOR UPDATE` de la fila del mitjà serialitza denunciants simultanis (un sol avís) i `resolve_report` bloqueja primer el mitjà i després les denúncies per `id` (GOTCHAS #83, #84).
+- `purge_moderation` (mensual: denúncies i avisos a 24 mesos de resoldre's, `legal_hold` 5 anys) tampoc no està planificada (R18). Quan s'esborra un denunciant, els mitjans ocults només per les seves denúncies tornen a la cua com a denúncia automàtica, encara que n'hi hagués una d'anterior ja resolta (§8.4 pas 2, D42).

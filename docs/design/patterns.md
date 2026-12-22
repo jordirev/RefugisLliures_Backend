@@ -44,7 +44,7 @@ Les features migrades (`apps/<feature>/`) són **`selectors.py`** (lectures; una
 | Paths de media — `apps/uploads/media/r2_media_service.py` | `MediaPathStrategy` (`get_base_path`) | `RefugiMediaStrategy`, `UserAvatarStrategy` | factories (vegeu Factory) |
 | Aprovació de propostes — `apps/proposals/services.py` | una transacció amb bloqueig pessimista; una funció per acció | `_apply_create/_apply_update/_apply_delete` | `approve_proposal` (les estratègies de Firestore van desaparèixer al chunk 8) |
 
-**Strategy de moderació (feature images)**: `ModerationProvider` (interfície) amb `HashBlocklistProvider` actiu i stubs desactivats `PhotoDNAProvider` / `GoogleContentSafetyProvider`; `ModerationService` els executa en ordre i el primer que bloqueja guanya (fail-closed si un falla). `apps/moderation/moderation_service.py`, [flux 12](../flows/12-media-moderation.md).
+La moderació automàtica **no** és una Strategy: només hi ha un proveïdor real (la llista de hashes) i es crida directament, `moderation.selectors.hash_match` des d'`apps/uploads/services.py: process_and_publish` (fail-closed). Un segon proveïdor seria una altra crida al mateix lloc. [Flux 12](../flows/12-media-moderation.md).
 
 ### Singleton
 Cap des del chunk 11: `CacheService` i `FirestoreService` han desaparegut.
