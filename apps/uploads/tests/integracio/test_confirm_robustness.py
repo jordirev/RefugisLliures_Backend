@@ -18,7 +18,7 @@ from apps.uploads.tests.integracio.test_views_confirm import assert_failed, conf
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
 
-BLOCK = HashMatch(category='csam', match_type='sha256')
+BLOCK = HashMatch(entry_id='x', category='csam', match_type='sha256')
 PASS = None
 
 
@@ -85,7 +85,7 @@ def test_l_evidencia_son_els_bytes_que_han_coincidit(client, world, r2store, mod
     upload_id = new_png(client, r2store, world)
     matched = r2store.store[f'quarantine/{upload_id}']
 
-    def check(_media):
+    def check(**_hashes):
         r2store.put_quarantine(upload_id, b'innocent')
         return BLOCK
 
@@ -137,7 +137,7 @@ def test_un_bloqueig_antic_no_atura_el_lot_d_un_usuari_desbloquejat(client, worl
 def test_un_error_de_sql_a_la_moderacio_nomes_fa_fallar_aquell_fitxer(client, world, r2store, moderation):
     bad, good = new_png(client, r2store, world), new_png(client, r2store, world, (90, 60))
 
-    def check(_media):
+    def check(**_hashes):
         if moderation.check.call_count == 1:
             with connection.cursor() as cursor:
                 cursor.execute('SELECT 1 / 0')                      # avorta la transacció de debò
