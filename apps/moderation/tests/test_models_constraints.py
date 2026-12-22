@@ -170,7 +170,7 @@ def test_una_denuncia_automatica_per_mitja(world):
 
 
 def test_una_automatica_amb_refuge_null_tambe_es_unica(world):
-    """`NULLS NOT DISTINCT`: l'avatar (sense refugi) només té una automàtica per mitjà."""
+    """`NULLS NOT DISTINCT`: l'avatar (sense refugi) només té una automàtica pendent per mitjà."""
     sql("INSERT INTO moderation.media_reports (refuge_id, media_key, reason, source, legal_hold) "
         "VALUES (NULL, 'moderation-hold/av', 'child_sexual_abuse', 'automatic', true)")
     _fails(lambda: sql("INSERT INTO moderation.media_reports (refuge_id, media_key, reason, source, legal_hold) "
