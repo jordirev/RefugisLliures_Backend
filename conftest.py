@@ -14,18 +14,6 @@ os.environ['R2_ENDPOINT'] = 'https://test.r2.cloudflarestorage.com'
 os.environ['R2_BUCKET_NAME'] = 'test-bucket'
 
 
-def pytest_configure(config):
-    """
-    Hook que s'executa molt aviat durant la configuració de pytest.
-    Assegura que les variables d'entorn estiguin configurades.
-    """
-    os.environ.setdefault('TESTING', 'true')
-    os.environ.setdefault('R2_ACCESS_KEY_ID', 'test_access_key')
-    os.environ.setdefault('R2_SECRET_ACCESS_KEY', 'test_secret_key')
-    os.environ.setdefault('R2_ENDPOINT', 'https://test.r2.cloudflarestorage.com')
-    os.environ.setdefault('R2_BUCKET_NAME', 'test-bucket')
-
-
 import pytest  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
@@ -161,24 +149,13 @@ def django_db_setup(django_test_environment, django_db_blocker):
     from django.db import connections
 
     if 'migrator' in settings.DATABASES:
-        # Els grants de sota només són per a la BD efímera de proves: mai contra un Postgres remot (p. ex. Neon).
+        # Les migracions i els tests escriuen a la BD: mai contra un Postgres remot (p. ex. Neon).
         from refugis_lliures.settings import _LOCAL_DB_HOSTS
         host = settings.DATABASES['migrator'].get('HOST') or ''
         if host not in _LOCAL_DB_HOSTS and not host.endswith('.localhost'):
             pytest.exit(f'Els tests només poden córrer contra un Postgres local (HOST={host!r}).', returncode=2)
         with django_db_blocker.unblock():
             call_command('migrate', database='migrator', interactive=False, verbosity=0)
-            # Només per als tests: alguns creen un `django.contrib.auth.User` per a `force_authenticate`. Aquestes
-            # taules de Django (a `public`, del migrator) no formen part del disseny de domini ni dels grants de
-            # producció (§7.2): el rol `app` hi accedeix només a la BD de proves.
-            with connections['migrator'].cursor() as cur:
-                cur.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user")
-                for (table,) in cur.fetchall():
-                    cur.execute(f'GRANT SELECT, INSERT, UPDATE, DELETE ON public."{table}" TO app')
-                cur.execute("SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' "
-                            "AND sequenceowner = current_user")
-                for (seq,) in cur.fetchall():
-                    cur.execute(f'GRANT USAGE, SELECT ON SEQUENCE public."{seq}" TO app')
         yield
         with django_db_blocker.unblock():
             connections.close_all()

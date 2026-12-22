@@ -68,7 +68,7 @@
 
 - Noms `snake_case`; taules en plural; PK `id` (excepte les taules d'unió amb PK composta, §1.4); FK cap a usuaris com a `<rol>_uid` (`creator_uid`, `reporter_uid`, `user_uid`…), la resta `<entitat>_id`.
 - Tots els instants són **`timestamptz`** (UTC) i els posa el **rellotge de la BD** (`DEFAULT now()` / Django `db_default=Now()`, i `Now()` als `UPDATE`; l'aplicació no hi envia `timezone.now()`: decisió del PO, 26/10). Les dates de negoci (`ini_date`, `fin_date`, `visit_date`, `modified_at` del refugi) són **`date`** i les calcula l'aplicació amb `get_madrid_today()`. Django té `TIME_ZONE = 'Europe/Madrid'` (decisió del PO, 26/10): `timezone.localdate()`, `__date`/`Trunc*` i els `datetime` naïfs són hora de Madrid. L'API emet *strings* ISO amb el desplaçament de `Europe/Madrid` **[FET]** (`isoformat_madrid`).
-- **Usuaris a zones diferents** (p. ex. un a Espanya i un altre a Frankfurt, o a Canàries): un `timestamptz` és un **instant absolut**, de manera que dos usuaris que fan una acció al mateix moment desen el mateix valor sigui on sigui; l'API l'emet amb desplaçament (`+01:00`/`+02:00`) i el client el pot mostrar en l'hora local del dispositiu. La **sessió de Postgres de Django és UTC** encara que `TIME_ZONE` sigui Madrid (Django la hi força amb `USE_TZ`; Neon és `GMT` per defecte i el Docker local/CI `Etc/UTC`): per això «avui» es calcula **sempre a l'aplicació** i es passa com a paràmetre, i cap consulta, funció ni política usa `CURRENT_DATE`/`now()::date`/`LOCALTIMESTAMP` (test de guarda `apps/core/tests/test_timezone.py`). Les **durades** (TTL d'auditoria, caducitat d'intents) es calculen a la BD (`now() + interval` / `TransactionNow() + RETENTION`; el helper `madrid_after` s'ha eliminat): sumar un `timedelta` a un `datetime` de Madrid és aritmètica de rellotge de paret i, si travessa un canvi d'hora, queda 1 h curt o llarg. Un EXIF sense desplaçament s'interpreta com a hora de Madrid; el `creation_time` dels vídeos és UTC. Conseqüència acceptada (ja passa avui): un usuari de Canàries a les 23:30 hora local ja és «demà» per a l'API.
+- **Usuaris a zones diferents** (p. ex. un a Espanya i un altre a Frankfurt, o a Canàries): un `timestamptz` és un **instant absolut**, de manera que dos usuaris que fan una acció al mateix moment desen el mateix valor sigui on sigui; l'API l'emet amb desplaçament (`+01:00`/`+02:00`) i el client el pot mostrar en l'hora local del dispositiu. La **sessió de Postgres de Django és UTC** encara que `TIME_ZONE` sigui Madrid (Django la hi força amb `USE_TZ`; Neon és `GMT` per defecte i el Docker local/CI `Etc/UTC`): per això «avui» es calcula **sempre a l'aplicació** i es passa com a paràmetre, i cap consulta, funció ni política usa `CURRENT_DATE`/`now()::date`/`LOCALTIMESTAMP` (test de guarda `apps/core/tests/integracio/test_timezone.py`). Les **durades** (TTL d'auditoria, caducitat d'intents) es calculen a la BD (`now() + interval` / `TransactionNow() + RETENTION`; el helper `madrid_after` s'ha eliminat): sumar un `timedelta` a un `datetime` de Madrid és aritmètica de rellotge de paret i, si travessa un canvi d'hora, queda 1 h curt o llarg. Un EXIF sense desplaçament s'interpreta com a hora de Madrid; el `creation_time` dels vídeos és UTC. Conseqüència acceptada (ja passa avui): un usuari de Canàries a les 23:30 hora local ja és «demà» per a l'API.
 - **Sentinelles fora de la BD**: `'unknown'` (creador anonimitzat) i `'system'` (actor/denunciant automàtic) es desen com a **`NULL`**; l'API els torna a emetre com a `'unknown'`/`'system'` per mantenir el contracte.
 - Text lliure: `CHECK (btrim(col) <> '')` quan és obligatori i límit de longitud igual al del serializer (`char_length(col) <= N`).
 - Tota FK té `ON DELETE` explícit **i un índex** que comença per la columna de la FK (necessari per a les cascades i per a la RLS).
@@ -547,15 +547,15 @@ Decisió del PO (substitueix el disseny amb `refuge_condition_votes` i la vista 
 | Proposta **aprovada amb `condition`** (create o update) | `c = valor`, `n = 1`, `condition_reset_at = now()` | codi d'aprovació (context `{ADM}`) |
 | Càrrega inicial del JSON | `c = puntua_refugi(info_comp)` (0–3), `n = 0`, `condition_reset_at = NULL` (§9) | *loader* |
 
-**Reset i «vot antic» [INFERÈNCIA del PO, precisada].** El PO diu que una experiència creada abans del reset (`created_at < condition_reset_at`) que després canviï la condició compta com a vot nou. Perquè això no es repeteixi a cada PATCH posterior, l'experiència porta `condition_counted_at` (inicialment `= created_at`; el *trigger* el posa a `now()` quan el seu valor es torna a comptar): un valor és «antic» si `condition_counted_at < refuges.condition_reset_at`. És una precisió de la regla del PO (equival a ella la primera vegada) **que cal confirmar** (dubte nou N1). Un PATCH que no canvia el valor no té cap efecte.
+**Reset i «vot antic» [INFERÈNCIA del PO, precisada].** El PO diu que una experiència creada abans del reset (`created_at < condition_reset_at`) que després canviï la condició compta com a vot nou. Perquè això no es repeteixi a cada PATCH posterior, l'experiència porta `condition_counted_at` (inicialment `= created_at`; el *trigger* el posa a `greatest(now(), condition_reset_at)` quan el seu valor es compta): un valor és «antic» si `condition_counted_at < refuges.condition_reset_at`. És una precisió de la regla del PO (equival a ella la primera vegada) **que cal confirmar** (dubte nou N1). Un PATCH que no canvia el valor no té cap efecte.
 
-**Qui pot escriure `condition`.** La política d'`UPDATE` de `refuges` és només `{ADM}`/`{SYS}` i `app` és un únic rol, de manera que un `GRANT UPDATE (condition, …)` per columna **no** distingiria admin d'usuari. Opcions: (a) permís per columna + política laxa (rebutjada: obre les columnes a qualsevol autenticat); (b) funció `core.apply_condition_vote(refuge, old, new)` cridada per l'app (rebutjada: l'app pot mentir amb `old`/`new` i corrompre la mitjana); (c) **recomanada: *trigger* `SECURITY DEFINER` a `activity.experiences`**, que usa els valors reals de la fila (`OLD/NEW.condition`), que ja han passat per la RLS d'`experiences` (propietat), i bloqueja la fila del refugi (`FOR UPDATE`) perquè dos vots concurrents no es trepitgin:
+**Qui pot escriure `condition`.** La política d'`UPDATE` de `refuges` és només `{ADM}`/`{SYS}` i `app` és un únic rol, de manera que un `GRANT UPDATE (condition, …)` per columna **no** distingiria admin d'usuari. Opcions: (a) permís per columna + política laxa (rebutjada: obre les columnes a qualsevol autenticat); (b) funció `core.apply_condition_vote(refuge, old, new)` cridada per l'app (rebutjada: l'app pot mentir amb `old`/`new` i corrompre la mitjana); (c) **recomanada: *trigger* `SECURITY DEFINER` a `activity.experiences`**, que usa els valors reals de la fila (`OLD/NEW.condition`), que ja han passat per la RLS d'`experiences` (propietat), i bloqueja la fila del refugi (`FOR NO KEY UPDATE`: no espera el `KEY SHARE` de les FK obertes; `experiences.0002`) perquè dos vots concurrents no es trepitgin:
 ```sql
 CREATE FUNCTION activity.fn_experience_condition() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, refuges AS $$
 DECLARE r refuges.refuges%ROWTYPE; new_vote boolean := false;
 BEGIN
-  SELECT * INTO r FROM refuges.refuges WHERE id = NEW.refuge_id FOR UPDATE;   -- serialitza els vots
+  SELECT * INTO r FROM refuges.refuges WHERE id = NEW.refuge_id FOR NO KEY UPDATE;   -- serialitza els vots
   IF TG_OP = 'INSERT' THEN
     new_vote := true;
   ELSIF r.num_contributed_conditions = 0
@@ -567,7 +567,7 @@ BEGIN
        SET condition = (COALESCE(condition, 0) * num_contributed_conditions + NEW.condition) / (num_contributed_conditions + 1),
            num_contributed_conditions = num_contributed_conditions + 1
      WHERE id = NEW.refuge_id;
-    NEW.condition_counted_at := now();
+    NEW.condition_counted_at := GREATEST(now(), r.condition_reset_at);   -- l'aprovació pot haver començat després
   ELSE
     UPDATE refuges.refuges
        SET condition = LEAST(3, GREATEST(0, condition + (NEW.condition - OLD.condition)::double precision / num_contributed_conditions))
@@ -903,7 +903,7 @@ Restriccions:
 Índexs:
 | Índex | Consulta |
 |---|---|
-| `(doubt_id, created_at, id)` | `_get_answers_by_doubt_id` (`created_at ASC`); `answers_count`; FK `doubt_id` |
+| `(doubt_id, created_at, id)` | `_get_answers_by_doubt_id` (`created_at ASC`); FK `doubt_id` |
 | `(doubt_id, parent_answer_id)` | cascada de la FK composta |
 | `(creator_uid)` | `delete_answers_by_creator` (substitueix la *collection group query*); FK |
 
@@ -1075,7 +1075,7 @@ Denúncies de mitjans (DSA art. 16). L'id determinista SHA-256 desapareix: la un
 | `anonymized_at` | `timestamptz` | SÍ | — | instant en què el *trigger* ha desvinculat el denunciant (`reporter_uid → NULL`) |
 
 Restriccions (nom `media_reports_*`):
-- **Unicitat**: `media_reports_unique_reporter_uq` — `UNIQUE (refuge_id, media_key, reporter_uid) WHERE reporter_uid IS NOT NULL` (**una denúncia per (refugi, mitjà, denunciant)**; el 409 «already_reported» és un `IntegrityError` d'aquesta restricció) i `media_reports_unique_auto_uq` — `UNIQUE NULLS NOT DISTINCT (refuge_id, media_key) WHERE source = 'automatic'` (una automàtica per mitjà; `UniqueConstraint(..., condition=Q(...), nulls_distinct=False)`, PG ≥ 15). Les denúncies desvinculades (`reporter_uid IS NULL`, `source='user'`) queden **fora** d'ambdues perquè dues d'anonimitzades sobre el mateix mitjà no col·lisionin.
+- **Unicitat**: `media_reports_unique_reporter_uq` — `UNIQUE (refuge_id, media_key, reporter_uid) WHERE reporter_uid IS NOT NULL` (**una denúncia per (refugi, mitjà, denunciant)**; el 409 «already_reported» és un `IntegrityError` d'aquesta restricció) i `media_reports_unique_auto_uq` — `UNIQUE NULLS NOT DISTINCT (refuge_id, media_key) WHERE source = 'automatic' AND status = 'pending'` (una automàtica **pendent** per mitjà: una de resolta no impedeix que el mitjà torni a la cua, §8.4; `moderation.0002`; `UniqueConstraint(..., condition=Q(...), nulls_distinct=False)`, PG ≥ 15). Les denúncies desvinculades (`reporter_uid IS NULL`, `source='user'`) queden **fora** d'ambdues perquè dues d'anonimitzades sobre el mateix mitjà no col·lisionin.
 - `reason IN (…16…)`; `status`, `priority`, `action`, `source` amb els seus `IN`.
 - `media_reports_other_details_ck`: `reason <> 'other' OR (details IS NOT NULL AND btrim(details) <> '')`; `details IS NULL OR char_length(details) <= 1000`.
 - `media_reports_source_ck`: `(source = 'user' AND (reporter_uid IS NOT NULL OR anonymized_at IS NOT NULL)) OR (source = 'automatic' AND reporter_uid IS NULL)`; `media_reports_hold_ck`: `anonymized_at IS NULL OR legal_hold`.
@@ -1229,7 +1229,7 @@ Registre d'accés i accions (art. 32 RGPD / DSA). Només s'hi escriu (cap endpoi
 | `expire_at` | `timestamptz` | NO | `now() + interval '365 days'` | `CHECK (expire_at > created_at)`; substitueix el TTL de Firestore. Les files `legal_hold` porten `expire_at = created_at + 5 anys` (decisió N2, pendent d'assessorament legal) |
 | `legal_hold` | `boolean` | NO | `false` | `true` en entrades relacionades amb CSAM (`moderation.hash_block`, `moderation.user_blocked` amb motiu CSAM, `moderation.resolve`/`media.report` de CSAM): en esborrar l'usuari es **desvinculen** (`actor_uid`/`subject_uid := NULL`) en lloc de cascadar-se |
 
-Índexs: `(expire_at) WHERE NOT legal_hold` (purga diària `DELETE … WHERE expire_at < now() AND NOT legal_hold` en lots, `system_context()`); `(actor_uid, created_at DESC)` (FK; consulta forense per actor); `(subject_uid) WHERE subject_uid IS NOT NULL` (FK). No hi ha índex per `target_*`: cap consulta de l'aplicació el necessita (si l'admin ho vol cercar, `BRIN (created_at)` o un índex en aquell moment).
+Índexs: `(expire_at)` (purga diària `DELETE … WHERE expire_at < now()` en lots, `system_context()`; sense predicat des d'`audit.0002`: `expire_at` ja du el termini de les `legal_hold`); `(actor_uid, created_at DESC)` (FK; consulta forense per actor); `(subject_uid) WHERE subject_uid IS NOT NULL` (FK). No hi ha índex per `target_*`: cap consulta de l'aplicació el necessita (si l'admin ho vol cercar, `BRIN (created_at)` o un índex en aquell moment).
 RLS (`SELECT` propi perquè `INSERT … RETURNING` de Django també exigeix passar la política de lectura; evitable amb `bulk_create` sense `RETURNING`):
 ```sql
 ALTER TABLE audit.audit_logs ENABLE ROW LEVEL SECURITY;
@@ -1240,7 +1240,7 @@ CREATE POLICY audit_delete ON audit.audit_logs FOR DELETE TO app USING ({SYS}); 
 Grants: `SELECT, INSERT, DELETE` (**cap `UPDATE`**: registre immutable).
 `AuditLogService.log` «mai ha de trencar el flux»: sota una transacció per petició, una excepció SQL **avorta la transacció**; l'`INSERT` s'ha d'embolicar en un `transaction.atomic()` niuat (*savepoint*) que s'empassa l'error.
 
-> **Chunk 9 (implementat)** a `apps/audit/migrations/0001_initial.py` i `apps/audit/services.py`. Fidel al disseny, amb aquests detalls: `AuditLogService.log` fa l'`INSERT` en un *savepoint* i **mai llança**; actor `'system'`/`None` → `actor_uid` NULL amb `system_context()` acotat; quan `target_type = 'user'` l'UID afectat va a `subject_uid` (cap UID a `target_id`/`metadata`); `legal_hold` es deriva de l'acció (CSAM) i **no és retroactiu** (`app` no té `UPDATE`); `expire_at` = `now() + 365 d` (5 anys si `legal_hold`); CHECK de `metadata` (objecte, < 16 KiB). Les FK són `CASCADE DEFERRABLE INITIALLY DEFERRED` i `AuditLogService` fa `SET CONSTRAINTS … IMMEDIATE` per detectar un actor inexistent. Purga: `purge_audit_logs` (lots de 5.000, sense planificar, R18).
+> **Chunk 9 (implementat)** a `apps/audit/migrations/0001_initial.py` i `apps/audit/services.py`. Fidel al disseny, amb aquests detalls: `AuditLogService.log` fa l'`INSERT` en un *savepoint* i **mai llança**; actor `'system'`/`None` → `actor_uid` NULL amb `system_context()` acotat; quan `target_type = 'user'` l'UID afectat va a `subject_uid` (cap UID a `target_id`/`metadata`); `legal_hold` es deriva de l'acció (CSAM) i **no és retroactiu** (`app` no té `UPDATE`); `expire_at` = `now() + 365 d` (5 anys si `legal_hold`); CHECK de `metadata` (objecte, < 16 KiB). Les FK són `CASCADE DEFERRABLE INITIALLY IMMEDIATE` (`audit.0002`): un actor inexistent falla a l'`INSERT`, dins el *savepoint*. Purga: `purge_audit_logs` (lots de 5.000, sense planificar, R18).
 
 ---
 
@@ -1268,8 +1268,8 @@ Els **catàlegs oberts** (idiomes i tipus de refugi) són **taules amb FK** (§2
 | `NoticeType` | `moderation_notices.type` | `content_hidden`, `content_restored`, `content_removed`, `strike`, `account_blocked`, `upload_blocked` | `NOTICE_TYPES` |
 | `NoticeAction` | `moderation_notices.action` | `dismiss`, `remove`, `remove_and_strike`, `auto_hide`, `upload_blocked` | valors usats al codi |
 | `BlockedReason` | `users.blocked_reason` | `csam_confirmed`, `strikes`, `moderation_hash_match` | `MediaReportController`, `apps.uploads.services` |
-| `HashCategory` | `moderation_hash_blocklist.category` | `csam`, `other` | `ModerationService` (docstring) |
-| `AuditAction` (no es força) | `audit_logs.action` | `media.upload_intent`, `media.upload_confirm`, `media.delete`, `media.list`, `media.report`, `moderation.resolve`, `moderation.auto_hide`, `moderation.hash_block`, `moderation.user_blocked`, `moderation.reports_list`, `avatar.upload`, `user.age_confirmed` | `audit_log_service.py`; la BD només comprova el format `^[a-z_]+\.[a-z_]+$` |
+| `HashCategory` | `moderation_hash_blocklist.category` | `csam`, `other` | `load_hash_blocklist` |
+| `AuditAction` (no es força) | `audit_logs.action` | `media.upload_intent`, `media.upload_confirm`, `media.delete`, `media.list`, `media.report`, `moderation.resolve`, `moderation.auto_hide`, `moderation.hash_block`, `moderation.user_blocked`, `moderation.user_unblocked`, `moderation.reports_list`, `user.age_confirmed`, `user.deleted` | `apps/audit/services.py`; la BD només comprova el format `^[a-z_]+\.[a-z_]+$` |
 
 ---
 
@@ -1285,7 +1285,7 @@ Aquests valors no es desen (l'única excepció és `condition`/`num_contributed_
 | `uploaded_photos_keys` (usuari, només el propi) | `SELECT array_agg(key ORDER BY uploaded_at, key) FROM refuges.refuge_media WHERE creator_uid = :uid` (**tots els estats**, com l'array actual) | `refuge_media (creator_uid, uploaded_at)` |
 | `favourite_refuges` / `visited_refuges` (usuari, només el propi) | `array_agg(refuge_id ORDER BY created_at DESC, refuge_id DESC)` | PK `(user_uid, refuge_id)` + `(user_uid, created_at DESC, refuge_id)` |
 | `visitors` (refugi; només admins, decisió 5) | `array_agg(user_uid) FROM users.user_visited_refuges WHERE refuge_id = :id` | `user_visited_refuges (refuge_id, user_uid)` |
-| `answers_count` (dubte) | `count(*)` d'`answers` del dubte | `answers (doubt_id, created_at, id)` |
+| `answers_count` (dubte) | `len()` de les `answers` precarregades (cap `Count` a la BD: feia llegir les respostes dues vegades) | `answers (doubt_id, created_at, id)` |
 | `total_visitors` (visita) | vista `activity.refuge_visit_totals` (a baix) | `UNIQUE (visit_id, user_uid)` |
 | `is_visitor`, `num_visitors` (visita, de l'usuari actual) | `EXISTS`/`SELECT num_visitors` a `refuge_visit_participants` amb `user_uid = :me` (la RLS ja filtra) | `UNIQUE (visit_id, user_uid)` |
 | `geohash` (llista de coordenades) | `ST_GeoHash(coord::geometry, 5)` com a anotació de la consulta directa a `refuges` (recepta 5) (mateixa base32 i precisió 5 que `generate_simple_geohash`) **[INFERÈNCIA: comprovar amb els 1.542 punts]** | — |
@@ -1408,7 +1408,7 @@ GRANT SELECT ON activity.refuge_visit_totals TO app;
 | **Visita** `{date, refuge_id?, total_visitors, is_visitor, num_visitors}` | `refuge_visits` + `refuge_visit_totals` + fila de l'usuari | idèntic |
 | **Reforma** `{id, creator_uid, refuge_id, ini_date, fin_date, description, materials_needed, group_link?, participants_uids[]}` | `renovations` + `ArraySubquery` de participants; `creator_uid` `NULL` → `'unknown'`; `group_link` ← `LEFT JOIN renovation_group_links` (només creador/participants; **clau absent** per als altres); **`expelled_uids` no s'emet mai** | `group_link` opcional, `expelled_uids` absent |
 | **Experiència** `{id, refuge_id, creator_uid, modified_at, comment, condition, images_metadata[]}` | `experiences` + `refuge_media` per `experience_id` visibles per a l'espectador | **nou `condition`** (0–3; obligatori en crear) |
-| **Dubte** `{id, refuge_id, creator_uid, message, created_at, answers_count, answers[{id, creator_uid, message, created_at, parent_answer_id}]}` | `doubts` + `Count('answers')` + `Prefetch('answers')` ordenat `created_at, id`; l'arbre el munta el client amb `parent_answer_id` com ara | idèntic |
+| **Dubte** `{id, refuge_id, creator_uid, message, created_at, answers_count, answers[{id, creator_uid, message, created_at, parent_answer_id}]}` | `doubts` + `Prefetch('answers')` ordenat `created_at, id`; l'arbre el munta el client amb `parent_answer_id` com ara | idèntic |
 | **Proposta** `{id, refuge_id, refuge_snapshot, action, payload, comment, status, creator_uid, created_at, reviewer_uid, reviewed_at, rejection_reason}` | columnes directes; `creator_uid` `NULL` → `'unknown'` | `created_at`/`reviewed_at` amb offset `Europe/Madrid` |
 | **MediaItem** `{key, url, thumb_url, media_type, width, height, blurhash, creator_uid, uploaded_at, taken_at, experience_id}` | `refuge_media` + `R2MediaService.generate_presigned_url(key)`; `thumb_url = presign(thumb_key) or url` | idèntic |
 | **Denúncia / avís** | columnes homònimes; `uid` ← `user_uid`; `reporter_uid` `NULL` → `'system'`; `media` de la llista d'admin ← `LEFT JOIN refuge_media` | l'`id` de denúncia passa a UUID |
@@ -1446,7 +1446,7 @@ Per a un perfil **aliè**: només `UserPublicProfile` (`uid`, `username`) + `Use
 
 **3. Dubtes d'un refugi amb respostes (2 consultes)**
 ```python
-doubts = (Doubt.objects.filter(refuge_id=rid).annotate(answers_count=Count('answers'))
+doubts = (Doubt.objects.filter(refuge_id=rid)                       # answers_count = len(doubt.answers.all())
           .order_by('-created_at', '-id')
           .prefetch_related(Prefetch('answers', queryset=Answer.objects.order_by('created_at', 'id'))))  # Q1 + Q2
 # keyset: .filter(Q(created_at__lt=t) | Q(created_at=t, id__lt=i))[:limit]
@@ -1595,7 +1595,7 @@ i la restricció real es crea a la migració amb `RunSQL` (amb `reverse_sql`), p
 - Els tests que comproven cascades s'han de fer contra Postgres real (SQLite no té aquestes FK).
 - La integritat continua garantida: la FK existeix a la BD, només que la crea la migració i no Django.
 
-**Matriu completa de FK** (cada fila és una `RunSQL` `ADD CONSTRAINT`; nom `<taula>_<columna>_fk`; totes `DEFERRABLE INITIALLY DEFERRED`):
+**Matriu completa de FK** (cada fila és una `RunSQL` `ADD CONSTRAINT`; nom `<taula>_<columna>_fk`; totes `DEFERRABLE INITIALLY DEFERRED`, tret de les d'`audit_logs`, `INITIALLY IMMEDIATE`, §2.24):
 
 | Taula · columna | → Destí | `ON DELETE` |
 |---|---|---|
@@ -1660,13 +1660,15 @@ class MediaReport(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['refuge', 'media_key', 'reporter'], condition=Q(reporter__isnull=False),
                                     name='media_reports_unique_reporter_uq'),
-            models.UniqueConstraint(fields=['refuge', 'media_key'], condition=Q(source='automatic'), nulls_distinct=False,
+            models.UniqueConstraint(fields=['refuge', 'media_key'], condition=Q(source='automatic', status='pending'),
+                                    nulls_distinct=False,
                                     name='media_reports_unique_auto_uq'), ...]
 ```
 
 ### 6.5 Convencions de migració i de transaccions
 
 - Cada migració que crea una taula inclou, **a la mateixa migració**, les `FK` (§6.3), els `GRANT` (matriu §7.2), la RLS (`ENABLE ROW LEVEL SECURITY` + polítiques) i els triggers; amb `reverse_sql` per a tot.
+- **Treure o substituir un índex o una `UniqueConstraint` amb condició** d'un schema de domini: Django emet `DROP INDEX IF EXISTS "nom"` **sense schema** i, com que no és al `search_path`, no fa res ni avisa. Cal `SeparateDatabaseAndState` amb `PostgresRunSQL` i el nom qualificat (exemples: `audit.0002`, `moderation.0002`).
 - Si la taula té una PK o un camp únic de **text**, Django hi crea un índex extra `*_like` (`varchar/text_pattern_ops`, només útil per a `LIKE 'x%'`). Cap consulta en fa ús: la mateixa migració l'esborra amb `DropDjangoLikeIndexes` (`apps.core.migration_utils`) i un test de l'esquema comprova que no n'hi ha cap fora de `public` (decisió del PO, chunk 2).
 - Un test d'arquitectura compara `information_schema.role_table_grants`, `pg_policies` i `pg_class.relrowsecurity` del rol `app` amb aquest document (falla si hi ha una taula sense RLS, un grant de més o de menys).
 - Les migracions s'apliquen amb `neon_migrator` (endpoint directe); l'aplicació s'executa amb `neon` (rol `app`, pooler). Les proves d'integració **han de** córrer com a `app` (si no, el propietari ignora la RLS).

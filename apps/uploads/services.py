@@ -7,13 +7,14 @@ Flux (el pipeline d'imatge no canvia):
        `moderation.upload_intents`;
     2. el client puja directament a R2;
     3. `confirm_upload_intents` -> descarrega de `quarantine/`, valida (mida i tipus real), neteja l'EXIF/GPS, recodifica,
-       passa la moderació per hash, publica amb clau UUID i esborra `quarantine/`. El mitjà es publica a
+       passa la moderació per hash, publica amb clau UUID i, després del COMMIT, esborra `quarantine/`. El mitjà va a
        `refuges.refuge_media` (target `refuge`/`experience`) o a `users.user_avatars` (target `avatar`).
 
 Única via de pujada: `process_and_publish` és el processament compartit (neteja de metadades, compressió, tipus real,
 moderació). Una fallada de la BD en publicar (`INSERT`) desfà els fitxers d'R2 i l'intent queda `failed:
-processing_error` (no és un 500). La hash-blocklist, les denúncies automàtiques i els avisos de moderació continuen a
-Firestore fins al chunk 9.
+processing_error` (no és un 500). Una coincidència amb la hash-blocklist no es publica: `apps.moderation` en conserva
+l'evidència i registra la denúncia automàtica i l'avís. El que el client ha pujat i l'avatar antic només s'esborren
+`on_commit`: si la petició no arriba al COMMIT, no s'ha perdut res i es pot tornar a confirmar.
 """
 import logging
 import uuid
@@ -29,7 +30,6 @@ from apps.uploads.media.image_processing_service import (
     REASON_MISSING_OBJECT, REASON_MODERATION_BLOCKED, REASON_PROCESSING_ERROR, REASON_TOO_LARGE,
     VIDEO_MAX_BYTES, MediaRejected, ProcessedMedia, image_processing_service, kind_for_content_type,
     max_bytes_for_kind, normalize_content_type)
-from apps.moderation.moderation_service import ModerationInput, ModerationService
 from apps.core.timezone_utils import get_madrid_timezone
 from apps.accounts import selectors as account_selectors
 from apps.accounts import services as account_services
@@ -37,6 +37,7 @@ from apps.accounts.serializers import avatar_to_dict
 from apps.core.db_functions import TransactionNow
 from apps.core.rls import system_context
 from apps.experiences import selectors as experience_selectors
+from apps.moderation import selectors as moderation_selectors
 from apps.moderation import services as moderation_services
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import RefugeMedia
@@ -47,7 +48,6 @@ from .models import UploadIntent, UploadStatus, UploadTarget
 logger = logging.getLogger(__name__)
 
 INTENT_EXPIRES_IN = 600         # segons de validesa de la URL PUT
-PRESIGN_SECONDS = 3600          # URLs prefirmades dels mitjans publicats
 # Decisió del PO (27/10): un usuari pot tenir com a molt 40 intents `pending` sense caducar (un per fitxer). Els
 # `confirmed`/`failed` no compten; els abandonats deixen de comptar quan caduquen (1 dia). No és un *rate limit*.
 MAX_PENDING_INTENTS = 40
@@ -142,8 +142,7 @@ def create_upload_intents(*, uid: str, target: str, files: List[Dict[str, Any]],
                         'headers': {'Content-Type': content_type}, 'expires_in': INTENT_EXPIRES_IN})
     UploadIntent.objects.bulk_create(intents)
 
-    audit.audit_log_service.log(uid, audit.ACTION_UPLOAD_INTENT, target,
-                                str(experience_pk or refuge_pk or uid),
+    audit.audit_log_service.log(uid, audit.ACTION_UPLOAD_INTENT, target, experience_pk or refuge_pk,
                                 {'count': len(intents), 'upload_ids': [u['upload_id'] for u in uploads]})
     return {'uploads': uploads}
 
@@ -157,18 +156,27 @@ def confirm_upload_intents(*, uid: str, upload_ids: List[str]) -> Dict[str, Any]
     Processa els fitxers pujats a `quarantine/`: `{'uploaded': [MediaItem], 'failed': [{upload_id, reason}]}`.
     Els ids repetits es processen una sola vegada. Un intent aliè, inexistent, caducat o d'id que no és UUID és
     `missing_object`; una confirmació repetida retorna el mateix `MediaItem` (idempotent).
+
+    Si un fitxer coincideix amb la llista de hashes, l'usuari ha quedat bloquejat: la resta no es processa
+    (`processing_error`) i els seus intents es queden `pending`.
     """
     uploaded, failed = [], []
-    _lock_intents(uid, upload_ids)
+    intents = _lock_intents(uid, upload_ids)
     seen = set()
+    blocked = False
     for upload_id in upload_ids:
         # Un UUID es pot escriure de moltes maneres (majúscules, sense guions, `{...}`, `urn:uuid:`): es deduplica pel
         # valor canònic perquè el mateix intent no es processi (ni es retorni) més d'una vegada.
-        canonical = experience_selectors.parse_id(upload_id) or upload_id
+        pk = experience_selectors.parse_id(upload_id)
+        canonical = pk or upload_id
         if canonical in seen:
             continue
         seen.add(canonical)
-        item, reason = _confirm_one(uid, upload_id)
+        intent = intents.get(pk)
+        item, reason = (None, REASON_PROCESSING_ERROR) if blocked else _confirm_one(uid, intent)
+        # Només una coincidència nova: un intent que ja havia fallat per això no atura la resta (si l'han desbloquejat)
+        if reason == REASON_MODERATION_BLOCKED and intent.status == UploadStatus.PENDING:
+            blocked = True
         if item is not None:
             uploaded.append(item)
         else:
@@ -176,27 +184,17 @@ def confirm_upload_intents(*, uid: str, upload_ids: List[str]) -> Dict[str, Any]
     return {'uploaded': uploaded, 'failed': failed}
 
 
-def _lock_intents(uid: str, upload_ids: List[str]) -> None:
+def _lock_intents(uid: str, upload_ids: List[str]) -> Dict[uuid.UUID, UploadIntent]:
     """
-    Bloqueja (`FOR UPDATE`) **tots** els intents de la petició d'una sola vegada i **en ordre de PK**. Sense això, dues
-    confirmacions simultànies de `[a, b]` i `[b, a]` agafarien els bloquejos en ordre invers (`_get_intent` va un a un,
-    en l'ordre del client) i es produiria un *deadlock*. Els bloquejos duren fins al final de la transacció.
+    Llegeix i bloqueja (`FOR UPDATE`) **tots** els intents propis de la petició d'una sola vegada i **en ordre de PK**:
+    dues confirmacions simultànies de `[a, b]` i `[b, a]` no fan *deadlock*, i la segona del mateix intent s'espera i el
+    veu `confirmed` (idempotent) en lloc de publicar dos mitjans. Els bloquejos duren fins al final de la transacció.
     """
     pks = {pk for pk in map(experience_selectors.parse_id, upload_ids) if pk is not None}
-    if pks:
-        list(UploadIntent.objects.select_for_update().filter(pk__in=pks, user_id=uid).order_by('pk')
-             .values_list('pk', flat=True))
-
-
-def _get_intent(uid: str, upload_id: str) -> Optional[UploadIntent]:
-    pk = experience_selectors.parse_id(upload_id)
-    if pk is None:
-        return None
     expired = ExpressionWrapper(Q(expire_at__lt=TransactionNow()), output_field=BooleanField())
-    # `FOR UPDATE`: dues confirmacions simultànies del mateix intent es serialitzen (la segona veu `confirmed` i és
-    # idempotent) en lloc de publicar dos mitjans. Dins `ATOMIC_REQUESTS` el bloqueig dura fins al final de la petició.
-    return (UploadIntent.objects.select_for_update().filter(pk=pk, user_id=uid).annotate(is_expired=expired)
-            .order_by().first())
+    intents = (UploadIntent.objects.select_for_update().filter(pk__in=pks, user_id=uid)
+               .annotate(is_expired=expired).order_by('pk'))
+    return {intent.pk: intent for intent in intents}
 
 
 def _mark_failed(intent: UploadIntent, reason: str) -> None:
@@ -207,8 +205,15 @@ def _mark_confirmed(intent: UploadIntent, result_key: str) -> None:
     UploadIntent.objects.filter(pk=intent.pk).update(status=UploadStatus.CONFIRMED, result_key=result_key)
 
 
-def _confirm_one(uid: str, upload_id: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    intent = _get_intent(uid, upload_id)
+def _fail(service, intent: UploadIntent, reason: str) -> Tuple[None, str]:
+    """Marca l'intent com a fallat i en descarta el fitxer (l'evidència d'un bloqueig la tracta el mateix bloqueig)."""
+    _mark_failed(intent, reason)
+    if reason != REASON_MODERATION_BLOCKED:
+        _discard_quarantine(service, intent.quarantine_key)
+    return None, reason
+
+
+def _confirm_one(uid: str, intent: Optional[UploadIntent]) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     if intent is None:
         return None, REASON_MISSING_OBJECT
 
@@ -230,40 +235,28 @@ def _confirm_one(uid: str, upload_id: str) -> Tuple[Optional[Dict[str, Any]], Op
     kind = kind_for_content_type(intent.content_type)
     limit = max_bytes_for_kind(kind) if kind else VIDEO_MAX_BYTES
     if head['size'] > limit:
-        _discard_quarantine(service, q_key)
-        _mark_failed(intent, REASON_TOO_LARGE)
-        return None, REASON_TOO_LARGE
+        return _fail(service, intent, REASON_TOO_LARGE)
 
     data = service.get_object_bytes(q_key, max_bytes=limit)
     if data is None:
         return None, REASON_MISSING_OBJECT
     if len(data) > limit:
-        _discard_quarantine(service, q_key)
-        _mark_failed(intent, REASON_TOO_LARGE)
-        return None, REASON_TOO_LARGE
+        return _fail(service, intent, REASON_TOO_LARGE)
 
     item, reason = process_and_publish(
         data=data, declared_content_type=intent.content_type, target=intent.target, uid=uid,
         refuge_id=intent.refuge_id, experience_id=intent.experience_id,
-        rights_confirmed_at=intent.rights_confirmed_at, quarantine_key=q_key, upload_id=str(intent.pk))
-
+        rights_confirmed_at=intent.rights_confirmed_at, upload_id=str(intent.pk))
     if item is None:
-        if reason != REASON_MODERATION_BLOCKED:      # l'evidència ja s'ha mogut a moderation-hold/
-            _discard_quarantine(service, q_key)
-        _mark_failed(intent, reason or REASON_PROCESSING_ERROR)
-        return None, reason
+        return _fail(service, intent, reason or REASON_PROCESSING_ERROR)
 
-    _discard_quarantine(service, q_key)
     _mark_confirmed(intent, item['key'])
+    _discard_quarantine(service, q_key)
     audit.audit_log_service.log(uid, audit.ACTION_UPLOAD_CONFIRM, intent.target, item['key'],
                                 {'upload_id': str(intent.pk),
                                  'refuge_id': str(intent.refuge_id) if intent.refuge_id else None,
                                  'experience_id': str(intent.experience_id) if intent.experience_id else None})
     return item, None
-
-
-def _presigner(service):
-    return lambda key: service.generate_presigned_url(key, PRESIGN_SECONDS)
 
 
 def _existing_item(intent: UploadIntent) -> Optional[Dict[str, Any]]:
@@ -273,26 +266,28 @@ def _existing_item(intent: UploadIntent) -> Optional[Dict[str, Any]]:
     if intent.target == UploadTarget.AVATAR:
         avatar = account_selectors.get_avatar(intent.user_id)
         if avatar and avatar.key == intent.result_key:
-            return avatar_to_dict(avatar, intent.user_id, _presigner(r2_media_service.get_user_avatar_service()))
+            return avatar_to_dict(avatar, intent.user_id, r2_media_service.presign)
         return None
     media = RefugeMedia.objects.filter(pk=intent.result_key).first()
-    if media is None:
-        return None
-    return media_to_dict(media, _presigner(r2_media_service.get_refugi_media_service()))
+    return media_to_dict(media, r2_media_service.presign) if media else None
 
 
-def _discard_quarantine(service, q_key: Optional[str]) -> None:
-    if q_key and not service.delete_file(q_key):
-        logger.warning("No s'ha pogut esborrar %s; el lifecycle de R2 l'esborrarà en 1 dia", q_key)
+def _delete_on_commit(service, keys: List[str], what: str) -> None:
+    """Esborra fitxers d'R2 només si la petició arriba al COMMIT (un esborrat a R2 no es pot desfer)."""
+    transaction.on_commit(lambda: service.delete_best_effort(keys, what), robust=True)
+
+
+def _discard_quarantine(service, q_key: str) -> None:
+    _delete_on_commit(service, [q_key], "quarantine: el lifecycle l'esborrarà en 1 dia")
 
 
 # ---------------------------------------------------------------------------
 # 3. Processament + publicació
 # ---------------------------------------------------------------------------
 
-def process_and_publish(*, data: bytes, declared_content_type: Optional[str], target: str, uid: str, refuge_id=None,
-                        experience_id=None, rights_confirmed_at=None, quarantine_key: Optional[str] = None,
-                        upload_id: Optional[str] = None) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+def process_and_publish(*, data: bytes, declared_content_type: Optional[str], target: str, uid: str, upload_id: str,
+                        refuge_id=None, experience_id=None, rights_confirmed_at=None,
+                        ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Valida, processa, modera i publica un fitxer: `(MediaItem, None)` o `(None, reason)`."""
     try:
         processed = image_processing_service.process(data, declared_content_type, avatar=(target == UploadTarget.AVATAR))
@@ -304,15 +299,15 @@ def process_and_publish(*, data: bytes, declared_content_type: Optional[str], ta
         return None, REASON_PROCESSING_ERROR
 
     try:
-        moderation = ModerationService().check(ModerationInput(
-            sha256=processed.sha256, phash=processed.phash, media_type=processed.media_type))
+        with transaction.atomic():      # savepoint: un error de SQL avortaria la transacció de tota la petició
+            match = moderation_selectors.hash_match(sha256=processed.sha256, phash_hex=processed.phash)
     except Exception:
         logger.exception('Error a la moderació automàtica (fail-closed)')
         return None, REASON_PROCESSING_ERROR
 
-    if moderation.blocked:
-        _handle_moderation_block(uid, data, declared_content_type, target, refuge_id, quarantine_key, moderation,
-                                 upload_id)
+    if match is not None:
+        logger.warning('Moderació: coincidència amb la llista de hashes (%s)', match.match_type)
+        _handle_moderation_block(uid, data, declared_content_type, refuge_id, match, upload_id)
         return None, REASON_MODERATION_BLOCKED
 
     if target == UploadTarget.AVATAR:
@@ -344,7 +339,7 @@ def _publish_refuge_media(uid: str, processed: ProcessedMedia, refuge_id, experi
             written.append(thumb_key)
     except Exception:
         logger.exception('Error pujant el mitjà processat')
-        _rollback_files(service, written)
+        service.delete_best_effort(written, 'rollback de la publicació')
         return None, REASON_PROCESSING_ERROR
 
     try:
@@ -360,17 +355,13 @@ def _publish_refuge_media(uid: str, processed: ProcessedMedia, refuge_id, experi
                 cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
     except Exception:
         logger.exception('Error desant el mitjà publicat a PostgreSQL')
-        _rollback_files(service, written)
+        service.delete_best_effort(written, 'rollback de la publicació')
         return None, REASON_PROCESSING_ERROR
 
-    return media_to_dict(media, _presigner(service)), None
+    return media_to_dict(media, r2_media_service.presign), None
 
 
 def _publish_avatar(uid: str, processed: ProcessedMedia):
-    old = account_selectors.get_avatar(uid)
-    old_key = old.key if old else None
-    old_thumb = old.thumb_key if old else None
-
     service = r2_media_service.get_user_avatar_service()
     key = service.build_media_key(uid, processed.extension)
     try:
@@ -379,7 +370,7 @@ def _publish_avatar(uid: str, processed: ProcessedMedia):
         logger.exception("Error pujant l'avatar processat")
         return None, REASON_PROCESSING_ERROR
 
-    metadata = {                                    # `uploaded_at` el posa la BD (`update_avatar_metadata` l'hi torna)
+    metadata = {                       # `update_avatar_metadata` hi afegeix `uploaded_at` i `replaced_keys`
         'key': key, 'width': processed.width, 'height': processed.height, 'blurhash': processed.blurhash,
         'size': processed.size, 'content_type': processed.content_type,
     }
@@ -389,54 +380,42 @@ def _publish_avatar(uid: str, processed: ProcessedMedia):
         logger.exception("Error desant l'avatar a PostgreSQL")
         stored = False
     if not stored:
-        _rollback_files(service, [key])
+        service.delete_best_effort([key], "rollback de l'avatar")
         return None, REASON_PROCESSING_ERROR
 
-    # L'avatar antic s'esborra NOMÉS després que el nou s'hagi desat bé
-    for stale in (old_key, old_thumb):
-        if stale and stale != key and not service.delete_file(stale):
-            logger.warning("Avatar antic orfe a R2 (no s'ha pogut esborrar): %s", stale)
-
-    audit.audit_log_service.log(uid, audit.ACTION_AVATAR_UPLOAD, 'avatar', key)
-    return avatar_to_dict(metadata, uid, _presigner(service)), None
-
-
-def _rollback_files(service, keys: List[str]) -> None:
-    for key in keys:
-        if not service.delete_file(key):
-            logger.error('Rollback incomplet: fitxer orfe a R2 %s', key)
+    # L'avatar antic s'esborra NOMÉS quan el nou ja és definitiu
+    _delete_on_commit(service, metadata['replaced_keys'], 'avatar substituït')
+    return avatar_to_dict(metadata, uid, r2_media_service.presign), None
 
 
 # ---------------------------------------------------------------------------
 # Moderació automàtica: coincidència amb la llista de hashes (PostgreSQL, `apps.moderation`)
 # ---------------------------------------------------------------------------
 
-def _handle_moderation_block(uid: str, data: bytes, declared_content_type: Optional[str], target: str, refuge_id,
-                             quarantine_key: Optional[str], moderation, upload_id: Optional[str]) -> None:
+def _handle_moderation_block(uid: str, data: bytes, declared_content_type: Optional[str], refuge_id,
+                             match: moderation_selectors.HashMatch, upload_id: str) -> None:
     """
-    No es publica res. L'evidència es conserva a `moderation-hold/<upload_id>` (accés restringit; la clau no porta
-    l'UID: les files `legal_hold` es conserven anonimitzades, D41), es bloqueja l'usuari i es crea la denúncia
-    `child_sexual_abuse` d'alta prioritat amb `legal_hold`, l'avís de moderació i l'auditoria
+    No es publica res. L'evidència (els bytes que han coincidit, no el que hi hagi ara a `quarantine/`: la URL PUT
+    encara és vàlida) es conserva a `moderation-hold/<upload_id>` (accés restringit; la clau no porta l'UID: les files
+    `legal_hold` es conserven anonimitzades, D41), es bloqueja l'usuari i es crea la denúncia `child_sexual_abuse`
+    d'alta prioritat amb `legal_hold`, l'avís de moderació i l'auditoria
     (`moderation_services.register_upload_block`). Una fallada en desar-ho es registra i no trenca la confirmació.
     """
-    upload_id = upload_id or str(uuid.uuid4())
     hold_key = r2_media_service.moderation_hold_key(upload_id)
     service = r2_media_service.get_refugi_media_service()
-    try:
-        if quarantine_key:
-            if not service.move_object(quarantine_key, hold_key):
-                logger.error("No s'ha pogut moure l'evidència %s a %s", quarantine_key, hold_key)
-        else:
-            service.put_bytes(hold_key, data, normalize_content_type(declared_content_type) or 'application/octet-stream')
-    except Exception:
-        logger.exception("Error desant l'evidència de moderació")
-
+    # Primer de tot: si falla, l'intent segueix `pending` amb el fitxer a `quarantine/` i un reintent ho torna a detectar
     account_services.set_blocked(uid, True, reason='moderation_hash_match')
+    try:
+        service.put_bytes(hold_key, data, normalize_content_type(declared_content_type) or 'application/octet-stream')
+        _discard_quarantine(service, r2_media_service.quarantine_key(upload_id))
+    except Exception:
+        logger.exception("Error desant l'evidència de moderació: només queda a quarantine/%s (1 dia)", upload_id)
+
     try:
         with transaction.atomic():
             moderation_services.register_upload_block(
-                uid=uid, refuge_id=refuge_id, hold_key=hold_key, upload_id=upload_id, provider=moderation.provider,
-                match_type=moderation.match_type, category=moderation.category)
+                uid=uid, refuge_id=refuge_id, hold_key=hold_key, upload_id=upload_id, provider='hash_blocklist',
+                match_type=match.match_type, category=match.category)
     except Exception:
         logger.exception("Error desant la denúncia automàtica i l'avís de la pujada bloquejada")
 
@@ -447,9 +426,10 @@ def _handle_moderation_block(uid: str, data: bytes, declared_content_type: Optio
 
 # `FOR UPDATE SKIP LOCKED`: dues execucions del job alhora (o una confirmació en curs d'un intent caducat) no
 # s'esperen ni es trepitgen; l'índex `(expire_at)` serveix l'`ORDER BY ... LIMIT` (EXPLAIN verificat).
-PURGE_SQL = ('DELETE FROM moderation.upload_intents WHERE id IN ('
+# `= ANY(ARRAY(...))` i no `IN (...)`: amb un *nested loop*, l'`IN` reavalua la subconsulta i se salta el `LIMIT`.
+PURGE_SQL = ('DELETE FROM moderation.upload_intents WHERE id = ANY(ARRAY('
              'SELECT id FROM moderation.upload_intents WHERE expire_at < now() ORDER BY expire_at LIMIT %s '
-             'FOR UPDATE SKIP LOCKED)')
+             'FOR UPDATE SKIP LOCKED))')
 
 
 def purge_expired_intents(batch_size: int = 1000) -> int:

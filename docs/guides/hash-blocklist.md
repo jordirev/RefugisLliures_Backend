@@ -32,6 +32,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,,csam,ncmec-202
 ### Comportament
 - **Tot o res**: tot el fitxer es valida abans de tocar la BD i s'escriu en una sola transacció. Qualsevol fila invàlida és un `CommandError` amb el **número de línia** i no s'escriu res.
 - **Idempotent**: una entrada ja present (mateix `sha256`, o mateix `phash` sense `sha256`) no es duplica; es pot tornar a executar amb el mateix fitxer. Surt `Entrades afegides: N` i `Ja existents: M`.
+- **Completa els pHash que faltaven**: si el `sha256` ja hi era sense `phash` i el fitxer en porta, s'hi afegeix (`Completades amb phash: K`). Un `phash` ja desat no es canvia mai.
 - Les línies en blanc s'ignoren. El nom del fitxer i el seu contingut no es registren enlloc.
 - La coincidència a les pujades és sha256 exacte **o** pHash amb distància de Hamming ≤ 6; efectes: [flux 12](../flows/12-media-moderation.md) i [flux 3](../flows/03-refuge-media-upload.md).
 
@@ -39,7 +40,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,,csam,ncmec-202
 Només amb el rol `migrator` (o un superusuari): `SELECT count(*) FROM moderation.moderation_hash_blocklist;`. Amb `app` retorna un error de permisos, que és el comportament esperat.
 
 ## Purgues de retenció (sense planificar)
-Dues comandes de retenció, ambdues amb `system_context()`, lots de 5.000 i `CommandError` (codi ≠ 0) si fallen. **No estan planificades a cap workflow** ([TECH_DEBT R18](../TECH_DEBT.md)): fins que es planifiquin (GitHub Actions o Cloud Run Job), s'han d'executar a mà o amb un cron.
+Dues comandes de retenció, ambdues amb `system_context()`, lots de 5.000 i `CommandError` (codi ≠ 0) si fallen. **Són al workflow diari `process-visits.yml`, apagades fins que hi hagi la variable `PURGES_ENABLED`** ([TECH_DEBT R18](../TECH_DEBT.md)): fins que es planifiquin (GitHub Actions o Cloud Run Job), s'han d'executar a mà o amb un cron.
 
 | Comanda | Què esborra | Freqüència prevista |
 |---|---|---|

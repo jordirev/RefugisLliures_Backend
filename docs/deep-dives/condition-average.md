@@ -16,17 +16,17 @@ La `condition` d'un refugi no és un valor que s'edita directament: és la **mit
 No hi ha entitat vot ni taula de vots: l'estat és només aquesta mitjana i, per experiència, `activity.experiences.condition` + `condition_counted_at`.
 
 ## Experiències: *trigger* de la BD (chunk 7) [FET]
-`activity.fn_experience_condition()` (`apps/experiences/migrations/0001_initial.py`) és `SECURITY DEFINER` (el rol `app` no pot fer `UPDATE refuges.refuges`; el propietari és `migrator`), amb `search_path` fixat, `REVOKE ALL … FROM PUBLIC`. Bloqueja la fila del refugi (`SELECT … FOR UPDATE`) perquè dos vots concurrents no es trepitgin, i usa els valors reals de la fila `NEW` (ja validats per la RLS i el `CHECK` d'`experiences`). Dos *triggers* `BEFORE`: `experiences_condition_ins` (`INSERT`) i `experiences_condition_upd` (`UPDATE OF condition … WHEN (OLD.condition IS DISTINCT FROM NEW.condition)`).
+`activity.fn_experience_condition()` (creada a `experiences.0001`, versió vigent a `apps/experiences/migrations/0002_condition_trigger_lock.py`) és `SECURITY DEFINER` (el rol `app` no pot fer `UPDATE refuges.refuges`; el propietari és `migrator`), amb `search_path` fixat, `REVOKE ALL … FROM PUBLIC`. Bloqueja la fila del refugi (`SELECT … FOR NO KEY UPDATE`) perquè dos vots concurrents no es trepitgin —sense esperar el `KEY SHARE` que una FK oberta, com la d'una confirmació de fotos en curs, té sobre el refugi—, i usa els valors reals de la fila `NEW` (ja validats per la RLS i el `CHECK` d'`experiences`). Dos *triggers* `BEFORE`: `experiences_condition_ins` (`INSERT`) i `experiences_condition_upd` (`UPDATE OF condition … WHEN (OLD.condition IS DISTINCT FROM NEW.condition)`).
 
 | Esdeveniment | Efecte al refugi |
 |---|---|
-| `INSERT` amb valor *v* | vot nou: `c = (coalesce(c,0)·n + v)/(n+1)`, `n = n+1`; `NEW.condition_counted_at := now()` |
+| `INSERT` amb valor *v* | vot nou: `c = (coalesce(c,0)·n + v)/(n+1)`, `n = n+1`; `NEW.condition_counted_at := greatest(now(), condition_reset_at)` (un vot que ha esperat una aprovació queda comptat *després* del reinici) |
 | `UPDATE` de `condition` *v → v'* (valor diferent) | ajusta el vot: `c = clamp(c + (v'−v)/n, 0, 3)`, `n` igual |
-| `UPDATE` d'un valor «antic» (`OLD.condition_counted_at < condition_reset_at`) o amb `n = 0` | compta com a **vot nou** (com l'`INSERT`) i `condition_counted_at := now()` |
+| `UPDATE` d'un valor «antic» (`OLD.condition_counted_at < condition_reset_at`) o amb `n = 0` | compta com a **vot nou** (com l'`INSERT`, també `condition_counted_at`) |
 | `UPDATE` sense canvi de valor (p. ex. només el comentari) | cap efecte |
 | Esborrar l'experiència o el compte de l'usuari | **no** toca el refugi (el vot no es retira; el valor no és dada personal) |
 
-L'aplicació **no calcula mai la mitjana**: `services.create_experience`/`update_experience` només fan `INSERT`/`UPDATE` ([flux 8](../flows/08-experiences.md)). Proves: `apps/experiences/tests/test_condition_trigger.py` i `test_concurrency.py`.
+L'aplicació **no calcula mai la mitjana**: `services.create_experience`/`update_experience` només fan `INSERT`/`UPDATE` ([flux 8](../flows/08-experiences.md)). Proves: `apps/experiences/tests/integracio/test_condition_trigger.py` i `test_concurrency.py`.
 
 ## Propostes: *reset* de la mitjana (chunk 8)
 
@@ -54,7 +54,7 @@ Validació d'entrada: `PayloadSerializer.condition` (enter 0–3 o `null`).
 > ⚠️ Python fa arrodoniment bancari: `round(2.5) == 2`, `round(1.5) == 2` **[FET, comportament de Python]**. La doc antiga deia que 2.5 es mostrava com 3.
 
 ## Incoherències conegudes
-- El model i les propostes treballen amb **0–3**, però el filtre de cerca només accepta **0, 1, 2** exactes i compara contra el float desat → refugis amb mitjana no entera no surten mai filtrant per condició ([flux 4](../flows/04-refuge-search-detail.md), [TECH_DEBT M5](../TECH_DEBT.md)).
 - Dos mecanismes: les **experiències** sumen vots (trigger) i les **propostes** reinicien la mitjana (codi d'aprovació). El *reset* no manté cap historial dels vots anteriors.
 - Una experiència **editada** ajusta el seu vot (no en suma un de nou), però esborrar-la no el retira: la mitjana pot reflectir vots d'experiències que ja no existeixen.
+- Un vot confirmat just abans del `COMMIT` d'una aprovació que havia començat primer queda amb `condition_counted_at` posterior al reinici que l'ha descartat: si després s'edita, s'ajusta en lloc de comptar com a vot nou ([TECH_DEBT PR10](../TECH_DEBT.md)).
 - La doble aprovació és impossible (`FOR UPDATE … WHERE status='pending'`, [TECH_DEBT C2](../TECH_DEBT.md) resolt al chunk 8).

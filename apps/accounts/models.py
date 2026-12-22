@@ -1,7 +1,5 @@
 """
-Models de `accounts` (schema `users`), només el mínim que necessita el chunk 2 (§2.1, §2.1.1, §2.2, §2.2.1, §6.2):
-`refuge_media.creator_uid` apunta a `users.users`. Les llistes (`user_favourite_refuges`, `user_visited_refuges`)
-i la resta de la feature arriben al chunk 3 (`accounts.0002`).
+Models de `accounts` (schema `users`): idiomes, usuari, perfil públic, avatar i llistes de preferits i visitats.
 
 Les FK són `DO_NOTHING` + `db_constraint=False`: la restricció real (amb `ON DELETE`) la crea la migració per
 `RunSQL` (§6.3). Les escriptures passen per la RLS del rol `app` (vegeu la migració).

@@ -11,13 +11,13 @@
 ```
 CLIENT (app mòbil)
    │
-MIDDLEWARE  firebase_auth_middleware.py  (verifica JWT, injecta user_uid/user_claims)
+MIDDLEWARE  apps/auth/middleware.py  (verifica JWT, injecta user_uid/user_claims)
    │
 VIEWS       apps/<feature>/views.py  (APIView + @swagger_auto_schema, serializers d'entrada, permisos)
    │
    ├── SELECTORS apps/<feature>/selectors.py  (lectures, una consulta per cas d'ús)
    └── SERVICES  apps/<feature>/services.py   (escriptures, transaction.atomic, propietat)
-   │           └── apps/uploads/media: r2_media_service (Strategy+Factory) · image_processing · moderation
+   │           └── apps/uploads/media: r2_media_service (Factory) · image_processing · moderation
    │
 EXTERNS     PostgreSQL (Neon) · Cloudflare R2 · Firebase Auth
 ```
@@ -35,22 +35,21 @@ Recursos a `refugis_lliures/urls.py` (`/refuges/`, `/users/`, `/experiences/`…
 Les features migrades (`apps/<feature>/`) són **`selectors.py`** (lectures; una consulta per cas d'ús, sense cache de dades) i **`services.py`** (escriptures amb `transaction.atomic`; excepcions de domini). La resta de capes (vista fina, serializers, models amb RLS i FK del DDL) i el flux estan a [ARCHITECTURE §3.1](../ARCHITECTURE.md). Referència: `apps/refuges`.
 
 ### Errors 500 amb traçabilitat (apps migrades)
-**Errors 500 amb traçabilitat** (política del PO per a les features migrades): la resposta és `{"error": "<missatge específic del punt que ha fallat>", "error_id": "<uuid>"}` i el mateix `error_id` es desa al log amb la traça completa (`logger.exception`). **Mai** es retorna `str(e)` ni el nom/text de l'excepció (pot dur SQL, hosts, bucket, claus o rutes). Ho fa el helper `apps.core.errors.server_error(message, exc, logger=logger)`; el missatge és un text fix per punt ("Error en esborrar el fitxer a R2", "Error de base de dades en cercar refugis", "Error en generar la URL de la imatge"…). Tests de referència: `apps/core/tests/test_errors.py` i `apps/refuges/tests/test_server_errors.py` (forma de la resposta, `error_id` coincident amb el log, cap text d'excepció a la resposta).
+**Errors 500 amb traçabilitat** (política del PO per a les features migrades): la resposta és `{"error": "<missatge específic del punt que ha fallat>", "error_id": "<uuid>"}` i el mateix `error_id` es desa al log amb la traça completa (`logger.exception`). **Mai** es retorna `str(e)` ni el nom/text de l'excepció (pot dur SQL, hosts, bucket, claus o rutes). Ho fa el helper `apps.core.errors.server_error(message, exc, logger=logger)`; el missatge és un text fix per punt ("Error en esborrar el fitxer a R2", "Error de base de dades en cercar refugis", "Error en generar la URL de la imatge"…). Tests de referència: `apps/core/tests/unitaris/test_errors.py` i `apps/refuges/tests/integracio/test_server_errors.py` (forma de la resposta, `error_id` coincident amb el log, cap text d'excepció a la resposta).
 
 ### Strategy
 | On | Interfície | Concrets | Selector |
 |---|---|---|---|
 | Cerca de refugis | _(eliminat al chunk 2: era `api/daos/search_strategies.py` amb 15 estratègies; ara és una sola consulta SQL a `apps/refuges/selectors.py`)_ | — | — |
-| Paths de media — `apps/uploads/media/r2_media_service.py` | `MediaPathStrategy` (`get_base_path`) | `RefugiMediaStrategy`, `UserAvatarStrategy` | factories (vegeu Factory) |
 | Aprovació de propostes — `apps/proposals/services.py` | una transacció amb bloqueig pessimista; una funció per acció | `_apply_create/_apply_update/_apply_delete` | `approve_proposal` (les estratègies de Firestore van desaparèixer al chunk 8) |
 
-**Strategy de moderació (feature images)**: `ModerationProvider` (interfície) amb `HashBlocklistProvider` actiu i stubs desactivats `PhotoDNAProvider` / `GoogleContentSafetyProvider`; `ModerationService` els executa en ordre i el primer que bloqueja guanya (fail-closed si un falla). `apps/moderation/moderation_service.py`, [flux 12](../flows/12-media-moderation.md).
+La moderació automàtica **no** és una Strategy: només hi ha un proveïdor real (la llista de hashes) i es crida directament, `moderation.selectors.hash_match` des d'`apps/uploads/services.py: process_and_publish` (fail-closed). Un segon proveïdor seria una altra crida al mateix lloc. [Flux 12](../flows/12-media-moderation.md).
 
 ### Singleton
 Cap des del chunk 11: `CacheService` i `FirestoreService` han desaparegut.
 
 ### Factory
-- **Funcions factory** de R2: `get_refugi_media_service()` → `R2MediaService(RefugiMediaStrategy())`; `get_user_avatar_service()` → `R2MediaService(UserAvatarStrategy())`.
+- **Funcions factory** de R2: `get_refugi_media_service()` → `R2MediaService('refugis-lliures')`; `get_user_avatar_service()` → `R2MediaService('users-avatars')` (només canvia el prefix de les claus).
 
 ### Template Method (+ hook)
 - (Eliminat al chunk 3: `UserController._manage_refugi_list` i el seu hook de `visitors`. Els preferits i els visitats comparteixen ara la classe abstracta `_UserRefugeList` i les funcions `_add`/`_remove` d'`apps/accounts/services.py`; no hi ha hook: `visitors` surt de `user_visited_refuges`.)

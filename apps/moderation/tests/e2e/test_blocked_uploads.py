@@ -52,12 +52,9 @@ def test_la_imatge_prohibida_de_les_seeds(user, upload, admin, refuge):
     assert admin.get(f'/refuges/{refuge}/media/').json()['media'] == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason='confirm_upload_intents no torna a mirar el bloqueig entre fitxer i fitxer')
 def test_un_cop_bloquejat_no_es_publica_res_mes_de_la_mateixa_peticio(user, upload, refuge):
     response = upload(user, 'refuge', [BLOCKED_IMAGE, encode(random_image(), 'PNG')], 'image/png', refuge_id=refuge)
-    if response.json()['failed'][0]['reason'] != 'moderation_blocked':
-        raise ValueError(f'La imatge prohibida hi ha passat: {response.text}')                  # no és l'error conegut
+    assert [failure['reason'] for failure in response.json()['failed']] == ['moderation_blocked', 'processing_error']
     assert response.json()['uploaded'] == []
 
 

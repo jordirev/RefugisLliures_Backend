@@ -14,9 +14,9 @@
 | `apps/core/apps.py`, `apps/auth/apps.py` | `CoreConfig.ready()` instal·la el hook de RLS (`apps/core/rls_hook.py`); `FirebaseAuthConfig.ready()` crida `initialize_firebase()` en arrencar Django |
 | `apps/auth/firebase_config.py` | Inicialització per entorn |
 | `apps/auth/middleware.py` | `auth.verify_id_token` per petició |
-| `apps/auth/authentication.py` | Classe d'autenticació DRF (reaprofita el middleware) |
+| `apps/auth/authentication.py` | `FirebaseUser` i classe d'autenticació DRF (passa a DRF l'usuari verificat pel middleware; no verifica cap token) |
 | `apps/core/rls_hook.py` | Llegeix `uid` i `role == 'admin'` de la identitat verificada i fixa el context de RLS a la transacció ([flux 00](../flows/00-auth-request-pipeline.md)) |
-| `apps/auth/permissions.py:10-21,86-101` | `is_firebase_admin`, `IsFirebaseAdmin` |
+| `apps/auth/permissions.py` | `is_firebase_admin`, `IsFirebaseAdmin` |
 | `scripts/manage_admins.py` | Afegir/treure/consultar/llistar admins via custom claims |
 
 ## Inicialització (`apps/auth/firebase_config.py`)
@@ -35,12 +35,12 @@ Variables (només noms): `FIREBASE_SERVICE_ACCOUNT_KEY`, `RENDER`, `PRODUCTION`,
 - **Guarda (`_initialize_firebase_emulator`)** **[FET]**: l'emulador accepta tokens sense signatura (qui en controli el host pot fer-se passar per qualsevol usuari, admin inclòs), així que `initialize_firebase()` **llança `ValueError` i Django no arrenca** (`FirebaseAuthConfig.ready`) si:
   - s'executa en una plataforma gestionada: `RENDER`, `PRODUCTION` (booleans `true`/`1`/`yes`/`on`, sense distingir majúscules) o qualsevol de `K_SERVICE`, `K_REVISION` (Cloud Run), `CLOUD_RUN_JOB`, `RENDER_SERVICE_ID` (només cal que estiguin definides); o
   - el host de `FIREBASE_AUTH_EMULATOR_HOST` no és local: només `localhost`, `127.0.0.1`, `::1` o `host.docker.internal` (admet `host:port`, `[::1]:9099` i URLs amb esquema).
-  `CI=true` **no** bloqueja l'emulador (els e2e poden córrer-hi) **[FET]**. Tests: `apps/auth/tests/test_security_emulator_guard.py`. Tot i la guarda, no definiu mai `FIREBASE_AUTH_EMULATOR_HOST` a Render, Cloud Run ni Actions.
+  `CI=true` **no** bloqueja l'emulador (els e2e poden córrer-hi) **[FET]**. Tests: `apps/auth/tests/unitaris/test_security_emulator_guard.py`. Tot i la guarda, no definiu mai `FIREBASE_AUTH_EMULATOR_HOST` a Render, Cloud Run ni Actions.
 - Els tests continuen sense inicialitzar Firebase (`TESTING`/`pytest`) encara que la variable existeixi.
 - Els [tests e2e](../guides/e2e.md) i `python manage.py dev_token <usuari>` usen aquest emulador (`apps/core/e2e/tokens.py`): creen els comptes, amb el claim `role: 'admin'` si toca, i renoven els tokens sols **[FET]**.
 
 ## Custom claims
-- Admin ⇔ `decoded_token['role'] == 'admin'` (`apps/auth/permissions.py:21`) **[FET]**. El mateix criteri (només el claim verificat, igualtat exacta) alimenta `app.is_admin` de la RLS (`apps/core/rls_hook.py: is_admin_claims`) **[FET]**.
+- Admin ⇔ `decoded_token['role'] == 'admin'` **[FET]**. La regla és en un sol lloc, `apps/core/rls_hook.py: is_admin_claims` (igualtat exacta sobre el claim verificat): la fan servir `is_firebase_admin` i `app.is_admin` de la RLS **[FET]**.
 - `scripts/manage_admins.py`: `add_admin` posa `role='admin'` (L27-36), `remove_admin` elimina `role` (L49-58), `check_admin`, `list_users` (L71-117). Ús per línia d'ordres (`sys.argv`, L127-148).
 - Els claims nous **només arriben al backend quan el client refresca el token** **[INFERÈNCIA, comportament estàndard de Firebase]**.
 

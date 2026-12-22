@@ -120,12 +120,11 @@ def test_una_capcalera_que_no_es_bearer(anonymous):
         assert anonymous.get(f'{REFUGE}/media/', headers=headers).status_code == 401
 
 
-@pytest.mark.xfail(strict=True, reason="El middleware la deixa passar com a anònima (docs/flows/00), però "
-                                       "`FirebaseAuthentication` la torna a mirar i respon 401")
-def test_una_capcalera_que_no_es_bearer_no_tanca_el_que_es_public(anonymous):
+def test_una_capcalera_que_no_es_bearer_tampoc_val_on_no_cal_token(anonymous):
+    """Una capçalera d'autenticació mal formada és un error del client: no se'l tracta com a anònim."""
     answers = {header: anonymous.get(PUBLIC[1], headers={'Authorization': header}).status_code
                for header in NOT_BEARER}
-    assert answers == dict.fromkeys(NOT_BEARER, 200)
+    assert answers == dict.fromkeys(NOT_BEARER, 401)
 
 
 @pytest.mark.parametrize('token', [
@@ -176,7 +175,7 @@ def test_les_rutes_que_no_existeixen(anonymous, admin):
 
 
 def test_la_documentacio_es_publica(anonymous):
-    for path in ('/swagger/', '/redoc/'):
+    for path in ('/swagger/', '/redoc/', '/swagger.json', '/swagger.yaml'):
         response = requests.get(f'{anonymous.base_url}{path}', timeout=90)
         assert response.status_code == 200
         assert response.headers['Content-Type'].startswith('text/html')
@@ -187,11 +186,10 @@ def test_l_admin_de_django_no_es_veu_sense_token(anonymous):
         assert requests.get(f'{anonymous.base_url}{path}', timeout=90).status_code == 401
 
 
-@pytest.mark.xfail(strict=True, reason='`FirebaseUser` no té `is_staff`: amb token, `/admin/` dona 500')
-def test_l_admin_de_django_no_peta_amb_un_token_valid(anonymous, tokens, member):
+def test_l_admin_de_django_no_accepta_un_token_de_l_api(anonymous, tokens, member):
     response = requests.get(f'{anonymous.base_url}/admin/', headers=bearer(tokens.token(member.uid)),
                             allow_redirects=False, timeout=90)
-    assert response.status_code < 500                       # 403, 404 o redirecció: tant se val, però no un error
+    assert response.status_code == 302 and '/admin/login/' in response.headers['Location']
 
 
 def test_l_esquema_openapi_descriu_les_rutes(anonymous, tokens, member):

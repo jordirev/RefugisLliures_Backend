@@ -150,9 +150,7 @@ def test_els_comodins_i_el_sql_son_text(anonymous, catalog, query):
     ({'altitude_min': 2200, 'altitude_max': 2200}, {'cabana'}), ({'altitude_min': 0, 'altitude_max': 8848},
                                                                  {'tarn', 'cabana'}),
     ({'places_min': 0}, {'tarn', 'cabana'}), ({'places_max': 0}, {'cabana'}), ({'places_min': 8}, {'tarn'}),
-    ({'places_min': 9}, set()), ({'places_max': 7}, {'cabana'}), ({'places_min': 99_999_999_999}, set()),
-    pytest.param({'places_max': 99_999_999_999}, {'tarn', 'cabana'}, marks=pytest.mark.xfail(
-        strict=True, reason='Un màxim de places > 2^31-1 anul·la el filtre i hi surten els refugis sense places')),
+    ({'places_min': 9}, set()), ({'places_max': 7}, {'cabana'}), ({'places_max': 2 ** 31 - 1}, {'tarn', 'cabana'}),
     ({'type': 'orri', 'condition': '3', 'altitude_min': 2000, 'places_max': 8}, {'tarn'}),
     ({'type': 'orri', 'condition': '0'}, set()),
 ])
@@ -171,7 +169,7 @@ def test_filtres_sense_nom(anonymous, catalog):
     ({'condition': '4'}, 'condition'), ({'condition': '-1'}, 'condition'), ({'condition': '1.5'}, 'condition'),
     ({'condition': '1,bona'}, 'condition'), ({'type': 'hotel'}, 'type'), ({'type': 'orri,hotel'}, 'type'),
     ({'type': 'ORRI'}, 'type'), ({'altitude_min': 3000, 'altitude_max': 1000}, 'altitude_min'),
-    ({'places_min': 5, 'places_max': 4}, 'places_min'), ({'altitude_max': 8849}, 'altitude_max'),
+    ({'places_min': 5, 'places_max': 4}, 'places_min'), ({'places_max': 2 ** 31}, 'places_max'), ({'altitude_max': 8849}, 'altitude_max'),
     ({'altitude_min': -1}, 'altitude_min'), ({'altitude_min': 1.5}, 'altitude_min'), ({'places_min': -1}, 'places_min'),
     ({'places_max': 'moltes'}, 'places_max'), ({'name': 'a\x00b'}, 'name'),
 ])

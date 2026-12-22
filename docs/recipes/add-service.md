@@ -6,7 +6,7 @@
 ## Patrons existents [FET]
 | Tipus | Exemple | Quan usar-lo |
 |---|---|---|
-| Classe amb Strategy injectada | `R2MediaService(strategy)` + factories (`apps/uploads/media/r2_media_service.py`) | mateix servei amb variants de comportament |
+| Classe + factories | `R2MediaService(base_path)` (`apps/uploads/media/r2_media_service.py`) | mateix servei amb variants de configuració |
 | Funcions pures | `database_health.check_database`, `image_processing_service` | càlculs o comprovacions sense estat |
 | Singleton amb `__new__` | cap des del chunk 11 (`FirestoreService` i `CacheService` han desaparegut) | recurs compartit car de crear |
 
@@ -22,5 +22,5 @@
 5. **Export**: cap (ja no hi ha `__init__.py` de re-exports; importa el mòdul directament).
 6. **Logging**: nivells estàndard; el logger `api` només mostra `WARNING`+ (`LOGGING['loggers']` a `refugis_lliures/settings.py`).
 7. **Creació mandrosa**: no construeixis clients externs (R2) en constructors si poden fallar per configuració; crea'ls sota demanda.
-8. **Tests**: `.coveragerc` i Sonar **exclouen `services/`** del coverage; igualment escriu tests i mocka les dependències externes (`patch('apps.<app>.<nom>_service.<client>')`). Si el servei llegeix variables d'entorn a l'import, fixa-les a `conftest.py` (arrel) com es fa amb `R2_*`.
+8. **Tests**: els serveis compten al coverage (`.coveragerc` i Sonar): escriu tests i mocka les dependències externes (`patch('apps.<app>.<nom>_service.<client>')`). Si el servei llegeix variables d'entorn a l'import, fixa-les a `conftest.py` (arrel) com es fa amb `R2_*`.
 9. **Docs**: nou fitxer a `docs/integrations/` si és extern; actualitza `docs/ARCHITECTURE.md §1/§7`.

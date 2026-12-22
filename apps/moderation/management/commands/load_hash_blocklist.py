@@ -7,7 +7,8 @@ La taula és il·legible per a `app`: s'escriu amb el rol propietari (`migrator`
 source`; `sha256` (64 hexadecimals) i/o `phash` (1–16 hexadecimals de 64 bits; es desa com a enter amb signe), `category`
 `csam`|`other` (buida = `csam`) i `source` obligatori (≤ 100). **Tot o res**: qualsevol fila invàlida és un `CommandError`
 amb el número de línia i no s'escriu res. **Idempotent**: una entrada ja present (mateix `sha256`, o mateix `phash` sense
-`sha256`) no es duplica. Accepta BOM i salts de línia CRLF (Excel).
+`sha256`) no es duplica; si el `sha256` hi era sense `phash` i ara en porta, es completa. Accepta BOM i salts de
+línia CRLF (Excel).
 """
 import csv
 import re
@@ -25,11 +26,13 @@ _SHA256 = re.compile(r'^[0-9a-f]{64}$')
 
 _INSERT_SHA_SQL = (
     'INSERT INTO moderation.moderation_hash_blocklist (sha256, phash, category, source) VALUES (%s, %s::bigint, %s, %s) '
-    'ON CONFLICT (sha256) WHERE sha256 IS NOT NULL DO NOTHING')
+    'ON CONFLICT (sha256) WHERE sha256 IS NOT NULL DO UPDATE SET phash = excluded.phash '
+    'WHERE moderation_hash_blocklist.phash IS NULL AND excluded.phash IS NOT NULL '
+    'RETURNING xmax = 0')                    # cert: fila nova; fals: completada amb el phash; cap fila: ja hi era
 _INSERT_PHASH_SQL = (
     'INSERT INTO moderation.moderation_hash_blocklist (phash, category, source) '
     'SELECT %s::bigint, %s::varchar, %s::varchar WHERE NOT EXISTS (SELECT 1 FROM moderation.moderation_hash_blocklist '
-    'WHERE sha256 IS NULL AND phash = %s::bigint)')
+    'WHERE sha256 IS NULL AND phash = %s::bigint) RETURNING true')
 
 Entry = Tuple[Optional[str], Optional[int], str, str]
 
@@ -92,7 +95,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         entries = read_entries(options['file'])
         alias = options['database']
-        added = existing = 0
+        added = existing = completed = 0
         with transaction.atomic(using=alias):
             with connections[alias].cursor() as cur:
                 for sha256, phash, category, source in entries:
@@ -101,9 +104,14 @@ class Command(BaseCommand):
                         cur.execute(_INSERT_SHA_SQL, [sha256, text, category, source])
                     else:
                         cur.execute(_INSERT_PHASH_SQL, [text, category, source, text])
-                    if cur.rowcount:
+                    row = cur.fetchone()
+                    if row is None:
+                        existing += 1
+                    elif row[0]:
                         added += 1
                     else:
-                        existing += 1
+                        completed += 1
         self.stdout.write(f'Entrades afegides: {added}')
         self.stdout.write(f'Ja existents: {existing}')
+        if completed:
+            self.stdout.write(f'Completades amb phash: {completed}')

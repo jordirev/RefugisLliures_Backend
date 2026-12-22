@@ -377,22 +377,16 @@ def test_qui_s_esborra_el_compte_deixa_la_proposta_sense_nom_ni_comentari(make_u
     assert review(admin, proposal, 'reject').status_code == 200                           # i encara es pot revisar
 
 
-@pytest.mark.xfail(strict=True, reason="Un enllaç no ASCII llarg es valida però no cap a l'índex: 500 en aprovar")
-def test_un_enllac_llarg_amb_unicode_es_pot_aprovar(author, admin):
+def test_el_limit_dels_enllacos_es_en_bytes(author):
+    """L'enllaç és clau d'un índex: 2.000 caràcters no ASCII hi passaven de llarg i aprovar donava 500."""
     path = ''.join(chr(0x4E00 + secrets.randbelow(20_000)) for _ in range(2000))
-    response = send(author, 'create', payload=new_payload(links=[f'https://seed.invalid/{path}']))
-    if response.status_code == 201:
-        verdict = review(admin, response.json(), 'approve')
-        review(admin, response.json(), 'reject')                                          # no deixis la cua bruta
-        assert verdict.status_code == 200, verdict.text
-    else:
-        assert response.status_code == 400
+    assert send(author, 'create', payload=new_payload(links=[f'https://seed.invalid/{path}'])).status_code == 400
 
 
-@pytest.mark.xfail(strict=True, reason='Si la foto del refugi passa de 64 KiB, qualsevol proposta nova dona 500')
-def test_un_refugi_amb_molt_de_text_encara_admet_propostes(author, admin, make_refuge):
+def test_un_refugi_amb_el_maxim_de_text_encara_admet_propostes(author, admin, make_refuge):
+    """Cada proposta desa una còpia del refugi: amb els textos al màxim també hi ha de cabre."""
     token = secrets.token_hex(8)
-    refuge = make_refuge(description='x' * 58_000)
+    refuge = make_refuge(description='x' * 20_000)
     links = [f'https://seed.invalid/{token}/{number}'.ljust(2048, 'x') for number in range(10)]
     approve(admin, propose(author, 'update', refuge_id=refuge, payload={'links': links}))
     response = send(author, 'delete', refuge_id=refuge)

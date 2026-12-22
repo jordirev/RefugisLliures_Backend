@@ -13,7 +13,7 @@
 `comment` és opcional en tots els casos. Per a `update`/`delete` el service (`create_proposal`) comprova que el refugi existeix i en desa `refuge_snapshot`.
 
 ## 2. Camps del payload (`PayloadSerializer`)
-Permesos (`ALLOWED_REFUGE_FIELDS`, sense `remarque`): `name` (≤ 255), `coord {lat, long}` (en rang i diferent de (0,0)), `altitude` (0–8848, nullable), `places` (0–2³¹−1, nullable), `info_comp`, `description`, `links` (URLs http(s) úniques, ≤ 2048), `type`, `region`/`departement` (≤ 255), `condition` (0–3, vegeu [condition-average.md](condition-average.md)). Límits afegits per la D39 perquè una aprovació no acabi en un 500.
+Permesos (`ALLOWED_REFUGE_FIELDS`, sense `remarque`): `name` (≤ 255), `coord {lat, long}` (en rang i diferent de (0,0)), `altitude` (0–8848, nullable), `places` (0–2³¹−1, nullable), `info_comp`, `description` (≤ 20.000 bytes), `links` (com a molt 10 URLs http(s) úniques, ≤ 2048 bytes cadascuna), `type`, `region`/`departement` (≤ 255), `condition` (0–3, vegeu [condition-average.md](condition-average.md)). Límits afegits per la D39 perquè una aprovació no acabi en un 500; superar-ne un dona 400 `Invalid data`. Els dels textos llargs són en **bytes UTF-8**: un enllaç ha de cabre a l'índex de la PK de `refuge_links` (~2.700 bytes) i la suma de tots els camps no arriba als 64 KiB, de manera que `refuge_snapshot` (que acumula camps de diverses propostes aprovades) tampoc no els pot superar. Les dades reals en són lluny: 3 enllaços per refugi, 171 bytes per URL i 3.699 bytes de descripció com a màxim.
 
 - `type` ha d'existir al catàleg `refuges.refuge_types` (una consulta; els codis ja no són una llista fixa al serializer).
 - `info_comp` només accepta les 12 claus d'`apps.refuges.models.RefugeAmenities.AMENITY_FIELDS` (`manque_un_mur`, `cheminee`, `poele`, `couvertures`, `latrines`, `bois`, `eau`, `matelas`, `couchage`, `bas_flancs`, `lits`, `mezzanine_etage`), valors 0/1.
@@ -36,7 +36,7 @@ Actualitzar: `{"action": "update", "refuge_id": "<id>", "payload": {"places": 45
 Esborrar: `{"action": "delete", "refuge_id": "<id>", "comment": "Destruït per una allau"}`
 Rebutjar (admin): `POST /api/refuges-proposals/<id>/reject/` amb `{"reason": "Cal més evidència"}`.
 
-Respostes d'error de validació (400; format DRF: llista per als errors de `validate()`, diccionari per camp per als del serializer niat, [TECH_DEBT P7](../TECH_DEBT.md)):
+Respostes d'error de validació (400; format DRF: llista per als errors de `validate()`, diccionari per camp per als del serializer niat, [TECH_DEBT PR7](../TECH_DEBT.md)):
 ```json
 { "error": "Invalid data",
   "details": { "payload": ["El camp 'name' és obligatori al payload per a l'acció 'create'"] } }
@@ -54,7 +54,7 @@ Respostes d'error de validació (400; format DRF: llista per als errors de `vali
   "message": "Hi ha refugis a menys de 500 m amb un nom semblant. Comprova que no sigui el mateix.",
   "possible_duplicates": [ {"id": "<uuid>", "name": "Refugi de Colomers", "distance_m": 120} ] }
 ```
-Nom semblant = la regla de la cerca (`core.norm_name` sense accents ni majúscules + `pg_trgm` `trigram_similar` o subcadena, sobre `name` i `surname`). Màxim 20 candidats, per distància ascendent; `distance_m` arrodonit. El tall exacte és `ST_Distance <= 500` (vegeu [GOTCHAS #78](../GOTCHAS.md)). Només es compara contra refugis existents ([TECH_DEBT P6](../TECH_DEBT.md)).
+Nom semblant = la regla de la cerca (`core.norm_name` sense accents ni majúscules + `pg_trgm` `trigram_similar` o subcadena, sobre `name` i `surname`). Màxim 20 candidats, per distància ascendent; `distance_m` arrodonit. El tall exacte és `ST_Distance <= 500` (vegeu [GOTCHAS #78](../GOTCHAS.md)). Només es compara contra refugis existents ([TECH_DEBT PR6](../TECH_DEBT.md)).
 
 ## 5. El catàleg ja no té cap document de coordenades
-`coords_refugis/all_refugis_coords` i el geohash manual han desaparegut: el mapa surt de la vista `refuge_map` de PostgreSQL ([flux 4](../flows/04-refuge-search-detail.md)). Aprovar una proposta només toca `refuges`, `refuge_amenities` i `refuge_links` en una transacció amb `SELECT … FOR UPDATE` de la proposta, així que les aprovacions concurrents ja no perden dades ([TECH_DEBT A3](../TECH_DEBT.md)).
+`coords_refugis/all_refugis_coords` i el geohash manual han desaparegut: el mapa surt d'una consulta directa a `refuges.refuges` (`apps/refuges/selectors.py: list_map_points`; [flux 4](../flows/04-refuge-search-detail.md)). Aprovar una proposta només toca `refuges`, `refuge_amenities` i `refuge_links` en una transacció amb `SELECT … FOR UPDATE` de la proposta, així que les aprovacions concurrents ja no perden dades ([TECH_DEBT A3](../TECH_DEBT.md)).

@@ -36,7 +36,7 @@ from apps.core.errors import server_error
 from . import selectors, services
 from .serializers import (
     MediaReportCreateSerializer, MediaReportListQuerySerializer, MediaReportResolveSerializer,
-    MediaReportResponseSerializer, ModerationNoticeSerializer, notice_to_dict, report_row_to_dict)
+    MediaReportResponseSerializer, notice_to_dict, report_row_to_dict)
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +45,6 @@ ERR_LIST = 'Error en obtenir les denúncies'
 ERR_RESOLVE = 'Error de base de dades en resoldre la denúncia'
 ERR_HOLD = "Error en conservar l'evidència a R2"
 ERR_NOTICES = 'Error de base de dades en obtenir els avisos de moderació'
-
-PRESIGN_SECONDS = 3600
 
 
 def _uid(request):
@@ -145,9 +143,7 @@ class AdminMediaReportsAPIView(APIView):
         report_status = query.validated_data['status']
         try:
             rows = selectors.list_reports(report_status)
-            service = r2_media_service.get_refugi_media_service()
-            reports = [report_row_to_dict(row, lambda key: service.generate_presigned_url(key, PRESIGN_SECONDS))
-                       for row in rows]
+            reports = [report_row_to_dict(row, r2_media_service.presign) for row in rows]
             audit.audit_log_service.log(_uid(request), audit.ACTION_REPORTS_LIST, 'media_reports', report_status,
                                         {'count': len(reports)})
         except Exception as exc:
@@ -228,4 +224,4 @@ class UserModerationNoticesAPIView(APIView):
             notices = [notice_to_dict(n) for n in selectors.list_notices(uid)]
         except Exception as exc:
             return server_error(ERR_NOTICES, exc, logger=logger)
-        return Response({'notices': ModerationNoticeSerializer(notices, many=True).data}, status=status.HTTP_200_OK)
+        return Response({'notices': notices}, status=status.HTTP_200_OK)

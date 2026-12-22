@@ -23,7 +23,7 @@ sequenceDiagram
     participant UC as uploads.services.confirm_upload_intents
     participant MC as uploads.services.process_and_publish
     participant IP as ImageProcessingService
-    participant R2 as R2MediaService(UserAvatarStrategy)
+    participant R2 as R2MediaService (users-avatars)
     participant A as accounts.services (system_context)
 
     C->>UC: confirm d'un intent target=avatar (després del PUT a R2)
@@ -31,17 +31,17 @@ sequenceDiagram
     UC->>MC: process_and_publish(target=avatar)
     MC->>IP: magic bytes + Pillow, només imatges → WebP 512 px sense EXIF
     MC->>R2: put_bytes users-avatars/{uid}/{uuid}.webp
-    MC->>A: update_avatar_metadata(uid, {...}): DELETE fila antiga + INSERT nova (1 transacció, D20)
+    MC->>A: update_avatar_metadata(uid, {...}): DELETE fila antiga + INSERT nova (1 transacció, D20) → replaced_keys
     alt l'escriptura a PostgreSQL falla
-        MC->>R2: delete_file(nou) — l'antic es conserva
+        MC->>R2: esborra el nou — l'antic es conserva
         UC-->>C: 200 amb failed[].reason = processing_error (l'intent queda failed)
     end
-    MC->>R2: delete_file(antic) — NOMÉS després d'haver desat el nou (si falla: orfe + warning)
+    MC->>R2: on_commit: esborra replaced_keys — NOMÉS quan el nou ja és definitiu (si falla: orfe + warning)
     UC-->>C: 200 MediaItem
 ```
 
 ## Passos
-1. `apps.uploads.services.confirm_upload_intents` → `process_and_publish` → `_publish_avatar` (`apps/uploads/services.py`; l'intent és a `moderation.upload_intents` amb `target='avatar'`, sense refugi ni experiència, [flux 3](03-refuge-media-upload.md)). Reconfirmar un intent d'avatar ja confirmat retorna el mateix `MediaItem` només si l'avatar actual encara té la mateixa clau (si no, `missing_object`). L'avatar antic es llegeix amb `selectors.get_avatar`; l'escriptura és `services.update_avatar_metadata` dins `system_context()` (D20; el `DELETE` + `INSERT` van en una transacció).
+1. `apps.uploads.services.confirm_upload_intents` → `process_and_publish` → `_publish_avatar` (`apps/uploads/services.py`; l'intent és a `moderation.upload_intents` amb `target='avatar'`, sense refugi ni experiència, [flux 3](03-refuge-media-upload.md)). Reconfirmar un intent d'avatar ja confirmat retorna el mateix `MediaItem` només si l'avatar actual encara té la mateixa clau (si no, `missing_object`). L'escriptura és `services.update_avatar_metadata` dins `system_context()` (D20; el `DELETE` + `INSERT` van en una transacció), que torna a `metadata['replaced_keys']` els fitxers de l'avatar que ha substituït, llegits amb el bloqueig de l'usuari agafat: amb dues pujades alhora no en queda cap d'orfe.
 2. `DELETE /users/{uid}/avatar/` → `services.delete_avatar`: dins `transaction.atomic()` esborra la fila i després crida `delete_file` d'R2; si retorna `False` (o llança) es **desfà** l'esborrat de la fila (`AvatarStorageError` → 500 amb `error_id`). La miniatura que no s'esborra queda orfe amb un warning.
 
 ## Errors

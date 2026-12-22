@@ -197,15 +197,22 @@ def increment_moderation_strikes(uid: str) -> Optional[int]:
         return UserAccount.objects.filter(pk=uid).values_list('moderation_strikes', flat=True).get()
 
 
-def set_blocked(uid: str, blocked: bool = True, reason: Optional[str] = None) -> bool:
+def set_blocked(uid: str, blocked: bool = True, reason: Optional[str] = None, *, reset_strikes: bool = False) -> bool:
     """
     Bloqueja (`reason` ∈ `csam_confirmed|strikes|moderation_hash_match`; `blocked_at` = rellotge de la BD) o
-    desbloqueja (neteja motiu i data) un usuari. `False` si no existeix; un motiu invàlid llança `IntegrityError`.
+    desbloqueja (neteja motiu i data i, amb `reset_strikes`, els *strikes*) un usuari. `False` si no ha canviat res:
+    l'usuari no existeix o ja estava bloquejat i el motiu nou és `strikes` (no pot amagar un `csam_confirmed` ni moure
+    `blocked_at`). Un motiu invàlid llança `IntegrityError`.
     """
     changes = ({'is_blocked': True, 'blocked_reason': reason, 'blocked_at': Now()} if blocked
                else {'is_blocked': False, 'blocked_reason': None, 'blocked_at': None})
+    if reset_strikes and not blocked:
+        changes['moderation_strikes'] = 0
     with system_context():
-        return bool(UserAccount.objects.filter(pk=uid).update(**changes))
+        accounts = UserAccount.objects.filter(pk=uid)
+        if blocked and reason == 'strikes':
+            accounts = accounts.filter(is_blocked=False)
+        return bool(accounts.update(**changes))
 
 
 # ---------- Avatar ----------
@@ -215,14 +222,17 @@ def update_avatar_metadata(uid: str, metadata: Dict[str, Any]) -> bool:
     Substitueix l'avatar: `DELETE` de la fila antiga + `INSERT` de la nova (la PK és la clau R2) en una transacció (D20).
     `metadata`: `key, width, height, blurhash, size, content_type[, thumb_key]` (forma que produeix el flux de
     pujades; un `uploaded_at` s'ignora: el posa el rellotge de la BD, `db_default`). `False` si l'usuari no existeix.
-    Els fitxers antics d'R2 els esborra qui crida.
+    Hi torna `uploaded_at` i `replaced_keys`: els fitxers d'R2 de l'avatar substituït, que ha d'esborrar qui crida.
     """
     with system_context():
         # `FOR UPDATE` de la fila d'usuari: serialitza dues substitucions concurrents (si no, totes dues farien
         # `DELETE` de res i el segon `INSERT` fallaria per `user_avatars_user_uq`).
         if not UserAccount.objects.select_for_update().filter(pk=uid).exists():
             return False
-        UserAvatar.objects.filter(user_id=uid).delete()
+        # Es llegeix amb el bloqueig agafat: és l'avatar que se substitueix de debò, també amb dues pujades alhora
+        old = UserAvatar.objects.filter(user_id=uid)
+        metadata['replaced_keys'] = [k for keys in old.values_list('key', 'thumb_key') for k in keys if k]
+        old.delete()
         avatar = UserAvatar.objects.create(
             key=metadata['key'], user_id=uid, thumb_key=metadata.get('thumb_key'),
             content_type=metadata['content_type'], width=metadata.get('width'), height=metadata.get('height'),
@@ -251,8 +261,8 @@ def delete_avatar(uid: str, media_service=None) -> None:
             raise AvatarStorageError("R2 ha fallat en esborrar l'avatar") from exc     # desfà l'esborrat de la fila
         if not stored:
             raise AvatarStorageError("R2 no ha esborrat l'avatar")
-    if avatar.thumb_key and not service.delete_file(avatar.thumb_key):
-        logger.warning("Miniatura d'avatar òrfena a R2: %s", avatar.thumb_key)
+    if avatar.thumb_key:
+        service.delete_best_effort([avatar.thumb_key], "miniatura d'avatar")
 
 
 # ---------- Esborrat d'usuari (D42, §8.4) ----------

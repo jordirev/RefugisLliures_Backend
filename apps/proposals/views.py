@@ -52,7 +52,7 @@ ADMIN_PERMISSIONS = [IsAuthenticated, HasProfile, IsFirebaseAdmin]
 
 LINK_ALREADY_USED = 'A link of the proposal already belongs to another refuge'
 REFUGE_GONE = 'The refuge of the proposal no longer exists'
-INVALID_STATUS ="Invalid status filter: {}. Must be 'pending', 'approved', or 'rejected'"
+INVALID_STATUS = "Invalid status filter: {}. Must be 'pending', 'approved', or 'rejected'"
 
 
 def _status_filter(request):
@@ -128,10 +128,11 @@ class ProposalCollectionAPIView(APIView):
     )
     def post(self, request):
         serializer = CreateProposalSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response({'error': 'Invalid data', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
-        data = serializer.validated_data
         try:
+            if not serializer.is_valid():                    # consulta el catàleg de tipus
+                return Response({'error': 'Invalid data', 'details': serializer.errors},
+                                status=status.HTTP_400_BAD_REQUEST)
+            data = serializer.validated_data
             proposal = services.create_proposal(
                 creator_uid=request.user_uid, action=data['action'], refuge_id=data.get('refuge_id'),
                 payload=data.get('payload'), comment=data.get('comment'))
@@ -204,7 +205,7 @@ class ProposalApproveAPIView(APIView):
             return Response({'error': LINK_ALREADY_USED, 'code': 'link_already_used', 'message': LINK_ALREADY_USED},
                             status=status.HTTP_409_CONFLICT)
         except services.RefugeNotFound:
-            # Cursa improbable: esborrar un refugi rebutja les seves pendents (TECH_DEBT P9)
+            # Cursa improbable: esborrar un refugi rebutja les seves pendents (TECH_DEBT PR9)
             return Response({'error': REFUGE_GONE, 'code': 'refuge_not_found', 'message': REFUGE_GONE},
                             status=status.HTTP_409_CONFLICT)
         except services.MediaStorageError as exc:

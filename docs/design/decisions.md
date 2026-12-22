@@ -37,7 +37,7 @@ class UserDetailAPIView(APIView):
 
 ## ADR-2 — Middleware + classe d'autenticació DRF
 
-**Estat:** adoptada parcialment. Conviuen `FirebaseAuthenticationMiddleware` i `api.authentication.FirebaseAuthentication` (a `DEFAULT_AUTHENTICATION_CLASSES`) **[FET]**.
+**Estat:** adoptada. El middleware és l'únic lloc on es verifica el token; `apps.auth.authentication.FirebaseAuthentication` (a `DEFAULT_AUTHENTICATION_CLASSES`) el passa a DRF **[FET]**.
 
 **Context.** Inicialment l'autenticació era només un middleware que posava `request.user`. Es va argumentar seguir l'"estàndard DRF" (`BaseAuthentication.authenticate()` → `(user, auth)`) perquè:
 
@@ -49,13 +49,14 @@ class UserDetailAPIView(APIView):
 | Throttling per usuari, Browsable API, Swagger | parcial | integrat |
 | Abast | tot Django | només DRF |
 
-**Decisió.** Afegir `FirebaseAuthentication` (DRF) **mantenint** el middleware. La classe DRF reaprofita el que ha posat el middleware i només verifica el token si no hi és (`apps/auth/authentication.py:18-70`).
+**Decisió.** Afegir `FirebaseAuthentication` (DRF) **mantenint** el middleware. La classe DRF retorna l'usuari que ha verificat el middleware i **mai verifica cap token**: sense header, `None` (anònim); amb un header que el middleware no ha verificat (mal format en una ruta exclosa), 401 «Format del token invàlid». Inicialment tornava a verificar el token si el middleware no ho havia fet, però aquella branca era inabastable per HTTP i duplicava les regles; es va eliminar.
 
 **Allò que es va proposar i NO s'ha aplicat** **[FET]**:
-- `DEFAULT_PERMISSION_CLASSES = [IsAuthenticated]` → el default és `AllowAny`; cada vista declara permisos ([GOTCHAS #3](../GOTCHAS.md)).
 - `ModelViewSet` → no n'hi ha cap; tot són `APIView` (ADR-1).
 
-**Conseqüències.** Lògica de verificació duplicada ([TECH_DEBT B10](../TECH_DEBT.md)); el middleware decideix 401 abans que DRF, i les rutes excloses per prefix depenen només de `permission_classes` ([GOTCHAS #2](../GOTCHAS.md)).
+`DEFAULT_PERMISSION_CLASSES = [IsAuthenticated]`, també proposat aquí, es va aplicar més tard ([GOTCHAS #3](../GOTCHAS.md)).
+
+**Conseqüències.** Un sol lloc per canviar les regles del token; el middleware decideix 401 abans que DRF, i les rutes excloses per prefix depenen només de `permission_classes` ([GOTCHAS #2](../GOTCHAS.md)).
 
 ## ADR-3 — Admins amb custom claims de Firebase
 
