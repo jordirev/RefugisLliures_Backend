@@ -18,9 +18,9 @@ def fk_checked_now(constraints: dict):
     s'ha esborrat entre la lectura i l'escriptura, l'error surt aquí; a més, la comprovació agafa un `FOR KEY SHARE`
     sobre el pare, que bloqueja l'esborrat concurrent fins al `COMMIT` (i la cascada veurà la fila nova).
 
-    `constraints`: `{nom qualificat: funció sense arguments que crea l'excepció de «el pare ha desaparegut»}`; amb `None`
-    la FK també es comprova ara, però l'`IntegrityError` es propaga, com el de qualsevol altra restricció. Les que no hi
-    són continuen diferides (no hi posis mai el *constraint trigger* `renovations_requires_link`).
+    `constraints`: `{nom qualificat: funció sense arguments que crea l'excepció de «el pare ha desaparegut»}`; amb
+    `None` la FK també es comprova ara, però l'`IntegrityError` es propaga, com el de qualsevol altra restricció. Les
+    que no hi són continuen diferides (no hi posis mai el *constraint trigger* `renovations_requires_link`).
     """
     try:
         with transaction.atomic():
