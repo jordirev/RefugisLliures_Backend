@@ -29,6 +29,7 @@ from django.db import IntegrityError, transaction
 
 from apps.uploads.media import r2_media_service
 from apps.core.timezone_utils import get_madrid_timezone
+from apps.core.db_errors import constraint_name
 from apps.core.db_functions import TransactionNow
 from apps.core.ids import parse_uuid
 from apps.core.rls import system_context
@@ -125,8 +126,7 @@ def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: O
                 creator_id=creator_uid, action=action, refuge_id=refuge_id, payload=payload,
                 refuge_snapshot=snapshot, comment=comment)
     except IntegrityError as exc:
-        diag = getattr(exc.__cause__, 'diag', None)
-        if getattr(diag, 'constraint_name', None) == 'refuge_proposals_refuge_id_fk':    # esborrat entre la lectura i l'INSERT
+        if constraint_name(exc) == 'refuge_proposals_refuge_id_fk':    # esborrat entre la lectura i l'INSERT
             raise RefugeNotFound('Refuge does not exists') from exc
         raise
 
@@ -190,8 +190,7 @@ def _replace_links(refuge_id, urls: list) -> None:
             RefugeLink.objects.bulk_create(
                 [RefugeLink(url=url, refuge_id=refuge_id, position=i) for i, url in enumerate(urls)])
     except IntegrityError as exc:
-        diag = getattr(exc.__cause__, 'diag', None)
-        if getattr(diag, 'constraint_name', None) == 'refuge_links_pkey':
+        if constraint_name(exc) == 'refuge_links_pkey':
             raise LinkAlreadyUsed('A link of the proposal already belongs to another refuge') from exc
         raise
 

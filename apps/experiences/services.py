@@ -10,9 +10,10 @@ transacció (si R2 falla es desfà l'esborrat, com `apps.refuges.services.delete
 """
 from typing import Optional
 
-from django.db import IntegrityError, connection, transaction
+from django.db import transaction
 
 from apps.uploads.media import r2_media_service
+from apps.core.db_errors import fk_checked_now
 from apps.core.db_functions import TransactionNow
 from apps.core.ids import parse_uuid
 from apps.core.rls import system_context
@@ -39,24 +40,12 @@ class MediaStorageError(Exception):
     """R2 no ha pogut esborrar un fitxer de l'experiència: es desfà l'esborrat de les files."""
 
 
-def _insert_checked(**fields) -> Experience:
-    """
-    `INSERT` amb les FK comprovades **ara** i no al `COMMIT`. Les FK són `DEFERRABLE INITIALLY DEFERRED` (§6.3): si el
-    refugi s'esborra entre la lectura i l'`INSERT` (o el `COMMIT` d'`ATOMIC_REQUESTS`), l'error sortiria en tancar la
-    transacció, fora de la vista, i seria un 500. Amb `SET CONSTRAINTS ALL IMMEDIATE` dins d'un *savepoint*
-    l'`IntegrityError` surt aquí i es converteix en 404. Qualsevol altra violació es propaga.
-    """
-    try:
-        with transaction.atomic():
-            obj = Experience.objects.create(**fields)
-            with connection.cursor() as cursor:
-                cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
-    except IntegrityError as exc:
-        diag = getattr(exc.__cause__, 'diag', None)
-        if getattr(diag, 'constraint_name', None) == 'experiences_refuge_id_fk':
-            raise RefugeNotFound('Refuge not found') from exc
-        raise
-    return obj
+# FK diferides que es comproven en inserir (`fk_checked_now`): si el refugi ha desaparegut, 404; la del creador es
+# propaga (500 amb `error_id`).
+_FK_CHECKS = {
+    'activity.experiences_refuge_id_fk': lambda: RefugeNotFound('Refuge not found'),
+    'activity.experiences_creator_uid_fk': None,
+}
 
 
 def create_experience(*, refuge_id, creator_uid: str, comment: str, condition: int) -> Experience:
@@ -64,7 +53,8 @@ def create_experience(*, refuge_id, creator_uid: str, comment: str, condition: i
     pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound('Refuge not found')
-    return _insert_checked(refuge_id=pk, creator_id=creator_uid, comment=comment, condition=condition)
+    with fk_checked_now(_FK_CHECKS):
+        return Experience.objects.create(refuge_id=pk, creator_id=creator_uid, comment=comment, condition=condition)
 
 
 def _check_owner(experience: Experience, actor_uid: Optional[str], is_admin: bool) -> None:

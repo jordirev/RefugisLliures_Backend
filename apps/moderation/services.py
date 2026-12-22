@@ -23,6 +23,7 @@ from django.db.models.functions import Now
 from apps.uploads.media import r2_media_service
 from apps.accounts import services as account_services
 from apps.audit import services as audit
+from apps.core.db_errors import constraint_name
 from apps.core.ids import parse_uuid
 from apps.core.purge import purge_in_batches
 from apps.core.rls import system_context
@@ -79,10 +80,6 @@ class EvidenceHoldError(Exception):
     """No s'ha pogut copiar l'evidència a `moderation-hold/` (R2): la resolució es desfà."""
 
 
-def _constraint_name(exc: IntegrityError) -> Optional[str]:
-    return getattr(getattr(exc.__cause__, 'diag', None), 'constraint_name', None)
-
-
 def _opt_str(value) -> Optional[str]:
     return str(value) if value else None
 
@@ -122,7 +119,7 @@ def create_report(*, reporter_uid: str, refuge_id, media_key: str, reason: str,
                     details=details, media_creator_id=creator_uid, priority=priority,
                     legal_hold=(reason == CSAM_REASON))
         except IntegrityError as exc:
-            if _constraint_name(exc) == UNIQUE_REPORTER_CONSTRAINT:
+            if constraint_name(exc) == UNIQUE_REPORTER_CONSTRAINT:
                 raise AlreadyReported() from None
             raise
 
