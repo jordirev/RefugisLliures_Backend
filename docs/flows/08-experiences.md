@@ -44,7 +44,7 @@ sequenceDiagram
     V->>SV: create_experience(refuge_id, uid, comment, condition)
     SV->>DB: refuge_exists (404 «Refuge not found»)
     SV->>DB: savepoint · INSERT experiences · SET CONSTRAINTS ALL IMMEDIATE
-    Note over DB: trigger BEFORE INSERT: vota a la mitjana del refugi (FOR UPDATE)
+    Note over DB: trigger BEFORE INSERT: vota a la mitjana del refugi (FOR NO KEY UPDATE)
     alt el refugi s'ha esborrat alhora (FK experiences_refuge_id_fk)
         SV-->>C: 404
     end

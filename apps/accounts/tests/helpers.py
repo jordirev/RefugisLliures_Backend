@@ -37,6 +37,12 @@ PROFILE_REQUIRED = 'profile_required'
 USERS = '/api/users/'
 
 
+def discard_rollback():
+    """Permet consultar la BD després d'un 401/403 de `DELETE /users/{uid}/`: el *handler* de DRF marca per desfer la
+    transacció externa de pytest-django (a producció aquesta vista no en té cap)."""
+    connection.set_rollback(False)
+
+
 # ---------- Dates ----------
 
 def madrid_today():

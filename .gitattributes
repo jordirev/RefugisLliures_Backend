@@ -1,1 +1,4 @@
 graphify-out/graph.json merge=graphify
+# Es fan servir dins de contenidors Linux: amb CRLF (checkout de Windows) bash falla
+*.sh text eol=lf
+Dockerfile text eol=lf

@@ -9,7 +9,7 @@
 3. L'envia a cada petició: `Authorization: Bearer <idToken>`.
 4. El backend el verifica; si no és vàlid → 401. Si és vàlid però no té permís → 403.
 
-Públics (sense token): `GET /api/health/`, `GET /api/refuges/`, `GET /api/refuges/{id}/`, `/swagger/`, `/redoc/`. Tota la resta requereix token (i alguns, a més, `IsSameUser` o admin).
+Públics (sense token): `GET /api/health/`, `GET /api/refuges/`, `GET /api/refuges/{id}/`, `/swagger/`, `/swagger.json`, `/swagger.yaml`, `/redoc/`. Tota la resta requereix token (i alguns, a més, `IsSameUser` o admin).
 
 > ⚠️ Un token **caducat o invàlid** a una ruta pública també dona 401: no s'ignora ([GOTCHAS #4](../GOTCHAS.md)).
 
@@ -72,7 +72,7 @@ curl -X PATCH -H "Authorization: Bearer <token>" -H "Content-Type: application/j
 | 500 | — | Backend sense credencials de Firebase ([firebase-credentials.md](firebase-credentials.md)) |
 | 500 | `{error, error_id}` a `DELETE /api/users/{uid}/` | Esborrat de compte: **torna a cridar el mateix `DELETE`**. Si R2 va fallar, no s'ha canviat res; si va fallar Firebase Auth, les dades ja són fora i el reintent retorna 204 i acaba d'esborrar el compte (el token continua vàlid mentre el compte existeixi). No facis `signOut` fins al 204 |
 
-Llista completa i línies de codi: [flux 0 §Errors](../flows/00-auth-request-pipeline.md#errors).
+Llista completa: [flux 0 §Errors](../flows/00-auth-request-pipeline.md#errors).
 
 ## Errors amb codi (feature images)
 Alguns 403/409 porten `{"error": "<codi>", "code": "<codi>", "message": "..."}` amb codi ∈ `user_blocked`, `age_not_confirmed`, `not_owner`, `underage`, `own_media`, `already_reported`, `already_resolved`, `moderation_blocked`. El client ha de decidir pel camp `code` (o `error`), no pel text.

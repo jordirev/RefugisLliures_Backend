@@ -12,7 +12,8 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 OPEN_ELEVATION_URL = 'https://api.open-elevation.com/api/v1/lookup'
-TIMEOUT_SECONDS = 5
+TIMEOUT_SECONDS = 3                # per operació de xarxa; la petició ocupa un worker mentre espera
+MAX_RESPONSE_BYTES = 64 * 1024     # la resposta normal són ~100 bytes
 
 
 class ElevationUnavailable(Exception):
@@ -25,7 +26,7 @@ def get_elevation(lat: float, lng: float, *, opener=urllib.request.urlopen) -> O
     request = urllib.request.Request(url, headers={'Accept': 'application/json', 'User-Agent': 'RefugisLliures/1.0'})
     try:
         with opener(request, timeout=TIMEOUT_SECONDS) as response:
-            data = json.loads(response.read().decode('utf-8'))
+            data = json.loads(response.read(MAX_RESPONSE_BYTES).decode('utf-8'))
         results = data.get('results') or []
         if not results:
             return None

@@ -1,7 +1,6 @@
 """
-Escriptures de `refuges` (substitueixen el controller de Firestore).
-
-Només queda l'esborrat d'un mitjà (la pujada viu al chunk 7). Es fa a la mateixa transacció de la petició
+Escriptures de `refuges`: només l'esborrat d'un mitjà (el catàleg l'escriuen les propostes aprovades, `apps.proposals`,
+i els mitjans els publica `apps.uploads`). Es fa a la mateixa transacció de la petició
 (`ATOMIC_REQUESTS`) i amb un `savepoint` propi: si R2 falla, la fila **no** es perd (error 500).
 """
 from typing import Optional

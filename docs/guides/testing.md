@@ -4,20 +4,20 @@
 > Convencions de tests (mocks, estructura, fixtures mortes): [ARCHITECTURE §10](../ARCHITECTURE.md). Gotchas: [GOTCHAS #30-31](../GOTCHAS.md).
 
 ## Requisits
-`pip install -r requirements.txt` ja inclou `pytest`, `pytest-django`, `pytest-cov`, `pytest-mock` i `coverage`. No cal Firebase, Redis (ja no n'hi ha) ni R2: tot es mocka. Des del chunk 1 de la migració calen a més **GDAL/GEOS** al sistema (`django.contrib.gis` és sempre actiu) i, per als tests de BD, un **PostgreSQL + PostGIS local** (vegeu més avall); sense Postgres els tests amb BD se salten i els que no toquen la BD funcionen amb el SQLite de reserva **[FET]**.
+`pip install -r requirements-dev.txt` (inclou `requirements.txt` i `pytest`, `pytest-django`, `pytest-cov`, `coverage` i `tox`). No cal Firebase, Redis (ja no n'hi ha) ni R2: tot es mocka. Des del chunk 1 de la migració calen a més **GDAL/GEOS** al sistema (`django.contrib.gis` és sempre actiu) i, per als tests de BD, un **PostgreSQL + PostGIS local** (vegeu més avall); sense Postgres els tests amb BD se salten i els que no toquen la BD funcionen amb el SQLite de reserva **[FET]**.
 
 ## Executar
 ```bash
 pytest                                   # tots (testpaths = apps)
 pytest apps/refuges -q                   # una app migrada (tests a apps/<feature>/tests/)
 pytest apps/renovations -q                # una app migrada (esquema, constraints, RLS, vistes, consultes)
-pytest apps/accounts/tests/test_views_users.py      # un fitxer
-pytest apps/accounts/tests/test_views_users.py::test_y   # un test
+pytest apps/accounts/tests/integracio/test_views_users.py      # un fitxer
+pytest apps/accounts/tests/integracio/test_views_users.py::test_y   # un test
 pytest -k "create"                       # per nom
 pytest -m views                          # per marker
 tox                                      # com a CI: pytest + coverage.xml
 ```
-Markers declarats a `pytest.ini` (amb `--strict-markers`, un marker no declarat fa fallar): vegeu el fitxer; els que s'usen de debò són `views`, `slow`, `db_infra`, `rls`, `real_audit_log` i `real_permissions`. Els markers de la capa legacy (`controller(s)`, `daos`, `mappers`) i `real_legacy_counts` ja no tenen cap test (chunk 11).
+Markers declarats a `pytest.ini` (amb `--strict-markers`, un marker no declarat fa fallar): vegeu el fitxer; els que s'usen de debò són `views`, `slow`, `db_infra`, `rls`, `real_audit_log` i `real_permissions`.
 
 Depuració: `pytest -x` (atura al primer error), `--maxfail=3`, `--tb=long`, `-s` (mostra `print`), `--pdb`.
 
@@ -26,13 +26,13 @@ Depuració: `pytest -x` (atura al primer error), `--maxfail=3`, `--tb=long`, `-s
 pytest --cov=apps --cov-report=term-missing      # línies no cobertes
 pytest --cov=apps --cov-report=html              # informe a htmlcov/index.html
 ```
-`.coveragerc` i Sonar **exclouen `services/` i `utils/`**. CI puja `coverage.xml` a Codecov i SonarCloud ([render-deploy-ci](../integrations/render-deploy-ci.md)).
+`.coveragerc` i Sonar exclouen migracions, tests, `settings.py`, `urls.py`, `apps.py`, `__init__.py` i `core/swagger/`. CI puja `coverage.xml` a Codecov i SonarCloud ([render-deploy-ci](../integrations/render-deploy-ci.md)).
 
 `run_tests.py` (menú interactiu antic) s'ha eliminat **[FET]**.
 
 ## Per què Firebase no s'inicialitza als tests
 `FirebaseAuthConfig.ready()` (`apps/auth/apps.py`) crida `initialize_firebase()` en carregar Django, abans que comencin els tests. Per evitar que busqui credencials (i falli a CI):
-1. `conftest.py` (arrel) fixa `TESTING=true` i `R2_*` falses **abans de qualsevol import**, i ho reforça a `pytest_configure`.
+1. `conftest.py` (arrel) fixa `TESTING=true` i `R2_*` falses **abans de qualsevol import**.
 2. `apps/auth/firebase_config.py` no inicialitza res si `'pytest' in sys.modules` o `TESTING=='true'`.
 
 Per a un test d'integració amb Firebase real caldria `TESTING=false` i credencials (no n'hi ha cap avui).
@@ -41,9 +41,9 @@ Per a un test d'integració amb Firebase real caldria `TESTING=false` i credenci
 - Bootstrap idempotent: `scripts/dev/setup_local_postgres.sh` (arrenca el clúster apt si cal; crea els rols `migrator` i `app` amb els atributs de `docs/design/postgres-schema.md` §1.3, la BD `refugisdb_test` i les extensions `postgis`, `pg_trgm`, `unaccent`, `btree_gist`). Imprimeix les dues URLs locals (no secretes); a CI es parametritza amb `PGHOST`, `PGPORT`, `PG_SUPERUSER`, `PGPASSWORD`, `PG_START_CLUSTER=0`.
 - Exporta-les: `eval "$(scripts/dev/setup_local_postgres.sh | grep ^export)"` → `TEST_DATABASE_URL_MIGRATOR` / `TEST_DATABASE_URL_APP`.
 - Marker `db_infra`: necessita aquestes variables i **se salta** (amb motiu) si falten; marker `rls`: tests del context RLS i del hook (executen el `set_config` de debò). Les migracions les aplica `migrator` i els tests corren com a `app` (la RLS només s'aplica a `app`).
-- **`django_db_setup`** (`conftest.py` de l'arrel, compartit per tots els `apps/*/tests`) sobreescriu el de pytest-django: amb `migrator` definit **no crea cap BD `test_*`**; executa `migrate --database=migrator` sobre la BD de proves (idempotent) i dona al rol `app` DML sobre les taules de Django de `public` (només a la BD de proves: alguns tests creen un `auth.User` per a `force_authenticate`; no formen part dels grants de producció). Sense `migrator` (sense Postgres) es manté el comportament per defecte sobre SQLite.
-- **Dins pytest, `TEST_DATABASE_URL_APP` / `TEST_DATABASE_URL_MIGRATOR` tenen prioritat** sobre `DATABASE_URL_*` a `settings.py` (pytest ≥ 8.2 defineix `PYTEST_VERSION`): els tests mai van a Neon encara que `env/` en tingui les URL. Fora de pytest s'ignoren llevat de `USE_TEST_DATABASE=1` (D37; test: `apps/core/tests/test_settings_databases.py`).
-- **Fixture `_rls_hook_sense_bd`** (`autouse`): als tests que **no** porten cap dels markers `rls`, `django_db`, `db_infra` (vistes sense BD) fa `patch('api.rls_hook.apply_context')`, perquè el hook de RLS no intenti executar `set_config` sense connexió a Postgres. Els tests de BD l'executen de debò. Si un test de vista sense BD vol comprovar el hook, ha de dur el marker `rls`.
+- **`django_db_setup`** (`conftest.py` de l'arrel, compartit per tots els `apps/*/tests`) sobreescriu el de pytest-django: amb `migrator` definit **no crea cap BD `test_*`**; executa `migrate --database=migrator` sobre la BD de proves (idempotent) i el rol `app` hi té els mateixos grants que a producció (cap sobre `auth_user`, `django_session`…: per a `force_authenticate`, un `MagicMock`). Sense `migrator` (sense Postgres) es manté el comportament per defecte sobre SQLite.
+- **Dins pytest, `TEST_DATABASE_URL_APP` / `TEST_DATABASE_URL_MIGRATOR` tenen prioritat** sobre `DATABASE_URL_*` a `settings.py` (pytest ≥ 8.2 defineix `PYTEST_VERSION`): els tests mai van a Neon encara que `env/` en tingui les URL. Fora de pytest s'ignoren llevat de `USE_TEST_DATABASE=1` (D37; test: `apps/core/tests/unitaris/test_settings_databases.py`).
+- **Fixture `_rls_hook_sense_bd`** (`autouse`): als tests que **no** porten cap dels markers `rls`, `django_db`, `db_infra` (vistes sense BD) fa `patch('apps.core.rls_hook.apply_context')`, perquè el hook de RLS no intenti executar `set_config` sense connexió a Postgres. Els tests de BD l'executen de debò. Si un test de vista sense BD vol comprovar el hook, ha de dur el marker `rls`.
 - Les fixtures `app_db` / `migrator_db` (`conftest.py` de l'arrel) i els helpers `fetch_all` / `fetch_one` (`apps/core/testing.py`) donen connexions en autocommit fora de la transacció de pytest-django, necessàries per provar contextos locals a la transacció.
 - **Guarda de host**: `django_db_setup` fa `pytest.exit` (codi 2) si el `HOST` de `TEST_DATABASE_URL_MIGRATOR` no és local (`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`, `*.localhost`): els tests mai poden córrer contra Neon, encara que s'hi apunti per error **[FET]**.
 - Tests de seguretat a `apps/core/tests/` i `apps/auth/tests/`: rol `app` (sense atributs privilegiats ni propietat d'objectes, no pot crear objectes als schemas ni escalar privilegis ni substituir `core.*`; `core.*` no executables per `PUBLIC`, `SECURITY DEFINER` amb `search_path` fixat), hook de RLS (context local a la transacció, avís fora de transacció, `is_system` reiniciat, contextos interns que no escalen l'extern, `uid` no-string = anònim, `role` no exacte no dona admin), respostes d'auth (el 401 no filtra detalls ni l'UID als logs) i guarda de l'emulador de Firebase (plataformes, hosts locals, variants booleanes) **[FET]**.
@@ -53,7 +53,7 @@ Per a un test d'integració amb Firebase real caldria `TESTING=false` i credenci
 - Execució a CI: servei `postgis/postgis:18-3.6` (Python 3.14) + `setup_local_postgres.sh` amb `PGHOST=localhost PG_START_CLUSTER=0`; `tox.ini` fa `passenv` de les `TEST_DATABASE_URL_*` ([render-deploy-ci.md](../integrations/render-deploy-ci.md)).
 
 ### Windows: tests en un contenidor Linux [FET]
-No hi ha GDAL natiu a Windows, així que els tests s'executen en un contenidor (`python:3.14-slim-bookworm` + `gdal-bin libgdal-dev libgeos-dev libproj-dev`, `pip install -r requirements.txt`) contra un contenidor `postgis/postgis:18-3.6` (Postgres 18.6, PostGIS 3.6.4) **[FET]**. Si una migració `0001` es reescriu (com al chunk 2), cal tornar a crear la BD de proves (`DROP DATABASE refugisdb_test` + l'script): `migrate` és idempotent i no reaplica una migració amb el mateix nom. El Dockerfile, l'arrencada del Postgres i el *bootstrap* són a [local-setup.md § PostgreSQL](local-setup.md). Les proves, amb el repo muntat a `/app`:
+No hi ha GDAL natiu a Windows, així que els tests s'executen en un contenidor (`python:3.14-slim-bookworm` + `gdal-bin libgdal-dev libgeos-dev libproj-dev`, `pip install -r requirements-dev.txt`) contra un contenidor `postgis/postgis:18-3.6` (Postgres 18.6, PostGIS 3.6.4) **[FET]**. Si una migració `0001` es reescriu (com al chunk 2), cal tornar a crear la BD de proves (`DROP DATABASE refugisdb_test` + l'script): `migrate` és idempotent i no reaplica una migració amb el mateix nom. El Dockerfile, l'arrencada del Postgres i el *bootstrap* són a [local-setup.md § PostgreSQL](local-setup.md). Les proves, amb el repo muntat a `/app`:
 ```powershell
 docker run --rm -v "${PWD}:/app" -w /app --add-host=host.docker.internal:host-gateway `
   -e PGHOST=host.docker.internal -e PG_START_CLUSTER=0 -e PGPASSWORD=<contrasenya-local> rl-backend `
@@ -79,13 +79,22 @@ Script: `scripts/e2e/e2e_chunk1.sh` (health amb `database`, 401/403/404/200 amb 
 conftest.py                         (arrel) django_db_setup, app_db/migrator_db, bloqueig de Firebase Admin real, mocks d'audit i permisos
 apps/<feature>/tests/               tests de les features migrades (apps/core, apps/refuges, apps/accounts, apps/proposals, apps/moderation, apps/audit…: Postgres real, rol app; els de `apps/moderation` i `apps/audit` cobreixen esquema, RLS, denunciar/resoldre (concurrència, retenció CSAM amb R2 simulat), llista de hashes (`load_hash_blocklist`, `fn_hash_match`), bloqueig de pujades, avisos, esborrat d'usuari/refugi amb `legal_hold`, purgues i `server_error`; sense markers ni fixtures noves (usen `real_audit_log` per provar `AuditLogService` de debò, ja que el `conftest.py` de l'arrel el mocka); els de `apps/proposals` cobreixen esquema, RLS, CHECK `jsonb`, duplicats, concurrència de l'aprovació, esborrat amb R2 i esborrat d'usuari)
 ```
-Cada test viu amb el seu codi, a `apps/<app>/tests/`; la infraestructura compartida és a `apps/core/tests/` (RLS, rol `app`, settings, CI), `apps/auth/tests/` (autenticació, permisos, emulador de Firebase), `apps/health/tests/` i `apps/uploads/tests/` (R2, imatge, `MediaMetadata`); `apps/health/tests/test_health_check.py` cobreix el health check (`{status, message, firebase, database}`). Les comandes antigues de refugis s'han eliminat; `load_refuges` es prova a `apps/refuges/tests/test_load_refuges.py`.
+Dins de `apps/<app>/tests/` hi ha una carpeta per tipus **[FET]**:
+
+| Carpeta | Què hi va | Execució |
+|---|---|---|
+| `unitaris/` | Tests sense base de dades: passen sense cap `TEST_DATABASE_URL_*` | `pytest apps/*/tests/unitaris` |
+| `integracio/` | Tests contra el Postgres local (rol `app`): esquema, RLS, serveis, contracte HTTP amb el client de Django | `pytest apps/*/tests/integracio` |
+
+`conftest.py` i `helpers.py` es queden a `apps/<app>/tests/`: les seves fixtures serveixen per a totes les carpetes. Un fitxer que barreja tots dos tipus va a `integracio/`.
+
+Cada test viu amb el seu codi, a `apps/<app>/tests/`; la infraestructura compartida és a `apps/core/tests/` (RLS, rol `app`, settings, CI), `apps/auth/tests/` (autenticació, permisos, emulador de Firebase), `apps/health/tests/` i `apps/uploads/tests/` (R2, imatge, `MediaMetadata`); `apps/health/tests/integracio/test_health_check.py` cobreix el health check (`{status, message, firebase, database}`). Les comandes antigues de refugis s'han eliminat; `load_refuges` es prova a `apps/refuges/tests/integracio/test_load_refuges.py`.
 
 ## Aïllament automàtic (feature images) [FET]
 El `conftest.py` de l'arrel (compartit per tots els `apps/*/tests`) té quatre fixtures `autouse`:
-- `_block_real_firebase`: `firebase_admin.get_app` falla (`ValueError('no app')`) → cap test inicialitza ni usa Firebase Admin real encara que `env/` tingui credencials; el health check surt «unhealthy» (`firebase: false`) llevat que el test ho mocki (`apps/health/tests/test_health_check.py`). Substitueix l'antic `_block_real_firestore` (chunk 11).
+- `_block_real_firebase`: `firebase_admin.get_app` falla (`ValueError('no app')`) → cap test inicialitza ni usa Firebase Admin real encara que `env/` tingui credencials; el health check surt «unhealthy» (`firebase: false`) llevat que el test ho mocki (`apps/health/tests/integracio/test_health_check.py`). Substitueix l'antic `_block_real_firestore` (chunk 11).
 - `_mock_audit_log`: `AuditLogService.log` mockat. Marker `@pytest.mark.real_audit_log` per provar el servei.
-- `_mock_permission_user_lookup`: `get_user_for_permissions` retorna un `UserAccount` (no desat) amb edat confirmada i no bloquejat, així que `HasProfile`, `IsNotBlocked` i `IsAgeConfirmed` passen **sense tocar PostgreSQL**. Marker `@pytest.mark.real_permissions` per provar-los de veritat contra la BD (`apps/accounts/tests/test_permissions.py` el fa servir) o patcheja tu `apps.auth.permissions.get_user_for_permissions`.
+- `_mock_permission_user_lookup`: `get_user_for_permissions` retorna un `UserAccount` (no desat) amb edat confirmada i no bloquejat, així que `HasProfile`, `IsNotBlocked` i `IsAgeConfirmed` passen **sense tocar PostgreSQL**. Marker `@pytest.mark.real_permissions` per provar-los de veritat contra la BD (`apps/accounts/tests/integracio/test_permissions.py` el fa servir) o patcheja tu `apps.auth.permissions.get_user_for_permissions`.
 - `_restore_view_policies`: desa `permission_classes` i `authentication_classes` de totes les subclasses d'`APIView` abans de cada test i les restaura després. Els tests antics muten `view.cls.permission_classes = []` i abans la mutació es filtrava als tests següents (segons l'ordre d'execució, els de permisos d'`apps/accounts` fallaven). **No et refiïs-hi per a codi nou**: usa `patch.object` ([GOTCHAS #54](../GOTCHAS.md)).
 
 Tests de media a `apps/uploads/tests/`: processament real amb Pillow/ffmpeg (imatges JPEG amb GPS generades en memòria i MP4 generats amb el ffmpeg d'imageio-ffmpeg, marker `slow`) i `media_helpers.fake_r2_service()`, un `R2MediaService` real amb el client boto3 mockat sobre un dict.
@@ -95,9 +104,9 @@ Tests de media a `apps/uploads/tests/`: processament real amb Pillow/ffmpeg (ima
 
 ## Tests d'`apps/experiences` i `apps/uploads` (chunk 7) [FET]
 `pytest apps/experiences apps/uploads -q` (Postgres real amb el rol `app`; R2 i `ModerationService` mockats).
-- `apps/experiences/tests/`: `test_schema` (DDL, FK, índexs, grants), `test_models_constraints` (CHECK de comentari i condició), `test_rls`, `test_condition_trigger` (vot, ajust, vot antic després d'un reset, esborrat sense efecte, `app` no pot fer `UPDATE refuges`), `test_concurrency` (vots concurrents), `test_selectors_services`, `test_serializers`, `test_permissions` (permisos per mètode), `test_views_contract` (contracte HTTP), `test_query_counts` (llista 2 consultes, constant), `test_server_errors` (500 amb `error_id`, R2 caigut), `test_user_deletion` (cascada i fitxers d'R2), `test_security_review` i `apps/accounts/tests/test_experience_counts_and_deletion.py` (comptadors del perfil ≤ 3 consultes).
+- `apps/experiences/tests/`: `test_schema` (DDL, FK, índexs, grants), `test_models_constraints` (CHECK de comentari i condició), `test_rls`, `test_condition_trigger` (vot, ajust, vot antic després d'un reset, esborrat sense efecte, `app` no pot fer `UPDATE refuges`), `test_concurrency` (vots concurrents; una FK oberta cap al refugi no els bloqueja; per provar una carrera de manera determinista en qualsevol app, `apps/core/tests/concurrency.py: start_blocked`), `test_selectors_services`, `test_serializers`, `test_permissions` (permisos per mètode), `test_views_contract` (contracte HTTP), `test_query_counts` (llista 2 consultes, constant), `test_server_errors` (500 amb `error_id`, R2 caigut), `test_user_deletion` (cascada i fitxers d'R2), `test_security_review` i `apps/accounts/tests/integracio/test_experience_counts_and_deletion.py` (comptadors del perfil ≤ 3 consultes).
 - `apps/uploads/tests/`: `test_schema`, `test_models_constraints` (shape/state/expire), `test_rls` (intents privats), `test_views_intents` / `test_views_confirm` (idempotència, `missing_object`, rollback d'R2, moderació), `test_purge_command` (lots, `CommandError`), `test_user_deletion`, `test_security_review`; `unitaris/` (sense BD: client d'R2, processament) i `integracio/` (confirmacions avortades, xarxa caiguda, lots amb una coincidència). Els helpers que confirmen executen els `on_commit` amb `TestCase.captureOnCommitCallbacks(execute=True)`: sense això `quarantine/` no s'esborra als tests.
-- `apps/refuges/tests/test_experience_media.py`: `refuge_media.experience_id` i la política `media_insert`.
+- `apps/refuges/tests/integracio/test_experience_media.py`: `refuge_media.experience_id` i la política `media_insert`.
 - Les fixtures i helpers (`make_user`, `make_refuge`, `make_experience`…) són a `tests/helpers.py` i `conftest.py` de cada app. Els tests de BD porten `pytest.mark.real_permissions` quan han de passar pels permisos reals.
 - Els tests legacy d'experiències i els d'intents de media han estat substituïts pels nous (D38).
 

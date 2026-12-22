@@ -51,11 +51,12 @@ Les línies poden desplaçar-se amb canvis futurs; si una cita no quadra, busca 
 |---|---|
 | [guides/local-setup.md](guides/local-setup.md) | Posar en marxa el backend en local (venv, `env/`, Postgres + GDAL, Windows amb Docker, R2, seeding, `runserver`) |
 | [guides/testing.md](guides/testing.md) | Executar i escriure tests, coverage, tests contra Postgres local (RLS), Windows amb Docker, per què Firebase no s'inicialitza |
+| [guides/seeds.md](guides/seeds.md) | Carregar dades de prova per app (`seed`) i deixar la BD com estava (`seed_cleanup`) |
 | [guides/firebase-credentials.md](guides/firebase-credentials.md) | Configurar el service account (local, Render, GitHub Actions) |
 | [guides/r2-render-setup.md](guides/r2-render-setup.md) | Configurar Cloudflare R2 a Render/local, bucket, rotació de claus |
 | [guides/admin-management.md](guides/admin-management.md) | Fer/treure admins (custom claims) i provar un endpoint d'admin |
 | [guides/client-auth-usage.md](guides/client-auth-usage.md) | Cridar l'API amb token de Firebase (JS, cURL, Swagger) |
-| [guides/daily-visits-process.md](guides/daily-visits-process.md) | Executar el procés diari de visites (Actions, manual, crontab) |
+| [guides/daily-visits-process.md](guides/daily-visits-process.md) | Executar el procés diari de visites (Actions, manual) |
 | [guides/hash-blocklist.md](guides/hash-blocklist.md) | Carregar la llista de hashes prohibits (`load_hash_blocklist`: format CSV, idempotència) i executar les purgues `purge_audit_logs`/`purge_moderation` (sense planificar, R18) |
 | [guides/cloudflare-domain-csam.md](guides/cloudflare-domain-csam.md) | (Futur) domini propi + Worker amb tokens HMAC, CSAM Scanning Tool, PhotoDNA/NCMEC/Google Content Safety |
 

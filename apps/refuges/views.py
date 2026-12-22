@@ -113,9 +113,12 @@ class RefugeCollectionAPIView(APIView):
     )
     def get(self, request):
         filters_serializer = RefugiSearchFiltersSerializer(data=request.GET)
-        if not filters_serializer.is_valid():
-            return Response({'error': 'Invalid query parameters', 'details': filters_serializer.errors},
-                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            if not filters_serializer.is_valid():            # consulta el catàleg de tipus
+                return Response({'error': 'Invalid query parameters', 'details': filters_serializer.errors},
+                                status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return server_error(ERR_SEARCH, exc, logger=logger)
         filters = filters_serializer.validated_data
         if not selectors.has_active_filters(filters):
             try:
@@ -129,10 +132,10 @@ class RefugeCollectionAPIView(APIView):
         authenticated, uid, admin = _viewer(request)
         try:
             refuges = selectors.search_refuges(filters, viewer_uid=uid, authenticated=authenticated, is_admin=admin)
+            visitors = selectors.get_visitor_uids_by_refuge([r.pk for r in refuges]) if admin else None
         except Exception as exc:
             return server_error(ERR_SEARCH, exc, logger=logger)
         try:
-            visitors = selectors.get_visitor_uids_by_refuge([r.pk for r in refuges]) if admin else None
             results = [
                 refuge_to_dict(
                     r,
@@ -173,6 +176,10 @@ class RefugeDetailAPIView(APIView):
         if refuge is None:
             return Response({'error': 'Refugi not found'}, status=status.HTTP_404_NOT_FOUND)
         authenticated, uid, admin = _viewer(request)
+        try:
+            visitors = selectors.get_visitor_uids(refuge.pk) if admin else None
+        except Exception as exc:
+            return server_error(ERR_DETAIL, exc, logger=logger)
         media = None
         if authenticated:
             try:
@@ -183,7 +190,7 @@ class RefugeDetailAPIView(APIView):
                 media = [media_to_dict(m, r2_media_service.presign) for m in rows]
             except Exception as exc:
                 return server_error(ERR_PRESIGN, exc, logger=logger)
-        data = refuge_to_dict(refuge, media=media, visitors=selectors.get_visitor_uids(refuge.pk) if admin else None)
+        data = refuge_to_dict(refuge, media=media, visitors=visitors)
         return Response(RefugiSerializer(data, context={'is_authenticated': authenticated}).data)
 
 

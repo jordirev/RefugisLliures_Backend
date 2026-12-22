@@ -130,4 +130,4 @@ Accions: `media.upload_intent`, `media.upload_confirm`, `avatar.upload`, `media.
 - `dismiss` no restaura un mitjà `removed` (només `hidden_pending_review`).
 - La resolució actua sobre el **mitjà**, no sobre una denúncia aïllada: totes les pendents del mateix mitjà queden resoltes amb la mateixa acció i motivació.
 - Denunciar i resoldre toquen files d'altres usuaris: el bloqueig `FOR UPDATE` de la fila del mitjà serialitza denunciants simultanis (un sol avís) i `resolve_report` bloqueja les denúncies per `id` (GOTCHAS #83, #84).
-- `purge_moderation` (mensual: denúncies i avisos a 24 mesos de resoldre's, `legal_hold` 5 anys) tampoc no està planificada (R18). Quan s'esborra un denunciant, els mitjans ocults només per les seves denúncies **no** tornen a la cua (§8.4 pas 2, chunk 10; TECH_DEBT R23).
+- `purge_moderation` (mensual: denúncies i avisos a 24 mesos de resoldre's, `legal_hold` 5 anys) és al workflow diari, apagada fins que hi hagi la variable `PURGES_ENABLED` (R18). Quan s'esborra un denunciant, els mitjans ocults només per les seves denúncies **no** tornen a la cua (§8.4 pas 2, chunk 10; TECH_DEBT R23).
