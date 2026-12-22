@@ -7,14 +7,11 @@ grants i els *triggers* són a la migració per `RunSQL` (GOTCHAS #12). Els inst
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField, RangeOperators
 from django.db import models
-from django.db.models import F, Func, Q, TextField, Value
+from django.db.models import F, Func, Q, Value
 from django.db.models.functions import Length
 from django.db.models.lookups import Exact, LessThanOrEqual
 
-from apps.core.db_functions import TransactionNow
-
-# Mateixos caràcters que `btrim` de les altres apps: espais, tabuladors, salts de línia...
-_BLANKS = ' \t\n\r\f\v'
+from apps.core.db_functions import UUIDV7, TransactionNow, btrim
 
 
 class Renovation(models.Model):
@@ -23,8 +20,7 @@ class Renovation(models.Model):
     s'ha esborrat el creador d'una reforma passada (l'API emet `'unknown'`). Rang de dates inclusiu als dos extrems.
     """
 
-    id = models.UUIDField(primary_key=True, db_default=Func(function='uuidv7', output_field=models.UUIDField()),
-                          editable=False)
+    id = models.UUIDField(primary_key=True, db_default=UUIDV7, editable=False)
     refuge = models.ForeignKey(
         'refuges.Refuge', on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='refuge_id',
         related_name='+')
@@ -42,8 +38,7 @@ class Renovation(models.Model):
         constraints = [
             models.CheckConstraint(condition=Q(ini_date__lte=F('fin_date')), name='renovations_dates_ck'),
             models.CheckConstraint(
-                condition=~Q(Exact(Func(F('description'), Value(_BLANKS), function='btrim', output_field=TextField()),
-                                   Value(''))),
+                condition=~Q(Exact(btrim('description'), Value(''))),
                 name='renovations_description_ck'),
             ExclusionConstraint(
                 name='renovations_no_overlap',

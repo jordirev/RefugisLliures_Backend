@@ -12,14 +12,12 @@ Models de `refuges` (schema `refuges`), docs/design/postgres-schema.md §2.5-2.8
 from django.contrib.gis.db.models import PointField
 from django.contrib.postgres.indexes import GinIndex, GistIndex, OpClass
 from django.db import models
-from django.db.models import F, Func, Q, TextField, UUIDField, Value
+from django.db.models import F, Func, Q, TextField, Value
 from django.db.models.functions import Length, Now, Trim
 from django.db.models.lookups import Exact, GreaterThan, LessThanOrEqual
 
 from apps.accounts.models import UserAccount
-
-# `DEFAULT uuidv7()` de Postgres 18: l'únic generador d'ID (Django el recupera amb `RETURNING`).
-UUIDV7 = Func(function='uuidv7', output_field=UUIDField())
+from apps.core.db_functions import UUIDV7
 
 
 class MediaStatus(models.TextChoices):

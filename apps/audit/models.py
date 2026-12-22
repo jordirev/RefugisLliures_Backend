@@ -9,13 +9,10 @@ no cauen amb l'usuari: el *trigger* `users_detach_legal_hold` (`moderation.0001`
 from datetime import timedelta
 
 from django.db import models
-from django.db.models import F, Func, Q, UUIDField, Value
+from django.db.models import F, Q, Value
 
 from apps.accounts.models import UserAccount
-from apps.core.db_functions import TransactionNow
-
-# `DEFAULT uuidv7()` de Postgres 18: l'únic generador d'ID.
-UUIDV7 = Func(function='uuidv7', output_field=UUIDField())
+from apps.core.db_functions import UUIDV7, TransactionNow
 
 RETENTION = timedelta(days=365)
 

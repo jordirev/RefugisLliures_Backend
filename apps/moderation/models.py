@@ -11,22 +11,17 @@ Les FK són `DO_NOTHING` + `db_constraint=False`: les restriccions reals (`ON DE
 *triggers* són a la migració per `RunSQL`. Les enumeracions són `CHECK` amb el seu `TextChoices`.
 """
 from django.db import models
-from django.db.models import F, Func, IntegerField, Q, TextField, UUIDField, Value
+from django.db.models import F, Q, Value
 from django.db.models.lookups import Exact, GreaterThanOrEqual, LessThanOrEqual
 
 from apps.accounts.models import UserAccount
-from apps.core.db_functions import TransactionNow
+from apps.core.db_functions import UUIDV7, TransactionNow, btrim, char_length
 from apps.refuges.models import Refuge
 
 from .fields import FixedCharField
 
-# `DEFAULT uuidv7()` de Postgres 18: l'únic generador d'ID.
-UUIDV7 = Func(function='uuidv7', output_field=UUIDField())
-
 REPORT_DETAILS_MAX_LENGTH = 1000
 REPORT_STATEMENT_MAX_LENGTH = 2000
-# Blancs que `btrim` retalla al CHECK (D31/D34: per defecte només treu espais).
-BLANK_CHARS = ' \t\n\r\f\v'
 
 # Nombre de denunciants diferents a partir del qual s'oculta el mitjà per als motius no greus.
 AUTO_HIDE_DISTINCT_REPORTERS = 3
@@ -102,14 +97,6 @@ class HashCategory(models.TextChoices):
     OTHER = 'other'
 
 
-def _btrim(column):
-    return Func(F(column), Value(BLANK_CHARS), function='btrim', output_field=TextField())
-
-
-def _char_length(column):
-    return Func(F(column), function='char_length', output_field=IntegerField())
-
-
 class MediaReport(models.Model):
     """`moderation.media_reports`: privada (denunciant + admin, RLS)."""
 
@@ -151,14 +138,14 @@ class MediaReport(models.Model):
                                    name='media_reports_action_ck'),
             models.CheckConstraint(condition=Q(source__in=ReportSource.values), name='media_reports_source_values_ck'),
             models.CheckConstraint(
-                condition=~Q(reason=ReportReason.OTHER) | (Q(details__isnull=False) & ~Exact(_btrim('details'), Value(''))),
+                condition=~Q(reason=ReportReason.OTHER) | (Q(details__isnull=False) & ~Exact(btrim('details'), Value(''))),
                 name='media_reports_other_details_ck'),
             models.CheckConstraint(
-                condition=Q(details__isnull=True) | LessThanOrEqual(_char_length('details'), Value(REPORT_DETAILS_MAX_LENGTH)),
+                condition=Q(details__isnull=True) | LessThanOrEqual(char_length('details'), Value(REPORT_DETAILS_MAX_LENGTH)),
                 name='media_reports_details_len_ck'),
             models.CheckConstraint(
                 condition=Q(statement__isnull=True)
-                | LessThanOrEqual(_char_length('statement'), Value(REPORT_STATEMENT_MAX_LENGTH)),
+                | LessThanOrEqual(char_length('statement'), Value(REPORT_STATEMENT_MAX_LENGTH)),
                 name='media_reports_statement_len_ck'),
             models.CheckConstraint(
                 condition=(Q(source=ReportSource.USER) & (Q(reporter__isnull=False) | Q(anonymized_at__isnull=False)))

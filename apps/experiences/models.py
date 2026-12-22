@@ -9,27 +9,14 @@ Model de `experiences` (schema `activity`), docs/design/postgres-schema.md §2.1
   (§2.9): l'aplicació no calcula mai la mitjana. `condition_counted_at` també el posa el *trigger*.
 """
 from django.db import models
-from django.db.models import F, Func, IntegerField, Q, TextField, UUIDField, Value
-from django.db.models.lookups import Exact, LessThanOrEqual
+from django.db.models import Q
 
 from apps.accounts.models import UserAccount
-from apps.core.db_functions import TransactionNow
+from apps.core.db_functions import UUIDV7, TransactionNow, not_blank_max_length
 from apps.refuges.models import Refuge
-
-# `DEFAULT uuidv7()` de Postgres 18: l'únic generador d'ID.
-UUIDV7 = Func(function='uuidv7', output_field=UUIDField())
 
 COMMENT_MAX_LENGTH = 2000
 CONDITION_MIN, CONDITION_MAX = 0, 3
-# Espais en blanc que `btrim` retalla al CHECK (per defecte només treu espais: «\n\t» passaria com a comentari).
-BLANK_CHARS = ' \t\n\r\f\v'
-
-
-def _comment_check():
-    """`btrim(comment, <blancs>) <> '' AND char_length(comment) <= 2000` (mateixa regla al DDL i al serializer)."""
-    trimmed = Func(F('comment'), Value(BLANK_CHARS), function='btrim', output_field=TextField())
-    length = Func(F('comment'), function='char_length', output_field=IntegerField())
-    return ~Exact(trimmed, Value('')) & LessThanOrEqual(length, Value(COMMENT_MAX_LENGTH))
 
 
 class Experience(models.Model):
@@ -51,7 +38,8 @@ class Experience(models.Model):
     class Meta:
         db_table = 'activity"."experiences'
         constraints = [
-            models.CheckConstraint(condition=_comment_check(), name='experiences_comment_ck'),
+            models.CheckConstraint(condition=not_blank_max_length('comment', COMMENT_MAX_LENGTH),
+                                   name='experiences_comment_ck'),
             models.CheckConstraint(condition=Q(condition__gte=CONDITION_MIN, condition__lte=CONDITION_MAX),
                                    name='experiences_condition_ck'),
         ]

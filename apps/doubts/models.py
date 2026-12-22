@@ -10,26 +10,13 @@ Models de `doubts` (schema `activity`), docs/design/postgres-schema.md §2.16-2.
 - `answers_count` no es desa (§4): és la longitud de les respostes ja carregades (`selectors.list_doubts`).
 """
 from django.db import models
-from django.db.models import F, Func, IntegerField, Q, TextField, UUIDField, Value
-from django.db.models.lookups import Exact, LessThanOrEqual
+from django.db.models import F, Q
 
 from apps.accounts.models import UserAccount
-from apps.core.db_functions import TransactionNow
+from apps.core.db_functions import UUIDV7, TransactionNow, not_blank_max_length
 from apps.refuges.models import Refuge
 
-# `DEFAULT uuidv7()` de Postgres 18: l'únic generador d'ID.
-UUIDV7 = Func(function='uuidv7', output_field=UUIDField())
-
 MESSAGE_MAX_LENGTH = 2000
-# Espais en blanc que `btrim` retalla al CHECK (per defecte només treu espais: «\n\t» passaria com a missatge).
-BLANK_CHARS = ' \t\n\r\f\v'
-
-
-def _message_check():
-    """`btrim(message, <blancs>) <> '' AND char_length(message) <= 2000` (mateixa regla al DDL i al serializer)."""
-    trimmed = Func(F('message'), Value(BLANK_CHARS), function='btrim', output_field=TextField())
-    length = Func(F('message'), function='char_length', output_field=IntegerField())
-    return ~Exact(trimmed, Value('')) & LessThanOrEqual(length, Value(MESSAGE_MAX_LENGTH))
 
 
 class Doubt(models.Model):
@@ -47,7 +34,8 @@ class Doubt(models.Model):
 
     class Meta:
         db_table = 'activity"."doubts'
-        constraints = [models.CheckConstraint(condition=_message_check(), name='doubts_message_ck')]
+        constraints = [models.CheckConstraint(condition=not_blank_max_length('message', MESSAGE_MAX_LENGTH),
+                                              name='doubts_message_ck')]
         indexes = [
             models.Index(fields=['refuge', '-created_at', '-id'], name='doubts_refuge_idx'),     # llista (keyset) + FK
             models.Index(fields=['creator'], name='doubts_creator_idx'),                          # FK / esborrat d'usuari
@@ -76,7 +64,8 @@ class Answer(models.Model):
     class Meta:
         db_table = 'activity"."answers'
         constraints = [
-            models.CheckConstraint(condition=_message_check(), name='answers_message_ck'),
+            models.CheckConstraint(condition=not_blank_max_length('message', MESSAGE_MAX_LENGTH),
+                                   name='answers_message_ck'),
             models.CheckConstraint(condition=Q(parent_answer__isnull=True) | ~Q(parent_answer=F('id')),
                                    name='answers_not_self_parent_ck'),
             # Objectiu de la FK composta `answers_parent_same_doubt_fk` (RunSQL de la migració).

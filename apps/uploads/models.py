@@ -12,15 +12,12 @@ pujat el fitxer, el confirma. Té un TTL funcional d'1 dia (`expire_at`; purga a
 from datetime import timedelta
 
 from django.db import models
-from django.db.models import F, Func, Q, UUIDField
+from django.db.models import F, Q
 
 from apps.accounts.models import UserAccount
-from apps.core.db_functions import TransactionNow
+from apps.core.db_functions import UUIDV7, TransactionNow
 from apps.experiences.models import Experience
 from apps.refuges.models import Refuge
-
-# `DEFAULT uuidv7()` de Postgres 18: l'únic generador d'ID.
-UUIDV7 = Func(function='uuidv7', output_field=UUIDField())
 
 RETENTION = timedelta(days=1)       # el mateix que el lifecycle de `quarantine/` a R2
 
