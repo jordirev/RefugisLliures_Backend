@@ -222,7 +222,7 @@ def test_is_age_confirmed_sense_fila_es_denega(perm):
 def manage_admins():
     """Carrega l'script sense inicialitzar Firebase (`firebase_admin._apps` no buit) i amb `auth` mockejat."""
     import firebase_admin
-    path = Path(__file__).resolve().parents[3] / 'scripts' / 'manage_admins.py'
+    path = Path(__file__).resolve().parents[4] / 'scripts' / 'manage_admins.py'
     spec = importlib.util.spec_from_file_location('manage_admins_under_test', path)
     module = importlib.util.module_from_spec(spec)
     with patch.dict(firebase_admin._apps, {'[DEFAULT]': object()}):

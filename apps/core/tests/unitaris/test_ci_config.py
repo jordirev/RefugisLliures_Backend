@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 pytestmark = pytest.mark.unit
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 
 
 def test_tox_passa_les_variables_de_bd_de_test():

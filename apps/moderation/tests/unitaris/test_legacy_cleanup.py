@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from django.urls import resolve, reverse
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 FORBIDDEN = ('refugi_lliure_dao', 'RefugiLliureDAO', 'media_report_controller', 'media_report_dao',
              'moderation_notice_dao', 'api.models.media_report', 'api.models.moderation_notice',
              'api.services.audit_log_service', 'firestore_service', 'cache_service')

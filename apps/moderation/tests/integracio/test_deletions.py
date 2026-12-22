@@ -9,7 +9,7 @@ Usuari (`DELETE /api/users/{uid}/`, Firebase i R2 mockats):
 - avisos: s'esborren els seus; els dels altres es conserven; el `report_id` dels avisos d'altri queda NULL si la denúncia
   s'esborra;
 - `resolved_by` d'un admin esborrat queda NULL; si Firebase falla (després del commit, D42) les dades ja són anonimitzades.
-El pas 2 de §8.4 (mitjans ocults només per denúncies seves) és al chunk 10: `apps/accounts/tests/test_user_deletion_procedure.py`.
+El pas 2 de §8.4 (mitjans ocults només per denúncies seves) és al chunk 10: `apps/accounts/tests/integracio/test_user_deletion_procedure.py`.
 
 Refugi (aprovar una proposta `delete`, chunk 8): les denúncies no `legal_hold` cauen en cascada; les `legal_hold` queden
 amb `refuge_id` NULL (conserven `media_key`); els avisos queden amb `refuge_id` NULL; la retenció de `moderation-hold/`
