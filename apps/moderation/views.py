@@ -46,8 +46,6 @@ ERR_RESOLVE = 'Error de base de dades en resoldre la denúncia'
 ERR_HOLD = "Error en conservar l'evidència a R2"
 ERR_NOTICES = 'Error de base de dades en obtenir els avisos de moderació'
 
-PRESIGN_SECONDS = 3600
-
 
 def _uid(request):
     return getattr(request, 'user_uid', None) or getattr(getattr(request, 'user', None), 'uid', None)
@@ -145,9 +143,7 @@ class AdminMediaReportsAPIView(APIView):
         report_status = query.validated_data['status']
         try:
             rows = selectors.list_reports(report_status)
-            service = r2_media_service.get_refugi_media_service()
-            reports = [report_row_to_dict(row, lambda key: service.generate_presigned_url(key, PRESIGN_SECONDS))
-                       for row in rows]
+            reports = [report_row_to_dict(row, r2_media_service.presign) for row in rows]
             audit.audit_log_service.log(_uid(request), audit.ACTION_REPORTS_LIST, 'media_reports', report_status,
                                         {'count': len(reports)})
         except Exception as exc:

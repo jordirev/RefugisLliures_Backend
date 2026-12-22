@@ -7,8 +7,8 @@ tests: s'importen de manera mandrosa (`upload_models()`).
 - Les files d'`upload_intents` es creen amb SQL pla (rol `app` dins `system_context()`), de manera que els fixtures no
   depenguin dels noms dels models ni dels services.
 - R2 és un client boto3 fals amb un diccionari com a bucket (`R2Store`): les URL prefirmades són deterministes, el
-  `head_object`/`get_object`/`put_object`/`delete_object`/`copy_object` operen sobre el diccionari. S'injecta parchejant
-  `apps.uploads.media.r2_media_service.get_r2_client` (les factories `get_refugi_media_service()` /
+  `head_object`/`get_object`/`put_object`/`delete_object(s)`/`copy_object` operen sobre el diccionari. S'injecta
+  parchejant `apps.uploads.media.r2_media_service.get_r2_client` (les factories `get_refugi_media_service()` /
   `get_user_avatar_service()` creen una instància nova a cada crida: totes comparteixen el mateix client).
 """
 import importlib
@@ -112,6 +112,11 @@ class R2Store:
             self.deletes.append(Key)
             return {}
 
+        def delete_objects(Bucket, Delete):
+            for obj in Delete['Objects']:
+                delete_object(Bucket, obj['Key'])
+            return {}
+
         def copy_object(Bucket, Key, CopySource):
             self.store[Key] = self.store[CopySource['Key']]
             return {}
@@ -121,6 +126,7 @@ class R2Store:
         client.get_object.side_effect = get_object
         client.put_object.side_effect = put_object
         client.delete_object.side_effect = delete_object
+        client.delete_objects.side_effect = delete_objects
         client.copy_object.side_effect = copy_object
 
     def put_quarantine(self, upload_id, data):

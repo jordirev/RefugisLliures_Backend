@@ -20,7 +20,7 @@ def moderation():
     """La moderació automàtica (`moderation.selectors.hash_match`) es mocka: per defecte no coincideix; es pot fer
     bloquejar amb `moderation.check.return_value = HashMatch(...)`. La denúncia, l'avís i l'auditoria del bloqueig són a
     PostgreSQL (`apps.moderation`) i es comproven contra la BD (els tests amb la llista de hashes real són a
-    `apps/moderation/tests/test_upload_block.py`)."""
+    `apps/moderation/tests/integracio/test_upload_block.py`)."""
     check = MagicMock(return_value=None)
     with patch('apps.moderation.selectors.hash_match', check):
         yield SimpleNamespace(check=check)

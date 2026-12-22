@@ -3,13 +3,14 @@ Serializers de `proposals`: contracte JSON de l'API (docs/design/postgres-schema
 
 Es conserven les regles i els missatges d'abans. Serializer, model i `CHECK` apliquen les mateixes regles (GOTCHAS #5):
 els límits que la BD imposaria en aprovar (nom/regió/departament <= 255, `places` <= 2**31-1, latitud/longitud en rang i
-fora de (0, 0), enllaços http(s) únics i <= 2048, `info_comp` 0/1, payload < 64 KiB, `type` del catàleg) es comproven
-aquí perquè una aprovació no acabi en un 500 (D39).
+fora de (0, 0), enllaços http(s) únics, `info_comp` 0/1, `type` del catàleg) es comproven aquí perquè una aprovació no
+acabi en un 500 (D39). Els textos llargs es limiten en **bytes**: un enllaç (2048) ha de cabre a l'índex de la PK de
+`refuge_links`, i la suma de tots els camps (descripció 20.000, 10 enllaços) no arriba mai als 64 KiB que el `CHECK`
+`refuge_proposals_size_ck` permet al payload i a la foto del refugi, que acumula camps de diverses propostes.
 
 El payload validat només porta **les claus enviades** i amb els tipus coercits (M9: `"1200"` -> `1200`): en un
 `update`, «absent» i `null` són coses diferents (`null` = «buida'l»). No s'hi injecta cap valor per defecte.
 """
-import json
 import math
 
 from rest_framework import serializers
@@ -22,8 +23,9 @@ from .models import COMMENT_MAX_LENGTH, REASON_MAX_LENGTH, Action, Status
 
 UNKNOWN_CREATOR = 'unknown'
 INT_MAX = 2 ** 31 - 1
-MAX_PAYLOAD_BYTES = 60 * 1024                 # la BD limita el `jsonb` a < 64 KiB (`refuge_proposals_size_ck`)
-URL_MAX_LENGTH = 2048
+URL_MAX_LENGTH = 2048                          # caràcters i bytes
+MAX_LINKS = 10
+DESCRIPTION_MAX_BYTES = 20_000
 
 ALLOWED_INFO_COMP_FIELDS = frozenset(RefugeAmenities.AMENITY_FIELDS)
 # Llista blanca de camps (sense `remarque`, S-6); `images_metadata`, `visitors`, `id` i `modified_at` hi són prohibits.
@@ -32,6 +34,14 @@ ALLOWED_REFUGE_FIELDS = frozenset({'name', 'coord', 'altitude', 'places', 'info_
 
 
 # ---------- Payload ----------
+
+def _max_bytes(limit):
+    """Validador: com a molt `limit` bytes en UTF-8 (els substituts solts ja els rebutja el `CharField`)."""
+    def validate(value):
+        if len(value.encode('utf-8', 'surrogatepass')) > limit:
+            raise serializers.ValidationError(f'El text és massa llarg (màxim {limit} bytes)')
+    return validate
+
 
 class CoordSerializer(serializers.Serializer):
     long = serializers.FloatField(min_value=-180, max_value=180)
@@ -62,10 +72,10 @@ class InfoCompSerializer(serializers.Serializer):
 
 
 class LinkField(serializers.URLField):
-    """Enllaç http(s) d'<= 2048 caràcters (el `CHECK` de `refuge_links`; el `URLValidator` també accepta `ftp`)."""
+    """Enllaç http(s) d'<= 2048 bytes (`CHECK` i índex de `refuge_links`; el `URLValidator` també accepta `ftp`)."""
 
     def __init__(self, **kwargs):
-        super().__init__(max_length=URL_MAX_LENGTH, **kwargs)
+        super().__init__(max_length=URL_MAX_LENGTH, validators=[_max_bytes(URL_MAX_LENGTH)], **kwargs)
 
     def to_internal_value(self, data):
         value = super().to_internal_value(data)
@@ -81,8 +91,9 @@ class PayloadSerializer(serializers.Serializer):
     altitude = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=8848)
     places = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=INT_MAX)
     info_comp = InfoCompSerializer(required=False)
-    description = serializers.CharField(required=False, allow_blank=True, allow_null=True)
-    links = serializers.ListField(required=False, child=LinkField(), allow_empty=True)
+    description = serializers.CharField(required=False, allow_blank=True, allow_null=True,
+                                        validators=[_max_bytes(DESCRIPTION_MAX_BYTES)])
+    links = serializers.ListField(required=False, child=LinkField(), allow_empty=True, max_length=MAX_LINKS)
     type = serializers.CharField(required=False, max_length=64)
     region = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255)
     departement = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255)
@@ -174,10 +185,7 @@ class CreateProposalSerializer(serializers.Serializer):
         serializer = PayloadSerializer(data=payload)
         if not serializer.is_valid():
             raise serializers.ValidationError({'payload': serializer.errors})
-        cleaned = _plain(serializer.validated_data)
-        if len(json.dumps(cleaned, ensure_ascii=False).encode('utf-8')) > MAX_PAYLOAD_BYTES:
-            raise serializers.ValidationError({'payload': 'El payload és massa gran (màxim 60 KiB)'})
-        return cleaned
+        return _plain(serializer.validated_data)
 
 
 class RejectProposalSerializer(serializers.Serializer):

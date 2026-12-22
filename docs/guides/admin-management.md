@@ -4,7 +4,7 @@
 > Context: [integrations/firebase-auth.md §Custom claims](../integrations/firebase-auth.md#custom-claims) · [flux 11 (health)](../flows/11-admin-cache-health.md) · [flux 5 (revisió de propostes)](../flows/05-refuge-proposals.md).
 
 ## Com es decideix qui és admin
-Un usuari és admin si el seu ID token porta el **custom claim `role == 'admin'`** (`apps/auth/permissions.py:10-21`). El permís `IsFirebaseAdmin` llegeix `request.user_claims`, que el middleware omple amb el token decodificat.
+Un usuari és admin si el seu ID token porta el **custom claim `role == 'admin'`** (`apps/core/rls_hook.py: is_admin_claims`). El permís `IsFirebaseAdmin` llegeix `request.user_claims`, que el middleware omple amb el token decodificat.
 
 > ⚠️ Les docs antigues parlaven de `admin: true` o de la variable `FIREBASE_ADMIN_UIDS`: **tots dos són obsolets**. La llista d'UIDs a `.env` es va substituir per custom claims (nov. 2025) i `FIREBASE_ADMIN_UIDS` ja no es llegeix enlloc.
 
@@ -71,7 +71,6 @@ Sense `--reset-strikes`, un usuari amb 3 strikes o més torna a quedar bloquejat
 | 403 `profile_required` a un endpoint d'admin | L'admin no té fila a `users.users`: torna a executar `manage_admins.py add <uid>` o `POST /api/users/` |
 | 403 amb token refrescat | `check <uid>`: el claim ha de ser exactament `role: "admin"` |
 | 401 | Token absent, mal format o caducat ([flux 0](../flows/00-auth-request-pipeline.md)) |
-| 400 a `invalidate` | Falta `pattern` |
 
 ## Seguretat i bones pràctiques
 - Els claims viatgen dins el JWT: el client els pot **llegir** (no modificar). Límit de 1000 bytes.

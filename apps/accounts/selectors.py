@@ -6,7 +6,6 @@ i els visitats). Pressupost de consultes constant (no depèn del nombre de files
 - `get_user`: 1; `get_own_profile` i `get_public_profile`: 1 (llistes, claus de fotos i avatar com a subconsultes);
 - llistes de preferits/visitats: 1 (JOIN amb els refugis) + 1 (primera imatge visible de cada refugi, en bloc).
 """
-import logging
 from typing import Optional
 
 from django.contrib.postgres.expressions import ArraySubquery
@@ -17,8 +16,6 @@ from django.db.models.functions import JSONObject
 from apps.refuges.models import RefugeMedia
 
 from .models import FavouriteRefuge, UserAccount, UserAvatar, UserPublicProfile, VisitedRefuge
-
-logger = logging.getLogger(__name__)
 
 LIST_MODELS = {'favourite': FavouriteRefuge, 'visited': VisitedRefuge}
 
@@ -103,13 +100,12 @@ def get_refuge_with_first_media(refuge_id):
 
 # ---------- Comptadors del perfil propi ----------
 
-def get_legacy_counts(uid: str) -> dict:
+def get_profile_counts(uid: str) -> dict:
     """
     `num_shared_experiences` i `num_renovated_refuges` del perfil propi (§4): agregacions SQL en **una sola consulta**.
 
     - Experiències (chunk 7): `count(*)` d'`activity.experiences` del creador (inclou diversos refugis i repetits).
     - Reformes (chunk 5): creades + unides, passades incloses; els expulsats no compten.
-    El nom és històric (abans venien de Firestore, D19); ara no es demana res a Firestore.
     """
     from apps.renovations.selectors import RENOVATED_REFUGES_SQL
     with connection.cursor() as cur:

@@ -1,10 +1,8 @@
 """
-Escriptures de `refuges` (substitueixen el controller de Firestore).
-
-Només queda l'esborrat d'un mitjà (la pujada viu al chunk 7). Es fa a la mateixa transacció de la petició
+Escriptures de `refuges`: només l'esborrat d'un mitjà (el catàleg l'escriuen les propostes aprovades, `apps.proposals`,
+i els mitjans els publica `apps.uploads`). Es fa a la mateixa transacció de la petició
 (`ATOMIC_REQUESTS`) i amb un `savepoint` propi: si R2 falla, la fila **no** es perd (error 500).
 """
-import logging
 from typing import Optional
 
 from django.db import transaction
@@ -14,8 +12,6 @@ from apps.uploads.media import r2_media_service
 
 from . import selectors
 from .models import RefugeMedia
-
-logger = logging.getLogger(__name__)
 
 
 class MediaNotFound(Exception):
@@ -56,8 +52,7 @@ def delete_media(*, refuge_id, key: str, actor_uid: Optional[str], is_admin: boo
         if not stored:
             raise MediaStorageError('R2 no ha esborrat el fitxer')                    # desfà l'esborrat de la fila
 
-    # Miniatura: si falla només queda un fitxer orfe.
-    if media.thumb_key and not service.delete_file(media.thumb_key):
-        logger.warning('Miniatura òrfena a R2: %s', media.thumb_key)
+    if media.thumb_key:
+        service.delete_best_effort([media.thumb_key], 'miniatura')
 
     audit.audit_log_service.log(actor_uid, audit.ACTION_MEDIA_DELETE, 'media', key, {'refuge_id': str(refuge_id)})

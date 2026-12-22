@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 from PIL import Image
 
-from apps.uploads.media.r2_media_service import R2MediaService, RefugiMediaStrategy, UserAvatarStrategy
+from apps.uploads.media.r2_media_service import R2MediaService
 
 GPS_IFD = 0x8825
 EXIF_IFD = 0x8769
@@ -66,14 +66,14 @@ def ffmpeg_metadata_dump(data: bytes, ext='.mp4') -> str:
         return result.stderr.decode('utf-8', errors='ignore')
 
 
-def fake_r2_service(strategy=None, objects=None) -> R2MediaService:
+def fake_r2_service(base_path='refugis-lliures', objects=None) -> R2MediaService:
     """
-    R2MediaService real (claus, URLs, estratègia) amb el client boto3 mockat.
+    R2MediaService real (claus, URLs) amb el client boto3 mockat.
     `objects` és un dict key -> bytes que simula el bucket.
     """
     from botocore.exceptions import ClientError
 
-    service = R2MediaService(strategy or RefugiMediaStrategy())
+    service = R2MediaService(base_path)
     store = objects if objects is not None else {}
     client = MagicMock()
 
@@ -101,6 +101,11 @@ def fake_r2_service(strategy=None, objects=None) -> R2MediaService:
         store.pop(Key, None)
         return {}
 
+    def delete_objects(Bucket, Delete):
+        for obj in Delete['Objects']:
+            store.pop(obj['Key'], None)
+        return {}
+
     def copy_object(Bucket, Key, CopySource):
         store[Key] = store[CopySource['Key']]
         return {}
@@ -110,11 +115,8 @@ def fake_r2_service(strategy=None, objects=None) -> R2MediaService:
     client.get_object.side_effect = get_object
     client.put_object.side_effect = put_object
     client.delete_object.side_effect = delete_object
+    client.delete_objects.side_effect = delete_objects
     client.copy_object.side_effect = copy_object
     service.client = client
     service.store = store
     return service
-
-
-def fake_avatar_service(objects=None) -> R2MediaService:
-    return fake_r2_service(UserAvatarStrategy(), objects)

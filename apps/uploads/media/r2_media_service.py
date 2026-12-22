@@ -1,64 +1,24 @@
 """
 R2 Media Service - Servei per gestionar la pujada, obtenció i eliminació de mitjans al bucket R2 de Cloudflare.
-Utilitza el patró Strategy per a gestionar diferents tipus de fitxers i destinacions.
 """
 import uuid
 import logging
-from abc import ABC, abstractmethod
 from typing import List, Optional, Dict
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from .r2_config import get_r2_client, get_r2_bucket_name
 
 logger = logging.getLogger(__name__)
 
-class MediaPathStrategy(ABC):
-    """
-    Estratègia abstracta per definir com es construeixen els paths per a diferents tipus de mitjans.
-    """
-    
-    @abstractmethod
-    def get_base_path(self, entity_id: str) -> str:
-        """Retorna el path base per a un tipus de mitjà."""
-        pass
-    
-
-
-class RefugiMediaStrategy(MediaPathStrategy):
-    """
-    Estratègia per a mitjans (imatges i vídeos) de refugis.
-    Path: refugis-lliures/{refuge_id}/{uuid}.{ext} (+ {uuid}_thumb.webp)
-    """
-    
-    def get_base_path(self, entity_id: str) -> str:
-        return f"refugis-lliures/{entity_id}"
-    
-
-
-class UserAvatarStrategy(MediaPathStrategy):
-    """
-    Estratègia per a avatars d'usuaris (només imatges).
-    Path: users-avatars/{uid}/{uuid}.webp
-    """
-    
-    def get_base_path(self, entity_id: str) -> str:
-        return f"users-avatars/{entity_id}"
-    
+# `ClientError` = R2 respon amb un error; `BotoCoreError` = xarxa (connexió, timeout). Cap deriva de l'altra.
+R2_ERRORS = (ClientError, BotoCoreError)
+DELETE_BATCH_SIZE = 1000        # màxim de claus per petició de DeleteObjects
 
 
 class R2MediaService:
-    """
-    Servei principal per gestionar mitjans al bucket R2 de Cloudflare.
-    Utilitza estratègies per determinar el comportament segons el tipus de mitjà.
-    """
-    
-    def __init__(self, strategy: MediaPathStrategy):
-        """
-        Inicialitza el servei amb una estratègia específica.
-        
-        Args:
-            strategy: Estratègia per determinar paths i validacions
-        """
-        self.strategy = strategy
+    """Mitjans al bucket R2. `base_path` és el prefix de les claus noves (`{base_path}/{entity_id}/{uuid}.{ext}`)."""
+
+    def __init__(self, base_path: str):
+        self.base_path = base_path
         self.client = get_r2_client()
         self.bucket_name = get_r2_bucket_name()
     
@@ -88,15 +48,7 @@ class R2MediaService:
             raise Exception(f"Error generant URL prefirmada: {str(e)}")
     
     def delete_file(self, key: str) -> bool:
-        """
-        Elimina un fitxer del bucket R2.
-        
-        Args:
-            key: Path del fitxer al bucket
-        
-        Returns:
-            True si s'ha eliminat correctament, False en cas contrari
-        """
+        """Elimina un fitxer. Retorna `False` (no llança) si R2 falla, també per un error de xarxa."""
         try:
             self.client.delete_object(
                 Bucket=self.bucket_name,
@@ -104,47 +56,55 @@ class R2MediaService:
             )
             logger.info(f"Fitxer eliminat correctament: {key}")
             return True
-        except ClientError as e:
+        except R2_ERRORS as e:
             logger.error(f"Error eliminant fitxer de R2: {str(e)}")
             return False
-    
+
     def delete_files(self, keys: List[str]) -> Dict[str, List[str]]:
         """
-        Elimina múltiples fitxers del bucket R2.
-        
-        Args:
-            keys: Llista de paths dels fitxers al bucket
-        
-        Returns:
-            Dict amb 'deleted' (llista de keys eliminats) i 'failed' (llista de keys amb error)
+        Elimina fitxers en lots (`DeleteObjects`): `{'deleted': [...], 'failed': [...]}`, sense llançar. Si una petició
+        falla no es fan les següents (qui crida pot tenir files bloquejades): les claus restants són `failed`.
         """
-        deleted = []
-        failed = []
-        
-        for key in keys:
-            if self.delete_file(key):
-                deleted.append(key)
-            else:
-                failed.append(key)
-        
-        return {
-            'deleted': deleted,
-            'failed': failed
-        }
-    
+        deleted, failed = [], []
+        for start in range(0, len(keys), DELETE_BATCH_SIZE):
+            batch = keys[start:start + DELETE_BATCH_SIZE]
+            try:
+                response = self.client.delete_objects(
+                    Bucket=self.bucket_name,
+                    Delete={'Objects': [{'Key': key} for key in batch], 'Quiet': True},
+                )
+            except R2_ERRORS as e:
+                logger.error(f"Error eliminant fitxers de R2: {str(e)}")
+                failed += keys[start:]
+                break
+            errors = {error.get('Key') for error in response.get('Errors', [])}
+            deleted += [key for key in batch if key not in errors]
+            failed += [key for key in batch if key in errors]
+        return {'deleted': deleted, 'failed': failed}
+
+    def delete_best_effort(self, keys: List[str], what: str) -> None:
+        """Neteja que no ha de fer fallar l'operació: mai llança; els fitxers que quedin orfes surten al log."""
+        try:
+            failed = self.delete_files(keys)['failed']
+        except Exception:
+            logger.exception("Error inesperat esborrant fitxers de R2 (%s)", what)
+            failed = keys
+        if failed:
+            logger.warning("Fitxers orfes a R2 (%s): %s", what, failed)
+
     # ------------------------------------------------------------------
     # Pujada directa (presigned PUT) i post-procés
     # ------------------------------------------------------------------
 
     def build_media_key(self, entity_id: str, extension: str, suffix: str = '', media_id: Optional[str] = None) -> str:
         """
-        Construeix una clau UUID dins del path base de l'estratègia.
+        Construeix una clau UUID dins de `base_path`.
         Ex: refugis-lliures/{id}/{uuid}.webp, refugis-lliures/{id}/{uuid}_thumb.webp
         """
         media_id = media_id or str(uuid.uuid4())
         if extension and not extension.startswith('.'):
             extension = f".{extension}"
-        return f"{self.strategy.get_base_path(entity_id)}/{media_id}{suffix}{extension}"
+        return f"{self.base_path}/{entity_id}/{media_id}{suffix}{extension}"
 
     def generate_presigned_put_url(self, key: str, content_type: str, content_length: int,
                                    expiration: int = 600) -> str:
@@ -238,29 +198,24 @@ class R2MediaService:
                 CopySource={'Bucket': self.bucket_name, 'Key': source_key},
             )
             return True
-        except ClientError as e:
+        except R2_ERRORS as e:
             logger.error(f"Error copiant {source_key} a {dest_key}: {str(e)}")
             return False
 
-    def move_object(self, source_key: str, dest_key: str) -> bool:
-        """Copia i esborra l'origen. Retorna True només si la còpia ha anat bé."""
-        if not self.copy_object(source_key, dest_key):
-            return False
-        if not self.delete_file(source_key):
-            logger.warning(f"Copiat {source_key} a {dest_key} però no s'ha pogut esborrar l'origen")
-        return True
-
-
-# Factory functions per crear instàncies del servei amb diferents estratègies
 
 def get_refugi_media_service() -> R2MediaService:
-    """Retorna una instància del servei configurada per a mitjans de refugis."""
-    return R2MediaService(RefugiMediaStrategy())
+    """Mitjans de refugis i d'experiències: `refugis-lliures/{refuge_id}/{uuid}.{ext}` (+ `{uuid}_thumb.webp`)."""
+    return R2MediaService('refugis-lliures')
 
 
 def get_user_avatar_service() -> R2MediaService:
-    """Retorna una instància del servei configurada per a avatars d'usuaris."""
-    return R2MediaService(UserAvatarStrategy())
+    """Avatars: `users-avatars/{uid}/{uuid}.webp`."""
+    return R2MediaService('users-avatars')
+
+
+def presign(key: str) -> str:
+    """URL prefirmada (1 h) d'un mitjà publicat. El client d'R2 només cal si hi ha alguna clau per signar."""
+    return get_refugi_media_service().generate_presigned_url(key)
 
 
 QUARANTINE_PREFIX = 'quarantine'

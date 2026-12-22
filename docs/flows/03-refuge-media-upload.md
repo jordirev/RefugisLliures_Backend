@@ -26,7 +26,7 @@ MediaItem = {key, url, thumb_url, media_type: "image"|"video", width, height, bl
 - `image/jpg` s'accepta i es normalitza a `image/jpeg` (el header retornat a `headers` és el que s'ha signat i el client l'ha d'enviar tal qual).
 - `target=experience` exigeix que l'usuari sigui el creador de l'experiència (o admin); el `refuge_id` es pren de l'experiència (si el cos en porta un i no és el de l'experiència → 400 «refuge_id no correspon a l'experiència»). Ordre: permisos → validació (400) → existència (404) → propietat (403).
 - `confirm` és **idempotent**: tornar a confirmar un `upload_id` ja confirmat retorna el mateix MediaItem; un intent pendent sense objecte a R2 retorna `missing_object` i **es pot reintentar** (fins que caduqui).
-- Un `upload_id` inexistent, aliè, caducat o que no és UUID és `failed: missing_object` amb 200 (D38). Els ids repetits es processen una sola vegada, deduplicats pel **UUID canònic** (majúscules, sense guions, `{…}` o `urn:uuid:` són el mateix intent).
+- Un `upload_id` inexistent, aliè, caducat o que no és UUID és `failed: missing_object` amb 200 (D38). Si un fitxer del lot coincideix amb la llista de hashes (`moderation_blocked`), l'usuari queda bloquejat i els ids següents surten a `failed` amb `processing_error` sense processar-se (l'intent es queda `pending`; els publicats abans es mantenen). Els ids repetits es processen una sola vegada, deduplicats pel **UUID canònic** (majúscules, sense guions, `{…}` o `urn:uuid:` són el mateix intent).
 - GET de refugi (`images_metadata`), `GET /api/refuges/{id}/media/` (`media`), experiències (`images_metadata`) i avatar (`avatar_metadata`) retornen MediaItems. Els items amb `status ≠ visible` només els veuen el seu autor i els admins.
 
 ## Endpoints
@@ -37,14 +37,14 @@ MediaItem = {key, url, thumb_url, media_type: "image"|"video", width, height, bl
 | GET | `/api/refuges/{id}/media/` | `RefugeMediaListAPIView.get` (`apps/refuges/views.py`; PostgreSQL) | IsAuthenticated | — |
 | DELETE | `/api/refuges/{id}/media/{key}/` | `RefugeMediaDetailAPIView.delete` (`apps/refuges/views.py`; PostgreSQL) | IsAuthenticated; autor o admin (al service) | — (`key` és `path:`) |
 
-Les rutes d'`upload-intents` són declarades a `refugis_lliures/urls.py` (no hi ha `apps/uploads/urls.py`) perquè comparteixen el prefix `media/` amb les denúncies (`apps/moderation`, chunk 9) **[FET]**.
+Les rutes d'`upload-intents` són a `apps/uploads/urls.py` (incloses des de `refugis_lliures/urls.py`); comparteixen el prefix `media/` amb les denúncies (`apps/moderation`) **[FET]**.
 
 ## Model de dades [FET]
 - **`moderation.upload_intents`** (`apps/uploads/models.py: UploadIntent`): `id` (uuid v7 de la BD = `upload_id` de l'API), `user_uid` → `users.users`, `target` (`refuge|experience|avatar`), `content_type`, `size` (> 0), `quarantine_key` (única, `quarantine/{id}`), `refuge_id` → `refuges.refuges`, `experience_id` → `activity.experiences`, `status` (`pending|confirmed|failed`), `rights_confirmed_at`, `created_at`, `expire_at` (= `created_at` + 1 dia), `result_key`, `failure_reason`. `CHECK`s: enumeracions, `upload_intents_shape_ck` (avatar sense refugi ni experiència · refuge: refugi · experience: refugi i experiència), `upload_intents_state_ck` (`confirmed` ⇔ `result_key`; `failed` ⇔ `failure_reason`), `expire_at > created_at`. Les tres FK són `ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED` (migració `RunSQL`).
 - **RLS**: privada. `intents_select`/`intents_update`: el propietari o el sistema; `intents_insert`: a nom propi, `pending` i, si porta `experience_id`, a una experiència pròpia (l'admin, a qualsevol); `intents_delete`: només el sistema (job de purga).
 - **Publicació** (`apps/uploads/services.py`): refugi i experiència → `INSERT` a **`refuges.refuge_media`** (`RefugeMedia`, amb `experience_id` si cal; PK = clau R2, `thumb_key`, `creator_uid`, `status`, mides, `blurhash`, `taken_at`, `rights_confirmed_at`); avatar → `users.user_avatars` via `accounts.services.update_avatar_metadata` ([flux 2](02-user-avatar.md)). RLS de `refuge_media`: tothom veu els `visible`; l'autor els seus; l'admin tot. **Ja no hi ha `media_metadata` a Firestore** ni `experiences.media_keys`: els mitjans nous surten a `GET /refuges/{id}/media/`, a `images_metadata` i al perfil (`uploaded_photos_keys`) (es tanquen el que eren GOTCHAS #42 i TECH_DEBT R3).
 - R2: `refugis-lliures/{refuge_id}/{uuid}.webp` (imatge, 2048 px de costat llarg) + `{uuid}_thumb.webp` (400 px); vídeo `{uuid}.mp4|.mov|.webm` + `{uuid}_thumb.webp` (pòster). Les claus són **UUID** (no previsibles; el nom original no s'usa mai). Temporals: `quarantine/{upload_id}`. Evidència retinguda: `moderation-hold/...`. `status ∈ visible | hidden_pending_review | removed`; `taken_at` (DateTimeOriginal de l'EXIF) es desa només a la fila, al fitxer publicat no hi ha cap metadada.
-- **Bloqueig per moderació (PostgreSQL, chunk 9)** **[FET]**: la comprovació de hashes és `moderation.fn_hash_match` (taula il·legible per a `app`; es carrega amb `load_hash_blocklist`, [guia](../guides/hash-blocklist.md)). Una coincidència fa, en una sola transacció (`apps.moderation.services.register_upload_block`): evidència a `moderation-hold/<upload_id>` (sense l'UID, D41), bloqueig de l'usuari, denúncia automàtica `legal_hold`, avís `account_blocked` i auditoria `legal_hold` a `audit.audit_logs`. Si desar-ho falla, es registra i no trenca la confirmació. Ja no queda res d'aquest flux a Firestore.
+- **Bloqueig per moderació (PostgreSQL, chunk 9)** **[FET]**: la comprovació de hashes és `moderation.fn_hash_match` (taula il·legible per a `app`; es carrega amb `load_hash_blocklist`, [guia](../guides/hash-blocklist.md)). Una coincidència bloqueja l'usuari (si això falla, res no s'esborra i un reintent la torna a detectar) i desa l'evidència a `moderation-hold/<upload_id>` (sense l'UID, D41): els **bytes que han coincidit**, no una còpia de `quarantine/`, que el client encara podria substituir amb la URL PUT. Després, en una transacció (`apps.moderation.services.register_upload_block`), denúncia automàtica `legal_hold`, avís `account_blocked` i auditoria `legal_hold` a `audit.audit_logs`. Si desar-ho falla, es registra i no trenca la confirmació; si el que falla és l'evidència, `quarantine/` no s'esborra (hi queda fins al lifecycle d'1 dia). Ja no queda res d'aquest flux a Firestore.
 
 ## Diagrama — pujada directa
 
@@ -71,40 +71,44 @@ sequenceDiagram
     V-->>C: 201 {uploads:[{upload_id, put_url, headers, expires_in}]}
     C->>R2: PUT bytes (R2 rebutja un altre tipus o mida)
     C->>V: POST confirm {upload_ids}
+    SV->>DB: SELECT … FOR UPDATE de tots els intents propis, en ordre de PK
     loop per cada upload_id (únic)
-        SV->>DB: intent propi (UUID vàlid) → si no, missing_object
+        SV->>SV: sense intent propi → missing_object
         SV->>R2: HEAD quarantine/{id} → missing_object / too_large
         SV->>R2: GET bytes (≤ límit + 1)
         SV->>IP: process: magic bytes + Pillow/pillow-heif o ffmpeg
         alt no és imatge/vídeo vàlid
-            SV->>R2: DELETE quarantine · UPDATE failed invalid_type
+            SV->>DB: UPDATE failed invalid_type
         end
         SV->>MS: check(sha256, pHash)
         alt coincidència
-            SV->>R2: moure a moderation-hold/<upload_id> · bloquejar usuari · denúncia CSAM, avís i auditoria (PostgreSQL) → moderation_blocked
+            SV->>DB: bloquejar usuari
+            SV->>R2: PUT moderation-hold/<upload_id> (els bytes que han coincidit)
+            SV->>DB: denúncia CSAM, avís i auditoria → moderation_blocked; la resta del lot no es processa
         end
         SV->>R2: PUT {uuid}.webp + {uuid}_thumb.webp
         SV->>DB: savepoint · INSERT refuge_media (o avatar) · SET CONSTRAINTS ALL IMMEDIATE
         alt falla l'INSERT (FK, RLS, BD)
-            SV->>R2: rollback dels fitxers (delete_file comprovat; orfes → log) → failed processing_error
+            SV->>R2: rollback dels fitxers (orfes → log) → failed processing_error
         end
-        SV->>R2: DELETE quarantine/{id}
         SV->>DB: UPDATE status=confirmed, result_key
     end
+    SV->>DB: COMMIT
+    SV->>R2: on_commit: DELETE quarantine/{id} (i avatar substituït); si falla, només log
     V-->>C: 200 {uploaded:[MediaItem], failed:[{upload_id, reason}]}
 ```
 
 ## Processament (`apps/uploads/media/image_processing_service.py`) [FET]
-1. **Tipus real** per magic bytes (`detect_media_type`): JPEG `FFD8FF`, PNG, `RIFF…WEBP`, caixa `ftyp` (brands heic/heif/mif1 → imatge; isom/mp4x/avc1 → mp4; `qt  ` → quicktime), EBML amb `webm`. Qualsevol altra cosa (PDF, ZIP, EXE, GIF, AVIF, MKV…) → `invalid_type`. El tipus declarat ha de coincidir amb el detectat (imatge vs vídeo).
+1. **Tipus real** per magic bytes (`detect_media_type`): JPEG `FFD8FF` (també els que porten una segona imatge incrustada, que Pillow anomena MPO: només es fa servir la primera), PNG, `RIFF…WEBP`, caixa `ftyp` (brands heic/heif/mif1 → imatge; isom/mp4x/avc1 → mp4; `qt  ` → quicktime), EBML amb `webm`. Qualsevol altra cosa (PDF, ZIP, EXE, GIF, AVIF, MKV…) → `invalid_type`. El tipus declarat ha de coincidir amb el detectat (imatge vs vídeo).
 2. **Obertura real**: Pillow (`verify()` + `load()`, `pillow-heif` per a HEIC) o `ffmpeg -i` (imageio-ffmpeg; no porta `ffprobe`, així que `probe_video` parseja la sortida d'`ffmpeg -i`). Bomba de descompressió (> 80 MP) → `too_large`.
-3. **Imatge**: `ImageOps.exif_transpose`, `DateTimeOriginal`(+`OffsetTimeOriginal`) → `taken_at`, còpia només amb píxels (`_strip_metadata`), WebP q80 màx. 2048 px + miniatura 400 px, blurhash (4×3), pHash i sha256 per a moderació.
-4. **Vídeo**: remux sense recodificar `-map 0:v:0 -map 0:a? -c copy -map_metadata -1 -map_chapters -1 -fflags +bitexact (-movflags +faststart)`; `creation_time` → `taken_at`; pòster = primer fotograma → WebP 400 px. Timeout ffmpeg 120 s → `processing_error`.
+3. **Imatge**: `DateTimeOriginal`(+`OffsetTimeOriginal`) → `taken_at` (una data impossible és `null`, no un rebuig); conversió a RGB(A) i **reducció a 2048 px abans de res més** (512 px l'avatar), perquè cada còpia a mida original d'una imatge de 80 MP són centenars de MB; `ImageOps.exif_transpose`, còpia només amb píxels (`_strip_metadata`), WebP q80 + miniatura 400 px, blurhash (4×3) i pHash de la imatge reduïda, i sha256 de l'original per a moderació. Si el pHash no es pot calcular → `processing_error` (fail-closed); el blurhash és cosmètic i pot ser `null`.
+4. **Vídeo**: remux sense recodificar `-map 0:v:0 -map 0:a? -c copy -map_metadata -1 -map_chapters -1 -fflags +bitexact (-movflags +faststart)`; `creation_time` → `taken_at`; pòster = primer fotograma → WebP 400 px. Fotogrames de > 80 MP → `invalid_type` (`-max_pixels`, abans de descodificar). Timeout de 8 s per crida (tres per vídeo) → `processing_error`.
 
 ## Retirat: multipart antic
 Els camins multipart antics (`POST /api/refuges/{id}/media/`, `PATCH /api/users/{uid}/avatar/`, `files[]` a `POST`/`PATCH /api/experiences/`) s'han eliminat; ara responen **405** (les experiències només accepten JSON) **[FET]**. `apps.uploads.services.process_and_publish` només el crida `confirm_upload_intents`. El `MediaUploadController` i l'`UploadIntentDAO` de Firestore ja no existeixen.
 
 ## Purga d'intents caducats (job horari)
-`python manage.py purge_upload_intents` (`apps/uploads/management/commands/purge_upload_intents.py`) crida `services.purge_expired_intents`: `DELETE` dels intents amb `expire_at < now()` (qualsevol estat) en **lots de 1.000** (`DELETE … WHERE id IN (SELECT … ORDER BY expire_at LIMIT n FOR UPDATE SKIP LOCKED)`: dues execucions alhora, o una confirmació en curs d'un intent caducat, no s'esperen ni es trepitgen), cada lot en la seva transacció amb `system_context()` (no hi ha usuari: `intents_delete` només deixa el sistema), fins que no en queden; escriu «Intents de pujada purgats: N». Si falla, `CommandError` (sortida != 0, com D28). **No toca R2**: el lifecycle de `quarantine/` (1 dia) ja n'esborra els fitxers. **No hi ha cap workflow de GitHub Actions que la cridi** ([TECH_DEBT R18](../TECH_DEBT.md)); mentrestant els intents caducats només ocupen files, i un `confirm` d'un intent caducat ja respon `missing_object` **[FET]**.
+`python manage.py purge_upload_intents` (`apps/uploads/management/commands/purge_upload_intents.py`) crida `services.purge_expired_intents`: `DELETE` dels intents amb `expire_at < now()` (qualsevol estat) en **lots de 1.000** (`DELETE … WHERE id IN (SELECT … ORDER BY expire_at LIMIT n FOR UPDATE SKIP LOCKED)`: dues execucions alhora, o una confirmació en curs d'un intent caducat, no s'esperen ni es trepitgen), cada lot en la seva transacció amb `system_context()` (no hi ha usuari: `intents_delete` només deixa el sistema), fins que no en queden; escriu «Intents de pujada purgats: N». Si falla, `CommandError` (sortida != 0, com D28). **No toca R2**: el lifecycle de `quarantine/` (1 dia) ja n'esborra els fitxers. **La crida `process-visits.yml`, però només amb la variable `PURGES_ENABLED`** ([TECH_DEBT R18](../TECH_DEBT.md)); mentrestant els intents caducats només ocupen files, i un `confirm` d'un intent caducat ja respon `missing_object` **[FET]**.
 
 ## Diagrama — esborrar (PostgreSQL, `apps/refuges`)
 
@@ -133,17 +137,19 @@ sequenceDiagram
         SV->>DB: ROLLBACK TO SAVEPOINT (la fila es conserva)
         SV-->>C: 500 {"error":"Error en esborrar el fitxer a R2","error_id"}
     end
-    SV->>R2: delete_file(thumb_key) (si falla: orfe + warning)
+    SV->>R2: delete_best_effort(thumb_key) (si falla: orfe + warning)
     SV->>SV: audit_logs media.delete
     SV-->>C: 200 {success, message, key}
 ```
 
 ## Passos
 - Intents/confirm: `apps/uploads/services.py`: `create_upload_intents` → `confirm_upload_intents` → `_confirm_one` → `process_and_publish` → `_publish_refuge_media` / `_publish_avatar`; bloqueig per moderació `_handle_moderation_block` → `apps.moderation.services.register_upload_block`; purga `purge_expired_intents`. Vistes: `apps/uploads/views.py`; entrada: `apps/uploads/serializers.py`.
-- Concurrència: `confirm_upload_intents` bloqueja primer (`FOR UPDATE`, `_lock_intents`) **tots** els intents propis de la petició en ordre de PK (evita *deadlocks* entre `[a, b]` i `[b, a]`) i `_get_intent` els rellegeix amb `FOR UPDATE`: dues confirmacions simultànies del mateix intent es serialitzen (la segona veu `confirmed` i és idempotent) en lloc de publicar dos mitjans; el bloqueig dura fins al final de la petició (`ATOMIC_REQUESTS`).
+- Concurrència: `confirm_upload_intents` bloqueja primer (`FOR UPDATE`, `_lock_intents`) **tots** els intents propis de la petició en ordre de PK i en una sola consulta (evita *deadlocks* entre `[a, b]` i `[b, a]`): dues confirmacions simultànies del mateix intent es serialitzen (la segona veu `confirmed` i és idempotent) en lloc de publicar dos mitjans; el bloqueig dura fins al final de la petició (`ATOMIC_REQUESTS`).
 - Idempotència (`_confirm_one`): un intent `confirmed` reconstrueix el `MediaItem` des de `result_key` (`_existing_item`; `None` → `missing_object` si el mitjà s'ha esborrat o l'avatar s'ha substituït); un `failed` retorna el seu `failure_reason`; un `pending` caducat (`expire_at < now()`) és `missing_object`; un `pending` sense objecte a R2 és `missing_object` i es pot reintentar.
+- **Res no s'esborra abans del `COMMIT`**: `quarantine/` i l'avatar substituït s'esborren amb `transaction.on_commit(robust=True)`. Si la petició s'avorta (timeout, worker mort), la transacció es desfà, els originals hi són i el client pot tornar a confirmar; un error de xarxa en aquest esborrat no canvia la resposta. Els fitxers publicats d'una petició avortada sí que queden orfes a R2 ([TECH_DEBT I1](../TECH_DEBT.md)).
+- La moderació s'executa en un savepoint: un error de SQL només fa fallar aquell fitxer (`processing_error`).
 - Una fallada de la BD en publicar (`INSERT`) no és un 500: desfà els fitxers d'R2 i l'intent queda `failed: processing_error`. Els errors inesperats són 500 `{error, error_id}` amb «Error en crear els intents de pujada» / «Error en confirmar les pujades».
-- R2: `generate_presigned_put_url`, `head_object`, `get_object_bytes`, `put_bytes`, `copy_object`, `move_object`, `build_media_key` (`apps/uploads/media/r2_media_service.py`).
+- R2: `generate_presigned_put_url`, `head_object`, `get_object_bytes`, `put_bytes`, `delete_best_effort`, `build_media_key` (`apps/uploads/media/r2_media_service.py`).
 - Les rutes `GET/DELETE /refuges/{id}/media/…` són a `apps/refuges/urls.py` (UUID de refugi; un id que no és UUID → 404). No hi ha cua d'R2 (`media_deletion_queue` no s'ha implementat, D40, TECH_DEBT R16): els services esborren el fitxer directament.
 - Llistat: `RefugeMediaListAPIView` (`apps/refuges/views.py`) — registra l'accés a `audit_logs` (`media.list`); esborrat: `audit_logs` `media.delete` des de `services.delete_media`. Auditoria de les pujades (`audit.audit_logs`, `apps/audit`): `media.upload_intent`, `media.upload_confirm` (també l'avatar).
 
@@ -164,8 +170,8 @@ sequenceDiagram
 ## Gotchas i bugs
 - Els textos d'error es mantenen tal com eren: `'Refugi not found'` a les pujades i `'Refuge not found'` a experiències (D38). El `upload_id` és un UUID v7 demanat a la BD abans de signar la URL (`SELECT uuidv7() FROM generate_series`), perquè `bulk_create` no recupera els PK de `db_default` (GOTCHAS #48) **[FET]**.
 - Les FK de `refuge_media` i d'`upload_intents` són diferides: `_publish_refuge_media` fa `SET CONSTRAINTS ALL IMMEDIATE` dins del savepoint perquè un refugi o una experiència esborrats alhora siguin un error controlat i no un 500 al `COMMIT` **[FET]**.
-- El processament és **síncron** dins la petició de `confirm` (1 worker a Render): 10 vídeos de 50 MB poden acostar-se al timeout de gunicorn **[INFERÈNCIA]** — vegeu [TECH_DEBT](../TECH_DEBT.md).
+- El processament és **síncron** dins la petició de `confirm` (1 worker a Render): 10 vídeos de 50 MB poden superar el timeout de gunicorn i el d'inactivitat en transacció del rol `app` (30 s tots dos) **[INFERÈNCIA]** — vegeu [TECH_DEBT](../TECH_DEBT.md).
 - Totes les pujades exigeixen `IsAgeConfirmed` (ja no hi ha camins que l'esquivin) **[FET]**.
-- La clau del DELETE es decodifica **una sola vegada** (la decodifica Django; la vista ja no fa `unquote`): `%2561.webp` no és un àlies de `a.webp` **[FET]** (`apps/refuges/tests/test_security.py`).
+- La clau del DELETE es decodifica **una sola vegada** (la decodifica Django; la vista ja no fa `unquote`): `%2561.webp` no és un àlies de `a.webp` **[FET]** (`apps/refuges/tests/integracio/test_security.py`).
 - Swagger documenta 204 per al DELETE però retorna 200 **[FET]**.
 - Configuració necessària al bucket (CORS per a PUT, lifecycle de `quarantine/`): [integrations/cloudflare-r2.md](../integrations/cloudflare-r2.md).
