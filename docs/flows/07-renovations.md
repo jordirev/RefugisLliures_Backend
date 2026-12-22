@@ -66,7 +66,7 @@ Les FK són reals (`DEFERRABLE INITIALLY DEFERRED`) i es creen per `RunSQL`; la 
 - **Esborrar** (`delete_renovation`): només el creador; la BD cascadeja participants, expulsats i enllaç. 204.
 - **Unir-se** (`add_participant`): el creador no pot (400); `INSERT … ON CONFLICT DO NOTHING` (la PK resol la carrera: [TECH_DEBT A3](../TECH_DEBT.md), resolt a reformes); si el *trigger* diu «expulsat» → 403; si no s'insereix res → 409 (ja participant). **Unir-se a una reforma ja acabada continua permès** (D35). 200 amb la reforma.
 - **Sortir / expulsar** (`remove_participant`): el propi participant surt (pot tornar) o el creador l'expulsa (`DELETE` de participants + `INSERT` d'expulsats a la mateixa transacció). Un tercer → 403 «No tens permís…». Si no és participant → 403 «L'usuari no és participant…» i **no es crea cap expulsió**.
-- **Comptador del perfil**: `num_renovated_refuges` = `selectors.count_renovated_refuges(uid)`: reformes creades **+** reformes on participa, passades incloses; els expulsats no compten. **1 consulta SQL**; el perfil propi fa 3 consultes com a màxim (D35). `apps/accounts/selectors.get_legacy_counts` en depèn **[FET]**.
+- **Comptador del perfil**: `num_renovated_refuges` = subconsulta `selectors.RENOVATED_REFUGES_SQL`: reformes creades **+** reformes on participa, passades incloses; els expulsats no compten. La calcula `apps/accounts/selectors.get_profile_counts` en la mateixa consulta que les experiències; el perfil propi fa 3 consultes com a màxim (D35) **[FET]**.
 - **Esborrat d'usuari**: vegeu sota i [deep-dive](../deep-dives/user-deletion.md).
 
 ## Errors

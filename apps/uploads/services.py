@@ -12,8 +12,7 @@ Flux (el pipeline d'imatge no canvia):
 
 Única via de pujada: `process_and_publish` és el processament compartit (neteja de metadades, compressió, tipus real,
 moderació). Una fallada de la BD en publicar (`INSERT`) desfà els fitxers d'R2 i l'intent queda `failed:
-processing_error` (no és un 500). La hash-blocklist, les denúncies automàtiques i els avisos de moderació continuen a
-Firestore fins al chunk 9.
+processing_error` (no és un 500).
 """
 import logging
 import uuid

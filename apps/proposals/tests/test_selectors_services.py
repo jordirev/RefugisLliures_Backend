@@ -6,7 +6,6 @@ puguin fer `patch('apps.proposals.services.x')`.
 selectors (lectures; sense cache; la RLS filtra: propi o admin)
 - `list_proposals(*, status=None, refuge_id=None, creator_uid=None) -> list[RefugeProposal]`
       1 consulta, `(created_at DESC, id DESC)`; `refuge_id` no UUID -> `[]`
-- `get_proposal(proposal_id) -> RefugeProposal | None`        1 consulta; id no UUID -> `None`
 
 services (escriptures; excepcions de domini, cap tupla; s'executen dins `rls_context` de l'actor)
 - excepcions: `RefugeNotFound` (update/delete d'un refugi inexistent), `ProposalNotFound`, `ProposalAlreadyReviewed`
@@ -118,22 +117,6 @@ def test_list_1_consulta(selectors, world):
         with QueryCounter() as q:
             assert len(selectors.list_proposals()) == 5
     assert q.count == 1, q.queries
-
-
-def test_get_proposal(selectors, world):
-    pid = make_proposal(creator='u1', comment='hola')
-    with user('u1'):
-        p = selectors.get_proposal(pid)
-        assert str(p.pk) == pid and p.comment == 'hola' and p.creator_id == 'u1'
-        assert selectors.get_proposal(str(uuid.uuid4())) is None
-    with user('u2'):
-        assert selectors.get_proposal(pid) is None                                       # RLS
-
-
-@pytest.mark.parametrize('bad', BAD_IDS)
-def test_get_proposal_amb_id_invalid_es_none(selectors, world, bad):
-    with admin():
-        assert selectors.get_proposal(bad) is None
 
 
 # =================================== create_proposal ===================================

@@ -3,16 +3,12 @@ Experiències dins `accounts` (chunk 7): `num_shared_experiences` del perfil pro
 (`DELETE /users/{uid}/`, §8.4, D21). Rol `app` + RLS reals.
 
 Contracte:
-- `num_shared_experiences` = `count(*)` d'`activity.experiences` amb `creator_uid = uid` (SQL); **cap** `count()` de
-  Firestore: `apps.accounts.selectors._firestore_count` desapareix (o, com a mínim, no es crida mai; el marker
-  `real_legacy_counts` el substitueix per un mock que ho registra).
+- `num_shared_experiences` = `count(*)` d'`activity.experiences` amb `creator_uid = uid` (SQL).
 - El pressupost de consultes del perfil propi no creix respecte d'abans: el comptador d'experiències no afegeix cap
   consulta nova (es calcula amb el de reformes / a la consulta del perfil).
 - L'esborrat d'usuari no toca Firestore (la cascada de la FK `experiences.creator_uid -> users.users` i
   `refuge_media.experience_id` ho fa; D42).
 """
-from unittest.mock import patch
-
 import pytest
 
 from apps.accounts.tests.helpers import QueryCounter, api_delete, api_get, make_refuge, sql, url, user_claims
@@ -20,7 +16,7 @@ from apps.experiences.tests.helpers import exp_ids, make_experience, make_user
 from apps.renovations.tests.helpers import make_renovation
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
-              pytest.mark.real_permissions, pytest.mark.real_legacy_counts]
+              pytest.mark.real_permissions]
 
 
 @pytest.fixture
@@ -69,18 +65,6 @@ def test_el_comptador_i_el_de_reformes_conviuen(client, world):
     assert (profile['num_shared_experiences'], profile['num_renovated_refuges']) == (1, 1)
 
 
-def test_no_es_demana_res_a_firestore(client, world, legacy_counts):
-    make_experience(world[0], 'u1')
-    assert own_profile(client, 'u1')['num_shared_experiences'] == 1
-    legacy_counts.assert_not_called()                          # ni per a experiències ni per a reformes
-
-
-def test_el_perfil_propi_no_depen_de_firestore_ni_si_cau(client, world, legacy_counts):
-    legacy_counts.side_effect = RuntimeError('firestore caigut')
-    make_experience(world[0], 'u1')
-    assert own_profile(client, 'u1')['num_shared_experiences'] == 1
-
-
 def test_el_comptador_d_experiencies_es_independent_del_que_diu_un_altre_usuari(client, world):
     make_experience(world[0], 'u2')
     assert own_profile(client, 'u1')['num_shared_experiences'] == 0
@@ -103,13 +87,13 @@ def test_perfil_alie_no_te_comptadors(client, world):
     assert resp.status_code == 200 and set(resp.json()) == {'uid', 'username', 'avatar_metadata'}
 
 
-def test_selector_get_legacy_counts_directe(world):
+def test_selector_get_profile_counts_directe(world):
     from apps.accounts import selectors
     from apps.core.rls import rls_context
     make_experience(world[0], 'u1')
     make_experience(world[1], 'u1', minutes=1)
     with rls_context(uid='u1'):
-        counts = selectors.get_legacy_counts('u1')
+        counts = selectors.get_profile_counts('u1')
     assert counts == {'num_shared_experiences': 2, 'num_renovated_refuges': 0}
 
 

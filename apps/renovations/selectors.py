@@ -10,7 +10,6 @@ import uuid
 from typing import Optional
 
 from django.contrib.postgres.expressions import ArraySubquery
-from django.db import connection
 from django.db.models import F, OuterRef
 
 from apps.core.timezone_utils import get_madrid_today
@@ -77,10 +76,3 @@ def find_overlapping(refuge_id, ini_date, fin_date, exclude_id=None) -> Optional
 RENOVATED_REFUGES_SQL = (
     '((SELECT count(*) FROM activity.renovations WHERE creator_uid = %s) '
     '+ (SELECT count(*) FROM activity.renovation_participants WHERE user_uid = %s))')
-
-
-def count_renovated_refuges(uid: str) -> int:
-    """`num_renovated_refuges` (§4): reformes creades + reformes on participa, passades incloses (1 consulta)."""
-    with connection.cursor() as cur:
-        cur.execute(f'SELECT {RENOVATED_REFUGES_SQL}', [uid, uid])
-        return int(cur.fetchone()[0])

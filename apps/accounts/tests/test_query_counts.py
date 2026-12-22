@@ -2,7 +2,7 @@
 Pressupost de consultes del chunk 3 (§5.3): cap N+1. El recompte exclou `set_config`/punts de desat (QueryCounter).
 
 Convencio: el pressupost del disseny compta la consulta de dades; aqui s'hi suma la lectura de `users` de `HasProfile`
-(una sola per peticio, compartida amb IsNotBlocked/IsAgeConfirmed). Les agregacions de Firestore (D19) estan mockejades.
+(una sola per peticio, compartida amb IsNotBlocked/IsAgeConfirmed) i, al perfil propi, la dels comptadors (D35: 3).
 El que es verifica estrictament es que el recompte **no depen del nombre de files** (mateix valor amb 1 i amb 30).
 """
 import pytest
@@ -62,16 +62,16 @@ def _wipe():
 
 # ---------- perfil ----------
 
-@pytest.mark.parametrize('claims_uid,target', [('u1', 'u1'), ('u2', 'u1')])
-def test_get_perfil_constant_i_com_a_molt_2_consultes(client, claims_uid, target):
-    """Propi: lectura de permis + perfil amb llistes (`ArraySubquery`), cap consulta per refugi."""
+@pytest.mark.parametrize('claims_uid,target,budget', [('u1', 'u1', 3), ('u2', 'u1', 2)])
+def test_get_perfil_constant_i_dins_del_pressupost(client, claims_uid, target, budget):
+    """Propi: permis + perfil amb llistes (`ArraySubquery`) + comptadors; alie: permis + perfil public."""
     sizes = []
     for n in (1, 30):
         populate(n, 'all')
         _, c, q = measure(lambda: api_get(client, url(target), user_claims(claims_uid)))
         sizes.append(c)
         _wipe()
-    assert sizes[0] == sizes[1] and sizes[0] <= 2, sizes
+    assert sizes[0] == sizes[1] and sizes[0] <= budget, sizes
 
 
 def test_get_perfil_aliè_no_consulta_les_llistes(client):

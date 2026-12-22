@@ -27,11 +27,3 @@ def list_proposals(*, status: Optional[str] = None, refuge_id=None, creator_uid:
     if creator_uid:
         queryset = queryset.filter(creator_id=creator_uid)
     return list(queryset.order_by('-created_at', '-id'))
-
-
-def get_proposal(proposal_id) -> Optional[RefugeProposal]:
-    """La proposta o `None` (inexistent, invisible per a l'actor per la RLS o ID que no és un UUID)."""
-    pk = parse_refuge_id(proposal_id)
-    if pk is None:
-        return None
-    return RefugeProposal.objects.filter(pk=pk).first()

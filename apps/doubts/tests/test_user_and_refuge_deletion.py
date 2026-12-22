@@ -8,6 +8,7 @@ Cascades de dubtes i respostes (chunk 6, §8.4-8.5) a través de l'API d'altres 
 
 import pytest
 
+from apps.accounts.tests.helpers import discard_rollback
 from apps.doubts.tests.helpers import (
     admin_claims, answer_ids, api_delete, api_get, as_owner, doubt_ids, list_url, make_answer, make_doubt,
     make_refuge, make_user, user_claims)
@@ -68,6 +69,7 @@ def test_despres_de_l_esborrat_els_comptadors_de_l_api_es_recalculen(client, wor
 def test_un_admin_no_pot_esborrar_l_usuari_d_un_altre_pero_els_dubtes_es_conserven(client, world):
     d = make_doubt(world[0], 'u1')
     assert api_delete(client, '/api/users/u1/', admin_claims('adm')).status_code == 403
+    discard_rollback()
     assert doubt_ids() == [d]
 
 
