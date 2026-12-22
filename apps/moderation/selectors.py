@@ -17,24 +17,24 @@ from .models import ModerationNotice
 # denúncia: una clau d'una altra ubicació o una `moderation-hold/...` (evidència) no en tenen previsualització.
 _LIST_SQL = """
 SELECT r.id, r.refuge_id, r.media_key, r.reporter_uid, r.reason, r.details, r.media_creator_uid, r.status, r.priority,
-       r.created_at, r.resolved_at, r.resolved_by, r.action, r.statement, r.source, r.anonymized_at,
+       r.created_at, r.resolved_at, r.resolved_by, r.action, r.statement, r.source,
        m.key, m.thumb_key, m.media_type, m.width, m.height, m.blurhash, m.creator_uid, m.uploaded_at, m.taken_at,
        m.experience_id, m.status
   FROM moderation.media_reports r
   LEFT JOIN refuges.refuge_media m ON m.key = r.media_key AND m.refuge_id = r.refuge_id
  WHERE r.status = %s
  ORDER BY r.priority, r.created_at, r.id"""      # 'high' < 'normal': alta prioritat primer
-_REPORT_COLUMNS = ('id', 'refuge_id', 'media_key', 'reporter_uid', 'reason', 'details', 'media_creator_uid', 'status',
-                   'priority', 'created_at', 'resolved_at', 'resolved_by', 'action', 'statement', 'source',
-                   'anonymized_at')
+# Noms dels atributs dels models: `report_to_dict` i `media_to_dict` serveixen per a una instància i per a una fila.
+_REPORT_COLUMNS = ('pk', 'refuge_id', 'media_key', 'reporter_id', 'reason', 'details', 'media_creator_id', 'status',
+                   'priority', 'created_at', 'resolved_at', 'resolved_by_id', 'action', 'statement', 'source')
 _MEDIA_COLUMNS = ('key', 'thumb_key', 'media_type', 'width', 'height', 'blurhash', 'creator_id', 'uploaded_at',
                   'taken_at', 'experience_id', 'status')
 
 
-def list_reports(status: str) -> List[dict]:
+def list_reports(status: str) -> List[SimpleNamespace]:
     """
-    Denúncies amb `status`, ordenades per `(priority, created_at, id)`. Cada element és el diccionari de columnes de la
-    denúncia més `media` (un objecte amb les columnes de `refuge_media`) o `None` si el mitjà ja no existeix.
+    Denúncies amb `status`, ordenades per `(priority, created_at, id)`: un objecte amb els atributs de `MediaReport` i
+    `media` (els de `RefugeMedia`) o `None` si el mitjà ja no existeix.
     """
     with connection.cursor() as cur:
         cur.execute(_LIST_SQL, [status])
@@ -42,10 +42,10 @@ def list_reports(status: str) -> List[dict]:
     split = len(_REPORT_COLUMNS)
     result = []
     for row in rows:
-        report = dict(zip(_REPORT_COLUMNS, row[:split]))
         media = row[split:]
-        report['media'] = SimpleNamespace(**dict(zip(_MEDIA_COLUMNS, media))) if media[0] is not None else None
-        result.append(report)
+        result.append(SimpleNamespace(
+            **dict(zip(_REPORT_COLUMNS, row)),
+            media=SimpleNamespace(**dict(zip(_MEDIA_COLUMNS, media))) if media[0] is not None else None))
     return result
 
 

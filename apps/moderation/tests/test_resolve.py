@@ -193,6 +193,25 @@ def test_un_remove_sobre_un_usuari_amb_dos_strikes_no_el_bloqueja(client, case):
     assert data['strikes'] is None and data['user_blocked'] is False and user_state('u1')['strikes'] == 2
 
 
+@pytest.mark.real_audit_log
+@pytest.mark.parametrize('reason', ['csam_confirmed', 'moderation_hash_match', 'strikes'])
+def test_un_strike_a_un_usuari_ja_bloquejat_no_en_canvia_el_motiu_ni_el_torna_a_avisar(client, case, reason):
+    sql("UPDATE users.users SET moderation_strikes = 2, is_blocked = true, blocked_reason = %s, "
+        "blocked_at = now() - interval '3 days' WHERE uid = 'u1'", [reason])
+    before = user_state('u1')
+    data = resolve(client, case['rid'], 'remove_and_strike').json()
+    assert (data['strikes'], data['user_blocked']) == (3, True)
+    assert user_state('u1') == {**before, 'strikes': 3}
+    assert [n['type'] for n in notice_rows('u1')] == ['strike'] and audit_rows('moderation.user_blocked') == []
+
+
+def test_un_csam_confirmat_si_que_substitueix_un_bloqueig_per_strikes(client, case, r2store):
+    sql("UPDATE users.users SET is_blocked = true, blocked_reason = 'strikes', blocked_at = now() WHERE uid = 'u1'")
+    csam_case(case, r2store)
+    assert resolve(client, case['rid'], 'remove').json()['user_blocked'] is True
+    assert user_state('u1')['blocked_reason'] == 'csam_confirmed'
+
+
 def test_l_autor_esborrat_no_rep_avis_ni_strike(client, world):
     r = world[0]
     key = media_key_for(r, 'orfe')
@@ -296,12 +315,13 @@ def test_csam_amb_remove_and_strike_suma_strike_i_bloqueja_per_csam(client, case
 
 
 def test_csam_amb_dismiss_es_un_dismiss_normal(client, case, r2store):
-    put_files(case, r2store)
-    csam = add_report(case, 'u3')
+    csam = csam_case(case, r2store)
     data = resolve(client, csam, 'dismiss').json()
     assert data['media_status'] == 'visible' and data['user_blocked'] is False
     assert media_row(case['key']) is not None and case['key'] in r2store.store
     assert not r2store.keys('moderation-hold/')
+    assert report_row(case['rid'])['legal_hold'] is False           # la germana corrent no es reté 5 anys
+    assert report_row(csam)['legal_hold'] is True                   # el valor de quan es va crear (motiu CSAM)
 
 
 def test_sense_csam_no_es_toca_r2(client, case, r2store):

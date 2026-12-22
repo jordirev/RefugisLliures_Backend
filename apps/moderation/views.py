@@ -36,7 +36,7 @@ from apps.core.errors import server_error
 from . import selectors, services
 from .serializers import (
     MediaReportCreateSerializer, MediaReportListQuerySerializer, MediaReportResolveSerializer,
-    MediaReportResponseSerializer, ModerationNoticeSerializer, notice_to_dict, report_row_to_dict)
+    MediaReportResponseSerializer, notice_to_dict, report_row_to_dict)
 
 logger = logging.getLogger(__name__)
 
@@ -228,4 +228,4 @@ class UserModerationNoticesAPIView(APIView):
             notices = [notice_to_dict(n) for n in selectors.list_notices(uid)]
         except Exception as exc:
             return server_error(ERR_NOTICES, exc, logger=logger)
-        return Response({'notices': ModerationNoticeSerializer(notices, many=True).data}, status=status.HTTP_200_OK)
+        return Response({'notices': notices}, status=status.HTTP_200_OK)

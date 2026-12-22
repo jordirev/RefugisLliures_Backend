@@ -169,7 +169,8 @@ def test_unicitats_de_media_reports(migrator_db):
     assert unique and cols == 'refuge_id, media_key, reporter_uid' and 'reporter_uid IS NOT NULL' in where
     assert 'media_reports_unique_auto_uq' in by_name, sorted(by_name)
     unique, cols, where, nulls_not_distinct = by_name['media_reports_unique_auto_uq']
-    assert unique and cols == 'refuge_id, media_key' and "source" in where and "automatic" in where
+    assert unique and cols == 'refuge_id, media_key'
+    assert all(x in where for x in ('source', 'automatic', 'status', 'pending')), where
     assert nulls_not_distinct
 
 

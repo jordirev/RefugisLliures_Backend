@@ -5,14 +5,16 @@ Concurrència de la moderació (chunk 9, revisió SQL):
   `AlreadyResolved`), un sol strike i un sol avís.
 - Tres denunciants diferents denuncien alhora un mitjà visible: el mitjà queda ocult i l'autor rep **un** sol avís
   (el recompte de denunciants i l'ocultació es serialitzen amb un bloqueig de la fila del mitjà).
+- Resoldre bloqueja el mateix mitjà abans de llegir les denúncies: una denúncia en curs entra a la decisió.
 
 Cada fil té la seva connexió `app` (`rls_context` de l'usuari); les dades es comprometen de debò amb `migrator`
 (fixture `commit_world`, que les esborra abans i després). Marcats `slow`.
 """
 import threading
+import time
 
 import pytest
-from django.db import connections
+from django.db import connection, connections
 
 from apps.core.rls import rls_context
 
@@ -150,3 +152,33 @@ def test_el_mateix_denunciant_alhora_dues_vegades_nomes_n_escriu_una(commit_worl
     assert sorted(kind for kind, _ in results) == ['err', 'ok'], results
     assert [type(r) for kind, r in results if kind == 'err'] == [services.AlreadyReported]
     assert commit_world.one('SELECT count(*) FROM moderation.media_reports') == (1,)
+
+
+@pytest.mark.parametrize('action', ['dismiss', 'remove_and_strike'])
+def test_una_denuncia_en_curs_no_queda_pendent_sobre_un_mitja_ja_resolt(
+        commit_world, django_db_blocker, services, action):
+    first = commit_world.report('rep1')
+    reported = threading.Event()
+
+    def report_job():
+        with rls_context(uid='rep2'):
+            services.create_report(reporter_uid='rep2', refuge_id=commit_world.refuge, media_key=KEY, reason='my_image')
+            reported.set()
+            deadline = time.monotonic() + 10                      # no es compromet fins que l'admin espera el mitjà
+            while time.monotonic() < deadline:
+                with connection.cursor() as cur:
+                    cur.execute('SELECT count(*) FROM pg_locks '
+                                'WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))')
+                    if cur.fetchone()[0]:
+                        return
+                time.sleep(0.05)
+            raise AssertionError("l'admin no ha esperat")
+
+    def admin_job():
+        assert reported.wait(timeout=10)
+        return resolve_job(services, first, 'adm', action)()
+
+    results = run_parallel(django_db_blocker, [report_job, admin_job])
+    assert [kind for kind, _ in results] == ['ok', 'ok'], results
+    assert len(results[1][1]['resolved_report_ids']) == 2
+    assert commit_world.one("SELECT count(*) FROM moderation.media_reports WHERE status = 'pending'") == (0,)

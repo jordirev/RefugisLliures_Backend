@@ -197,15 +197,22 @@ def increment_moderation_strikes(uid: str) -> Optional[int]:
         return UserAccount.objects.filter(pk=uid).values_list('moderation_strikes', flat=True).get()
 
 
-def set_blocked(uid: str, blocked: bool = True, reason: Optional[str] = None) -> bool:
+def set_blocked(uid: str, blocked: bool = True, reason: Optional[str] = None, *, reset_strikes: bool = False) -> bool:
     """
     Bloqueja (`reason` ∈ `csam_confirmed|strikes|moderation_hash_match`; `blocked_at` = rellotge de la BD) o
-    desbloqueja (neteja motiu i data) un usuari. `False` si no existeix; un motiu invàlid llança `IntegrityError`.
+    desbloqueja (neteja motiu i data i, amb `reset_strikes`, els *strikes*) un usuari. `False` si no ha canviat res:
+    l'usuari no existeix o ja estava bloquejat i el motiu nou és `strikes` (no pot amagar un `csam_confirmed` ni moure
+    `blocked_at`). Un motiu invàlid llança `IntegrityError`.
     """
     changes = ({'is_blocked': True, 'blocked_reason': reason, 'blocked_at': Now()} if blocked
                else {'is_blocked': False, 'blocked_reason': None, 'blocked_at': None})
+    if reset_strikes and not blocked:
+        changes['moderation_strikes'] = 0
     with system_context():
-        return bool(UserAccount.objects.filter(pk=uid).update(**changes))
+        accounts = UserAccount.objects.filter(pk=uid)
+        if blocked and reason == 'strikes':
+            accounts = accounts.filter(is_blocked=False)
+        return bool(accounts.update(**changes))
 
 
 # ---------- Avatar ----------
