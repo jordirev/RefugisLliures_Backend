@@ -7,7 +7,7 @@ Tot endpoint autenticat llevat de `POST /users/` exigeix `HasProfile` (403 `prof
 """
 import logging
 
-from django.db import connection, transaction
+from django.db import transaction
 from django.utils.decorators import method_decorator
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -91,7 +91,7 @@ def _refuge_presigner():
 def _own_profile_response(user, uid, http_status=status.HTTP_200_OK):
     """Perfil propi serialitzat (comptadors SQL i URL prefirmada de l'avatar)."""
     try:
-        counts = selectors.get_legacy_counts(uid)
+        counts = selectors.get_profile_counts(uid)
     except Exception as exc:
         return server_error(ERR_COUNTS, exc, logger=logger)
     try:
@@ -186,18 +186,6 @@ class UserDetailAPIView(APIView):
         with transaction.atomic():
             return super().dispatch(request, *args, **kwargs)
 
-    def handle_exception(self, exc):
-        """
-        El *handler* de DRF marca la transacció en curs per desfer-la (`set_rollback`, pensat per a `ATOMIC_REQUESTS`).
-        El DELETE no té transacció pròpia: a producció no hi ha cap bloc atòmic i no passa res; si n'hi ha un d'extern
-        (tests) no s'ha de deixar inservible per un 401/403 d'aquesta vista.
-        """
-        broken = connection.in_atomic_block and connection.needs_rollback
-        response = super().handle_exception(exc)
-        if self.request.method == 'DELETE' and connection.in_atomic_block and not broken:
-            connection.set_rollback(False)
-        return response
-
     def skip_rls_hook(self, request):
         """El DELETE no té transacció de petició: `delete_user` fixa el seu propi context de RLS (vegeu `apps/core/rls_hook.py`)."""
         return request.method == 'DELETE'
@@ -267,18 +255,15 @@ class UserDetailAPIView(APIView):
     @swagger_auto_schema(
         tags=['Users'],
         operation_description=(
-            "Elimina l'usuari: en una sola transacció, les seves dades de PostgreSQL i els fitxers d'R2 (avatar i "
-            "fotos) i, un cop confirmada, el compte de Firebase Auth. Si falla la transacció (R2 inclòs), 500 i no "
-            "s'esborra res; si falla Firebase, 500 amb les dades ja esborrades. En tots dos casos es pot repetir la "
-            "petició: és idempotent (204 si l'usuari ja no hi és). El client no ha d'esborrar el compte de Firebase: "
-            "només tanca la sessió local. \nRequereix autenticació i ser el mateix usuari."),
+            "Elimina l'usuari: les dades i els fitxers (avatar i fotos) en una sola transacció i, després, el compte "
+            "de Firebase Auth. Amb un 500 s'ha de tornar a cridar: les dades poden estar ja esborrades i només faltar "
+            "el compte. És idempotent: si l'usuari ja no té dades, també respon 204. El client no ha d'esborrar el "
+            "compte de Firebase: només tanca la sessió local. \nRequereix autenticació i ser el mateix usuari."),
         responses={204: SUCCESS_204_NO_CONTENT, 401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN,
-                   404: ERROR_404_USER_NOT_FOUND, 500: ERROR_500_INTERNAL_ERROR})
+                   500: ERROR_500_INTERNAL_ERROR})
     def delete(self, request, uid):
         try:
             services.delete_user(uid)
-        except services.UserNotFound:
-            return Response({'error': f'Usuari amb UID {uid} no trobat'}, status=status.HTTP_404_NOT_FOUND)
         except Exception as exc:                    # inclou `UserDeletionError`: el detall només va al log
             return server_error(ERR_DELETE_USER, exc, logger=logger)
         return Response(status=status.HTTP_204_NO_CONTENT)

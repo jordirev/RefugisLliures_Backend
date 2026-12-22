@@ -7,8 +7,8 @@ Aplica a **totes** les peticions. El client obté un ID token de Firebase Auth i
 ## Peces
 | Peça | Fitxer |
 |---|---|
-| Middleware Django | `apps/auth/middleware.py` (registrat a `refugis_lliures/settings.py:74`) |
-| Autenticació DRF | `apps/auth/authentication.py` (`REST_FRAMEWORK.DEFAULT_AUTHENTICATION_CLASSES`, `refugis_lliures/settings.py:158-160`) |
+| Middleware Django | `apps/auth/middleware.py` (registrat a `refugis_lliures/settings.py`) |
+| Autenticació DRF | `apps/auth/authentication.py` (`REST_FRAMEWORK.DEFAULT_AUTHENTICATION_CLASSES`, `refugis_lliures/settings.py`) |
 | Permisos | `apps/auth/permissions.py` + `rest_framework.permissions.IsAuthenticated` |
 | Hook de RLS (context per transacció) | `apps/core/rls_hook.py` (instal·lat a `CoreConfig.ready`, `apps/core/apps.py`) → `apps/core/rls.py: apply_context` |
 | Middleware d'errors del health | `apps/health/middleware.py` (`HealthDatabaseErrorMiddleware`, registrat després del d'auth) |
@@ -28,7 +28,7 @@ sequenceDiagram
     participant V as View
 
     C->>MW: HTTP request (+ Authorization?)
-    alt sense header i path exclòs (/api/health/, /api/refuges/*, /swagger/, /redoc/)
+    alt sense header i path exclòs (/api/health/, /api/refuges/*, /swagger*, /redoc/)
         MW-->>DRF: continua sense usuari
     else sense header i path NO exclòs
         MW-->>C: 401 {error:"No autenticat", message}
@@ -48,7 +48,7 @@ sequenceDiagram
         end
     end
     MW->>DRF: authenticate(request)
-    DRF->>DRF: si request.firebase_user existeix → reutilitza (no re-verifica)
+    DRF->>DRF: usuari del middleware, o 401 si hi ha un header no verificat (mai verifica)
     DRF->>DB: set_config('app.uid', 'app.is_admin', 'app.is_system'='false') local a la transacció (ATOMIC_REQUESTS)
     DRF->>P: has_permission(request, view)
     alt denegat
@@ -60,14 +60,14 @@ sequenceDiagram
 ```
 
 ## Passos
-1. **Exclusió per prefix** — `EXCLUDED_PATHS` (`apps/auth/middleware.py:20-25`) es compara amb `path.startswith` (`:98-103`). `/api/refuges/` inclou media, visits i renovations d'un refugi (`/api/refuges/<id>/renovations/`; `/api/renovations/…` no hi cau) **[FET]**.
-2. **Verificació** — `auth.verify_id_token(token)` (`:60`), sense `check_revoked` → `RevokedIdTokenError` (`:86`) no es pot donar **[INFERÈNCIA sobre l'SDK]**.
-3. **Atributs a la request** (`:63-77`): `request.firebase_user` (claims), `request.user_uid`, `request.user_claims` (= tot el token decodificat, inclosos custom claims), `request.user` (objecte `FirebaseUser` amb `uid`, `claims`, `is_authenticated=True`).
-4. **DRF** — `FirebaseAuthentication.authenticate` (`apps/auth/authentication.py:18-35`) reaprofita aquests atributs; si no hi són i hi ha header, verifica el token (`:38-70`).
-5. **Permisos** — el default és `AllowAny` (`refugis_lliures/settings.py:161-163`). Els que realment actuen:
+1. **Exclusió per prefix** — `EXCLUDED_PATHS` (`apps/auth/middleware.py`) es compara amb `path.startswith`. `/api/refuges/` inclou media, visits i renovations d'un refugi (`/api/refuges/<id>/renovations/`; `/api/renovations/…` no hi cau) **[FET]**.
+2. **Verificació** — `auth.verify_id_token(token)`, sense `check_revoked` → `RevokedIdTokenError` no es pot donar **[INFERÈNCIA sobre l'SDK]**.
+3. **Atributs a la request**: `request.firebase_user` (claims), `request.user_uid`, `request.user_claims` (= tot el token decodificat, inclosos custom claims), `request.user` (objecte `FirebaseUser` amb `uid`, `claims`, `is_authenticated=True`).
+4. **DRF** — `FirebaseAuthentication.authenticate` (`apps/auth/authentication.py`) retorna el `FirebaseUser` a partir d'aquests atributs; si no hi són i hi ha header (mal format en una ruta exclosa), 401 «Format del token invàlid». No verifica mai cap token.
+5. **Permisos** — el default és `IsAuthenticated` (`REST_FRAMEWORK` a `refugis_lliures/settings.py`). Els que realment actuen:
    - `IsAuthenticated` (DRF)
-   - `IsSameUser` — `kwargs['uid'] == request.user.uid` (`apps/auth/permissions.py:50-72`)
-   - `IsFirebaseAdmin` — `user_claims['role'] == 'admin'` (`:86-101`, helper `:10-21`)
+   - `IsSameUser` — `kwargs['uid'] == request.user.uid`; sense `uid` a la URL, denega (`apps/auth/permissions.py`)
+   - `IsFirebaseAdmin` — `is_firebase_admin(request)`, amb la mateixa regla que la RLS (`apps.core.rls_hook.is_admin_claims`)
    - (`IsMediaUploader` s'ha eliminat al chunk 2: la propietat del mitjà es comprova a `apps/refuges/services.py: delete_media`)
 6. **Context de RLS (hook)** **[FET]** — `CoreConfig.ready()` crida `rls_hook.install()`, que embolcalla `APIView.perform_authentication`: just **després** d'autenticar i **abans** de `check_permissions` (DRF crida `perform_authentication` → `check_permissions` a `initial()`), executa **una sola** sentència `SELECT set_config('app.uid', …, true), set_config('app.is_admin', …, true), set_config('app.is_system', 'false', true)` a la connexió `default`. Aplica a **totes** les vistes DRF (`APIView` i `@api_view`, incloses les de cache i les públiques; en una petició anònima `app.uid=''`).
    - `app.uid` = UID de l'usuari autenticat pel token verificat (`request.user.uid`; si la vista no autentica per DRF, `request.user_uid` del middleware). **Mai** d'una capçalera, query o cos.
@@ -82,9 +82,9 @@ sequenceDiagram
 ## Errors
 | Cas | Resposta |
 |---|---|
-| Sense token en ruta privada | 401 `{"error":"No autenticat","message":"Token d'autenticació no proporcionat"}` (`:45-46,105-110`) |
-| Token expirat | 401 `"Token expirat"` (`:82-84`) |
-| Token invàlid | 401 `"Token invàlid"` (`:90-92`) |
+| Sense token en ruta privada | 401 `{"error":"No autenticat","message":"Token d'autenticació no proporcionat"}` |
+| Token expirat | 401 `"Token expirat"` |
+| Token invàlid | 401 `"Token invàlid"` |
 | Altre error | 401 `"Error verificant el token"` **sense** el text de l'excepció (el detall — configuració, certificats, xarxa — no es retorna al client); al log només el tipus d'excepció **[FET]** |
 | Permís denegat | 403 (DRF) |
 
@@ -94,7 +94,7 @@ Com obtenir i enviar el token des del client, cURL o Swagger: [guides/client-aut
 ## Gotchas
 - Un token caducat a `GET /api/refuges/` (públic) retorna **401** en lloc de servir la resposta anònima **[FET]**.
 - `has_object_permission` no s'executa mai → vegeu [GOTCHAS.md](../GOTCHAS.md) #1.
-- El middleware ja **no registra l'UID** en verificar un token (log `debug` sense identificadors personals) ni retorna `str(e)` en el 401 d'error inesperat; `apps/auth/authentication.py` (DRF) retorna també un missatge genèric però encara registra `str(e)` al log ([TECH_DEBT.md](../TECH_DEBT.md) P11) **[FET]**.
+- El middleware ja **no registra l'UID** en verificar un token (log `debug` sense identificadors personals) ni retorna `str(e)` en el 401 d'error inesperat **[FET]**.
 - `request.user_uid` és la font de veritat de l'identitat a vistes i services; mai s'agafa l'UID del body. El mateix val per a la RLS: l'UID i el flag d'admin del context de Postgres surten només del token verificat.
 - Fora de les peticions HTTP (comandes com `process_yesterday_visits`, jobs, shell) **no hi ha hook**: el context s'ha de fixar amb `rls_context()` / `system_context()` (`apps/core/rls.py`); sense context `core.uid()` és `NULL` i `is_admin`/`is_system` són `false` **[FET sobre les funcions; INFERÈNCIA sobre l'efecte a les polítiques futures]**.
 
