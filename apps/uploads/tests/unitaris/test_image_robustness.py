@@ -133,5 +133,5 @@ def test_video_amb_massa_pixels_per_fotograma_no_arriba_a_descodificar_se(monkey
     assert exc.value.reason == 'invalid_type'                       # el rebutja ffmpeg, no Pillow (`processing_error`)
 
 
-def test_un_video_no_pot_superar_els_30_s_del_worker():
+def test_les_tres_crides_a_ffmpeg_no_arriben_als_30_s_del_worker():
     assert 3 * ips.FFMPEG_TIMEOUT_SECONDS < 30

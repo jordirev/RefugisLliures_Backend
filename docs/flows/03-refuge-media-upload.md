@@ -44,7 +44,7 @@ Les rutes d'`upload-intents` són a `apps/uploads/urls.py` (incloses des de `ref
 - **RLS**: privada. `intents_select`/`intents_update`: el propietari o el sistema; `intents_insert`: a nom propi, `pending` i, si porta `experience_id`, a una experiència pròpia (l'admin, a qualsevol); `intents_delete`: només el sistema (job de purga).
 - **Publicació** (`apps/uploads/services.py`): refugi i experiència → `INSERT` a **`refuges.refuge_media`** (`RefugeMedia`, amb `experience_id` si cal; PK = clau R2, `thumb_key`, `creator_uid`, `status`, mides, `blurhash`, `taken_at`, `rights_confirmed_at`); avatar → `users.user_avatars` via `accounts.services.update_avatar_metadata` ([flux 2](02-user-avatar.md)). RLS de `refuge_media`: tothom veu els `visible`; l'autor els seus; l'admin tot. **Ja no hi ha `media_metadata` a Firestore** ni `experiences.media_keys`: els mitjans nous surten a `GET /refuges/{id}/media/`, a `images_metadata` i al perfil (`uploaded_photos_keys`) (es tanquen el que eren GOTCHAS #42 i TECH_DEBT R3).
 - R2: `refugis-lliures/{refuge_id}/{uuid}.webp` (imatge, 2048 px de costat llarg) + `{uuid}_thumb.webp` (400 px); vídeo `{uuid}.mp4|.mov|.webm` + `{uuid}_thumb.webp` (pòster). Les claus són **UUID** (no previsibles; el nom original no s'usa mai). Temporals: `quarantine/{upload_id}`. Evidència retinguda: `moderation-hold/...`. `status ∈ visible | hidden_pending_review | removed`; `taken_at` (DateTimeOriginal de l'EXIF) es desa només a la fila, al fitxer publicat no hi ha cap metadada.
-- **Bloqueig per moderació (PostgreSQL, chunk 9)** **[FET]**: la comprovació de hashes és `moderation.fn_hash_match` (taula il·legible per a `app`; es carrega amb `load_hash_blocklist`, [guia](../guides/hash-blocklist.md)). Una coincidència desa primer l'evidència a `moderation-hold/<upload_id>` (sense l'UID, D41): els **bytes que han coincidit**, no una còpia de `quarantine/`, que el client encara podria substituir amb la URL PUT. Després, bloqueig de l'usuari i, en una transacció (`apps.moderation.services.register_upload_block`), denúncia automàtica `legal_hold`, avís `account_blocked` i auditoria `legal_hold` a `audit.audit_logs`. Si desar-ho falla, es registra i no trenca la confirmació; si el que falla és l'evidència, `quarantine/` no s'esborra (hi queda fins al lifecycle d'1 dia). Ja no queda res d'aquest flux a Firestore.
+- **Bloqueig per moderació (PostgreSQL, chunk 9)** **[FET]**: la comprovació de hashes és `moderation.fn_hash_match` (taula il·legible per a `app`; es carrega amb `load_hash_blocklist`, [guia](../guides/hash-blocklist.md)). Una coincidència bloqueja l'usuari (si això falla, res no s'esborra i un reintent la torna a detectar) i desa l'evidència a `moderation-hold/<upload_id>` (sense l'UID, D41): els **bytes que han coincidit**, no una còpia de `quarantine/`, que el client encara podria substituir amb la URL PUT. Després, en una transacció (`apps.moderation.services.register_upload_block`), denúncia automàtica `legal_hold`, avís `account_blocked` i auditoria `legal_hold` a `audit.audit_logs`. Si desar-ho falla, es registra i no trenca la confirmació; si el que falla és l'evidència, `quarantine/` no s'esborra (hi queda fins al lifecycle d'1 dia). Ja no queda res d'aquest flux a Firestore.
 
 ## Diagrama — pujada directa
 
@@ -82,8 +82,9 @@ sequenceDiagram
         end
         SV->>MS: check(sha256, pHash)
         alt coincidència
+            SV->>DB: bloquejar usuari
             SV->>R2: PUT moderation-hold/<upload_id> (els bytes que han coincidit)
-            SV->>DB: bloquejar usuari · denúncia CSAM, avís i auditoria → moderation_blocked; la resta del lot no es processa
+            SV->>DB: denúncia CSAM, avís i auditoria → moderation_blocked; la resta del lot no es processa
         end
         SV->>R2: PUT {uuid}.webp + {uuid}_thumb.webp
         SV->>DB: savepoint · INSERT refuge_media (o avatar) · SET CONSTRAINTS ALL IMMEDIATE

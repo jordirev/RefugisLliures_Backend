@@ -404,13 +404,14 @@ def _handle_moderation_block(uid: str, data: bytes, declared_content_type: Optio
     """
     hold_key = r2_media_service.moderation_hold_key(upload_id)
     service = r2_media_service.get_refugi_media_service()
+    # Primer de tot: si falla, l'intent segueix `pending` amb el fitxer a `quarantine/` i un reintent ho torna a detectar
+    account_services.set_blocked(uid, True, reason='moderation_hash_match')
     try:
         service.put_bytes(hold_key, data, normalize_content_type(declared_content_type) or 'application/octet-stream')
         _discard_quarantine(service, r2_media_service.quarantine_key(upload_id))
     except Exception:
         logger.exception("Error desant l'evidència de moderació: només queda a quarantine/%s (1 dia)", upload_id)
 
-    account_services.set_blocked(uid, True, reason='moderation_hash_match')
     try:
         with transaction.atomic():
             moderation_services.register_upload_block(

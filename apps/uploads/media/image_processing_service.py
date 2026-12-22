@@ -70,7 +70,7 @@ REASON_MODERATION_BLOCKED = 'moderation_blocked'
 FAILURE_REASONS = (REASON_MISSING_OBJECT, REASON_TOO_LARGE, REASON_INVALID_TYPE,
                    REASON_PROCESSING_ERROR, REASON_MODERATION_BLOCKED)
 
-# Per crida; un vídeo en fa tres (comprovació, remux i pòster) i ha d'acabar abans dels 30 s de gunicorn i de la BD
+# Per crida; un vídeo en fa tres (comprovació, remux i pòster) i juntes no poden arribar als 30 s de gunicorn i de la BD
 FFMPEG_TIMEOUT_SECONDS = 8
 
 # Brands ISO-BMFF (caixa ftyp)

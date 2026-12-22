@@ -2,9 +2,11 @@
 Confirmació de pujades quan alguna cosa falla a mig camí: R2 sense xarxa, petició que no arriba al COMMIT, coincidència
 amb la llista de hashes dins d'un lot, error de SQL a la moderació i dos avatars alhora.
 """
+from unittest.mock import patch
+
 import pytest
 from botocore.exceptions import EndpointConnectionError
-from django.db import connection
+from django.db import DatabaseError, connection
 from django.test import TestCase
 
 from apps.core.rls import rls_context
@@ -98,6 +100,17 @@ def test_si_no_es_pot_desar_l_evidencia_l_original_es_conserva(client, world, r2
     r2store.fail_put_for = (upload_id,)
     assert_failed(confirm(client, [upload_id]), upload_id, 'moderation_blocked')
     assert is_blocked() is True and r2store.keys() == [f'quarantine/{upload_id}']
+
+
+def test_si_no_es_pot_bloquejar_l_usuari_no_es_perd_res_i_es_torna_a_detectar(client, world, r2store, moderation):
+    """La vista respon 500 però la transacció fa COMMIT: l'original no es pot haver programat per esborrar."""
+    moderation.check.return_value = BLOCK
+    upload_id = new_png(client, r2store, world)
+    with patch('apps.uploads.services.account_services.set_blocked', side_effect=DatabaseError('x')):
+        assert confirm(client, [upload_id]).status_code == 500
+    assert f'quarantine/{upload_id}' in r2store.store and intent_row(upload_id)['status'] == 'pending'
+    assert_failed(confirm(client, [upload_id]), upload_id, 'moderation_blocked')
+    assert is_blocked() is True
 
 
 # ---------- lot amb una coincidència ----------
