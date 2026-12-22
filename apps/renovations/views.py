@@ -7,7 +7,7 @@ les excepcions de domini a HTTP. El context de RLS el fixa el hook d'`apps/core/
 Permisos (gotcha 15): `IsAuthenticated, HasProfile` a tot; l'**escriptura de contingut** (`POST /renovations/`,
 `PATCH /renovations/{id}/`, unir-se) exigeix a més `IsNotBlocked` i `IsAgeConfirmed` (decisió del PO, 26/10). Els
 `GET` i els `DELETE` (esborrar la reforma pròpia, sortir-ne o expulsar algú) no: un usuari bloquejat pot llegir i
-esborrar el que és seu. Es decideix per mètode a `get_permissions()`.
+esborrar el que és seu. Es decideix per mètode (`ContentWritePermissionsMixin`).
 """
 import logging
 
@@ -18,7 +18,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.auth.permissions import HasProfile, IsAgeConfirmed, IsNotBlocked
+from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile
 from apps.core.swagger.error_responses import (
     ERROR_400_ALREADY_PARTICIPANT,
     ERROR_400_CREATOR_CANNOT_JOIN,
@@ -71,15 +71,6 @@ ERR_DELETE = 'Error de base de dades en esborrar la reforma'
 ERR_JOIN = 'Error de base de dades en afegir el participant'
 ERR_LEAVE = 'Error de base de dades en treure el participant'
 
-READ_PERMISSIONS = (IsAuthenticated, HasProfile)
-WRITE_PERMISSIONS = (IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed)
-
-
-def _permissions(request, write_methods):
-    """Permisos de lectura, o d'escriptura de contingut si el mètode és d'`write_methods`."""
-    classes = WRITE_PERMISSIONS if request.method in write_methods else READ_PERMISSIONS
-    return [cls() for cls in classes]
-
 
 def _json(renovation, http_status=status.HTTP_200_OK):
     return Response(RenovationSerializer(renovation).data, status=http_status)
@@ -107,11 +98,10 @@ def _truthy(value) -> bool:
 
 # ========== /renovations/ ==========
 
-class RenovationListAPIView(APIView):
+class RenovationListAPIView(ContentWritePermissionsMixin, APIView):
     """GET: reformes vigents (`fin_date >= avui`); POST: crea una reforma (bloquejats i menors no)."""
-
-    def get_permissions(self):
-        return _permissions(self.request, write_methods=('POST',))
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('POST',)
 
     @swagger_auto_schema(
         tags=TAGS,
@@ -152,11 +142,10 @@ class RenovationListAPIView(APIView):
 
 # ========== /renovations/{id}/ ==========
 
-class RenovationAPIView(APIView):
+class RenovationAPIView(ContentWritePermissionsMixin, APIView):
     """GET: detall; PATCH: edita (només el creador); DELETE: esborra (només el creador)."""
-
-    def get_permissions(self):
-        return _permissions(self.request, write_methods=('PATCH',))
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('PATCH',)
 
     @swagger_auto_schema(
         tags=TAGS, operation_description='Obté una reforma (també les acabades).', manual_parameters=[_id_param()],
@@ -215,11 +204,10 @@ class RenovationAPIView(APIView):
 
 # ========== /renovations/{id}/participants/ ==========
 
-class RenovationParticipantsAPIView(APIView):
+class RenovationParticipantsAPIView(ContentWritePermissionsMixin, APIView):
     """POST: l'usuari autenticat s'uneix a la reforma (bloquejats i menors no)."""
-
-    def get_permissions(self):
-        return _permissions(self.request, write_methods=('POST',))
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('POST',)
 
     @swagger_auto_schema(
         tags=TAGS, operation_description="Afegeix l'usuari autenticat com a participant (el creador no pot; un "

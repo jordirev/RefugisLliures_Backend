@@ -154,3 +154,19 @@ class IsAgeConfirmed(permissions.BasePermission):
                 "Cal confirmar l'edat abans de pujar o denunciar contingut."
             ))
         return True
+
+
+class ContentWritePermissionsMixin:
+    """
+    Decisió del PO (26/10): tota escriptura de contingut (`write_methods`) exigeix, a més de `permission_classes`,
+    `IsNotBlocked` i `IsAgeConfirmed` (GOTCHAS #15: `HasProfile` abans). GET i DELETE no: un usuari bloquejat o sense
+    edat confirmada pot llegir i esborrar el seu contingut (RGPD). La vista declara `permission_classes` i, si cal,
+    `write_methods`.
+    """
+    write_methods = ('POST', 'PUT', 'PATCH')
+
+    def get_permissions(self):
+        classes = list(self.permission_classes)
+        if self.request is not None and self.request.method in self.write_methods:
+            classes += [IsNotBlocked, IsAgeConfirmed]
+        return [permission() for permission in classes]
