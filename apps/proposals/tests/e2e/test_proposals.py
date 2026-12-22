@@ -296,7 +296,7 @@ def test_validacio_per_accio(author, body, field):
     {'departement': 'x' * 256}, {'info_comp': {'cheminee': 2}}, {'info_comp': {'wifi': 1}}, {'info_comp': [1]},
     {'links': 'https://seed.invalid'}, {'links': None}, {'links': ['no-es-url']}, {'links': ['ftp://seed.invalid/x']},
     {'links': ['javascript:alert(1)']}, {'links': ['https://seed.invalid/x', 'https://seed.invalid/x']},
-    {'links': ['https://seed.invalid/' + 'x' * 2028]}, {'description': 'à' * 31_000},
+    {'links': ['https://seed.invalid/' + 'x' * 2028]}, {'description': 'à' * 10_001},
     {'id': UNKNOWN}, {'visitors': ['x']}, {'images_metadata': []}, {'modified_at': '2020-01-01'}, {'remarque': 'x'},
 ], ids=lambda fields: ascii(fields)[:45])
 def test_validacio_del_payload(author, fields):
@@ -311,7 +311,7 @@ def test_limits_acceptats(author, admin, anonymous):
     link = f'https://seed.invalid/{token}/'
     payload = new_payload(
         name=seed_name(token).ljust(255, 'ñ'), altitude=8848, places=2 ** 31 - 1, region='x' * 255, condition=0,
-        departement='à' * 255, links=[link.ljust(2048, 'x')], description='à' * 28_500)
+        departement='à' * 255, links=[link.ljust(2048, 'x')], description='à' * 10_000)
     proposal = propose(author, 'create', payload=payload, comment='é' * 4000)
     approve(admin, proposal)
     refuge = detail(anonymous, mine(author)[proposal['id']]['refuge_id'])
