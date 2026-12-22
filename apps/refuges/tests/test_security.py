@@ -32,7 +32,7 @@ def _denied(stmt):
                 cur.execute(stmt)
 
 
-# ---------- permission_classes explícits (el default global és AllowAny) ----------
+# ---------- permission_classes explícits ----------
 
 @pytest.mark.views
 @pytest.mark.parametrize('view,perm', [

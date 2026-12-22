@@ -1,24 +1,19 @@
 """
 Permisos personalitzats per a l'API
 """
-import logging
-logger = logging.getLogger(__name__)
 from rest_framework import permissions
+
+from apps.core.rls_hook import is_admin_claims
+
 
 # Helper per a comprovar si l'usuari és admin
 def is_firebase_admin(request):
     """
     Comprova si l'usuari autenticat és un administrador mitjançant custom claims
     """
-    # Obté els custom claims de l'usuari
-    user_claims = getattr(request, 'user_claims', {})
-    if not user_claims:
-        # Intenta obtenir-los de l'objecte user si no estan a request
-        user_claims = getattr(request.user, 'claims', {})
-    
-    # Comprova si l'usuari té el custom claim 'role' amb valor 'admin'
-    return user_claims.get('role') == 'admin'
-
+    # Els claims del middleware o, si no hi són, els de l'objecte user
+    claims = getattr(request, 'user_claims', None) or getattr(request.user, 'claims', None)
+    return is_admin_claims(claims)
 
 
 class IsSameUser(permissions.BasePermission):
@@ -35,15 +30,9 @@ class IsSameUser(permissions.BasePermission):
         if not request.user or not hasattr(request.user, 'is_authenticated') or not request.user.is_authenticated:
             return False
         
-        # Obté el UID del paràmetre de la URL
+        # Sense UID a la URL no hi ha res amb què comparar: es denega
         url_uid = view.kwargs.get('uid')
-        
-        # Si no hi ha UID a la URL (per exemple, en endpoints de col·lecció), permet l'accés
-        if not url_uid:
-            return True
-        
-        # Comprova que l'UID de la URL coincideix amb l'UID de l'usuari autenticat
-        return url_uid == request.user.uid
+        return bool(url_uid) and url_uid == request.user.uid
 
 
 class IsFirebaseAdmin(permissions.BasePermission):
@@ -99,7 +88,7 @@ _UNSET = object()
 def _request_account(request):
     """
     Usuari (`UserAccount` o `None`) de la petició, llegit **una sola vegada** per petició encara que hi hagi
-    `HasProfile` + `IsNotBlocked` + `IsAgeConfirmed` (§7.3.6). La cau viu a l'objecte `request`, no a Redis.
+    `HasProfile` + `IsNotBlocked` + `IsAgeConfirmed` (§7.3.6). La cau viu a l'objecte `request`.
     """
     uid = _request_uid(request)
     cached = getattr(request, '_account_cache', _UNSET)

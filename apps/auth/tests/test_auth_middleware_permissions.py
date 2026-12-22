@@ -306,79 +306,15 @@ class TestFirebaseAuthentication:
         
         assert 'Format del token invàlid' in str(exc_info.value)
     
-    @patch('apps.auth.authentication.auth.verify_id_token')
-    def test_authenticate_valid_token(self, mock_verify, api_request_factory, valid_token, decoded_token):
-        """Test que autentica correctament amb token vàlid"""
-        mock_verify.return_value = decoded_token
-        
-        auth_backend = FirebaseAuthentication()
-        request = api_request_factory.get('/api/users/')
-        request.META['HTTP_AUTHORIZATION'] = f'Bearer {valid_token}'
-        
-        result = auth_backend.authenticate(request)
-        
-        assert result is not None
-        user, token = result
-        assert user.uid == 'test_uid_12345'
-        assert user.is_authenticated is True
-        assert token == decoded_token
-        mock_verify.assert_called_once_with(valid_token)
-    
-    @patch('apps.auth.authentication.auth.verify_id_token')
-    def test_authenticate_expired_token(self, mock_verify, api_request_factory, expired_token):
-        """Test que llança excepció amb token expirat"""
-        mock_verify.side_effect = auth.ExpiredIdTokenError('Token expired', Exception('cause'))
-        
-        auth_backend = FirebaseAuthentication()
-        request = api_request_factory.get('/api/users/')
-        request.META['HTTP_AUTHORIZATION'] = f'Bearer {expired_token}'
-        
-        with pytest.raises(exceptions.AuthenticationFailed) as exc_info:
-            auth_backend.authenticate(request)
-        
-        assert 'Token expirat' in str(exc_info.value)
-    
-    @patch('apps.auth.authentication.auth.verify_id_token')
-    def test_authenticate_revoked_token(self, mock_verify, api_request_factory, valid_token):
-        """Test que llança excepció amb token revocat"""
-        mock_verify.side_effect = auth.RevokedIdTokenError('Token revoked')
-        
-        auth_backend = FirebaseAuthentication()
+    def test_authenticate_token_no_verificat_pel_middleware(self, api_request_factory, valid_token):
+        """Un token ben format que el middleware no ha verificat mai no autentica"""
         request = api_request_factory.get('/api/users/')
         request.META['HTTP_AUTHORIZATION'] = f'Bearer {valid_token}'
         
         with pytest.raises(exceptions.AuthenticationFailed) as exc_info:
-            auth_backend.authenticate(request)
+            FirebaseAuthentication().authenticate(request)
         
-        assert 'Token revocat' in str(exc_info.value)
-    
-    @patch('apps.auth.authentication.auth.verify_id_token')
-    def test_authenticate_invalid_token(self, mock_verify, api_request_factory, invalid_token):
-        """Test que llança excepció amb token invàlid"""
-        mock_verify.side_effect = auth.InvalidIdTokenError('Invalid token')
-        
-        auth_backend = FirebaseAuthentication()
-        request = api_request_factory.get('/api/users/')
-        request.META['HTTP_AUTHORIZATION'] = f'Bearer {invalid_token}'
-        
-        with pytest.raises(exceptions.AuthenticationFailed) as exc_info:
-            auth_backend.authenticate(request)
-        
-        assert 'Token invàlid' in str(exc_info.value)
-    
-    @patch('apps.auth.authentication.auth.verify_id_token')
-    def test_authenticate_generic_exception(self, mock_verify, api_request_factory, valid_token):
-        """Test que llança excepció amb error genèric"""
-        mock_verify.side_effect = Exception('Generic error')
-        
-        auth_backend = FirebaseAuthentication()
-        request = api_request_factory.get('/api/users/')
-        request.META['HTTP_AUTHORIZATION'] = f'Bearer {valid_token}'
-        
-        with pytest.raises(exceptions.AuthenticationFailed) as exc_info:
-            auth_backend.authenticate(request)
-        
-        assert 'Error verificant el token' in str(exc_info.value)
+        assert 'Format del token invàlid' in str(exc_info.value)
     
     def test_authenticate_header(self, api_request_factory):
         """Test que retorna el header WWW-Authenticate correcte"""
@@ -439,7 +375,7 @@ class TestIsSameUser:
         assert result is False
     
     def test_has_permission_no_uid_in_url(self, api_request_factory, mock_firebase_user, mock_view):
-        """Test que permet accés quan no hi ha UID a la URL"""
+        """Test que denega l'accés quan no hi ha UID a la URL"""
         permission = IsSameUser()
         request = api_request_factory.get('/api/users/')
         request.user = mock_firebase_user
@@ -447,18 +383,8 @@ class TestIsSameUser:
         
         result = permission.has_permission(request, mock_view)
         
-        assert result is True
-    
-    def test_has_permission_authenticated_collection_endpoint(self, api_request_factory, mock_firebase_user, mock_view):
-        """Test que permet accés a endpoints de col·lecció si està autenticat"""
-        permission = IsSameUser()
-        request = api_request_factory.get('/api/users/')
-        request.user = mock_firebase_user
-        mock_view.kwargs = {}  # Sense UID
-        
-        result = permission.has_permission(request, mock_view)
-        
-        assert result is True
+        assert result is False
+
 
 class TestPermissionsExtended:
     """Tests per a totes les classes de permisos"""

@@ -1,74 +1,40 @@
 """
-Backend d'autenticació personalitzat per a Firebase Auth
+Autenticació de Django REST Framework amb Firebase Auth
 """
-import logging
 from rest_framework import authentication
 from rest_framework import exceptions
-from firebase_admin import auth
 
-logger = logging.getLogger(__name__)
+
+class FirebaseUser:
+    """Usuari mínim compatible amb DRF, construït només a partir d'un token verificat."""
+    is_authenticated = True
+    is_active = True
+    is_anonymous = False
+
+    def __init__(self, uid, claims):
+        self.uid = uid
+        self.claims = claims
 
 
 class FirebaseAuthentication(authentication.BaseAuthentication):
     """
-    Classe d'autenticació personalitzada per a Django REST Framework
-    que verifica tokens JWT de Firebase Auth
+    Passa a DRF l'usuari que ja ha verificat `FirebaseAuthenticationMiddleware`, l'únic lloc on es verifica el token.
     """
-    
+
     def authenticate(self, request):
         """
-        Autentica la request utilitzant el token JWT de Firebase
-        
         Returns:
-            tuple: (user, token) si l'autenticació té èxit, None en cas contrari
+            tuple: (user, claims) si el middleware ha verificat el token; None si no hi ha header Authorization
         """
-        # Si ja hem verificat el token al middleware, utilitza aquesta informació
-        if hasattr(request, 'firebase_user') and hasattr(request, 'user_uid'):
-            # Crea un objecte d'usuari simple amb la informació del token
-            user_claims = getattr(request, 'user_claims', {})
-            user = type('FirebaseUser', (), {
-                'uid': request.user_uid,
-                'is_authenticated': True,
-                'is_anonymous': False,
-                'claims': user_claims,
-            })()
-            return (user, request.firebase_user)
-        
-        # Si no hi ha informació del middleware, intenta verificar el token aquí
-        auth_header = request.META.get('HTTP_AUTHORIZATION', '')
-        
-        if not auth_header:
-            return None
-        
-        token_parts = auth_header.split()
-        if len(token_parts) != 2 or token_parts[0].lower() != 'bearer':
+        claims = getattr(request, 'firebase_user', None)
+        if claims is not None:
+            return FirebaseUser(request.user_uid, claims), claims
+
+        # Header present però no verificat (mal format en una ruta exclosa del middleware): mai com a anònim.
+        if request.META.get('HTTP_AUTHORIZATION'):
             raise exceptions.AuthenticationFailed('Format del token invàlid')
-        
-        token = token_parts[1]
-        
-        try:
-            decoded_token = auth.verify_id_token(token)
-            
-            # Crea un objecte d'usuari amb la informació del token
-            user = type('FirebaseUser', (), {
-                'uid': decoded_token.get('uid'),
-                'is_authenticated': True,
-                'is_anonymous': False,
-                'claims': decoded_token,
-            })()
-            
-            return (user, decoded_token)
-            
-        except auth.ExpiredIdTokenError:
-            raise exceptions.AuthenticationFailed('Token expirat')
-        except auth.RevokedIdTokenError:
-            raise exceptions.AuthenticationFailed('Token revocat')
-        except auth.InvalidIdTokenError:
-            raise exceptions.AuthenticationFailed('Token invàlid')
-        except Exception as e:
-            logger.error(f"Error verificant token: {str(e)}")
-            raise exceptions.AuthenticationFailed('Error verificant el token')
-    
+        return None
+
     def authenticate_header(self, request):
         """
         Retorna el valor del header WWW-Authenticate en cas d'error d'autenticació
