@@ -54,6 +54,8 @@ MEDIA_TYPE_IMAGE = 'image'
 MEDIA_TYPE_VIDEO = 'video'
 
 ALLOWED_IMAGE_CONTENT_TYPES = ('image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif')
+# Pillow només prova aquests descodificadors (MPO: el JPEG amb una segona imatge incrustada); la resta ni s'executen
+PILLOW_FORMATS = ('JPEG', 'PNG', 'WEBP') + (('HEIF',) if HEIF_SUPPORTED else ())
 ALLOWED_VIDEO_CONTENT_TYPES = ('video/mp4', 'video/quicktime', 'video/webm')
 CONTENT_TYPE_ALIASES = {'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg'}
 
@@ -266,7 +268,7 @@ def compute_blurhash(img: Image.Image) -> Optional[str]:
         small = img.convert('RGB')
         small.thumbnail((32, 32), Image.Resampling.BILINEAR)
         width, height = small.size
-        pixels = list(small.getdata())
+        pixels = list(small.get_flattened_data())
         rows = [[list(pixels[y * width + x]) for x in range(width)] for y in range(height)]
         return blurhash.encode(rows, components_x=4, components_y=3)
     except Exception as e:
@@ -285,9 +287,9 @@ def _open_image(data: bytes) -> Image.Image:
     with warnings.catch_warnings():
         warnings.simplefilter('error', Image.DecompressionBombWarning)
         try:
-            with Image.open(io.BytesIO(data)) as probe:
+            with Image.open(io.BytesIO(data), formats=PILLOW_FORMATS) as probe:
                 probe.verify()
-            img = Image.open(io.BytesIO(data))
+            img = Image.open(io.BytesIO(data), formats=PILLOW_FORMATS)
             img.load()
         except (Image.DecompressionBombError, Image.DecompressionBombWarning):
             raise MediaRejected(REASON_TOO_LARGE, "Imatge amb massa píxels")
@@ -431,7 +433,7 @@ def process_video(data: bytes) -> ProcessedMedia:
             main_bytes = fh.read()
 
     try:
-        frame = Image.open(io.BytesIO(poster.stdout))
+        frame = Image.open(io.BytesIO(poster.stdout), formats=('PNG',))
         frame.load()
         clean = _strip_metadata(frame)
         return ProcessedMedia(

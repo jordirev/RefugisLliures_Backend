@@ -1,7 +1,7 @@
 # Eines de test i cobertura (local i CI); producció només instal·la requirements.txt
 -r requirements.txt
 
-pytest==8.4.2
+pytest==9.0.3
 pytest-cov==7.0.0
 pytest-django==4.11.1
 coverage==7.10.7
