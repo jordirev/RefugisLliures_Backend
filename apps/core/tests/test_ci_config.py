@@ -25,7 +25,7 @@ def workflow():
 def test_workflow_s_executa_tambe_a_la_branca_migration(workflow):
     on = workflow.get('on', workflow.get(True))
     assert 'migration' in on['push']['branches']
-    assert 'migration' in on['pull_request']['branches']
+    assert 'pull_request' in on and not (on['pull_request'] or {}).get('branches')      # també PR encadenades
     assert 'develop' in on['push']['branches'] and 'main' in on['push']['branches']
 
 
