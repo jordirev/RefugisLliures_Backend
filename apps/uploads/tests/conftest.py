@@ -20,7 +20,7 @@ def moderation():
     """La moderació automàtica (`ModerationService.check`) es mocka: per defecte `blocked=False`; es pot fer bloquejar amb
     `moderation.check.return_value = ModerationResult(True, ...)`. La denúncia, l'avís i l'auditoria del bloqueig són a
     PostgreSQL (`apps.moderation`) i es comproven contra la BD (els tests amb la llista de hashes real són a
-    `apps/moderation/tests/test_upload_block.py`)."""
+    `apps/moderation/tests/integracio/test_upload_block.py`)."""
     from apps.moderation.moderation_service import ModerationResult
     check = MagicMock(return_value=ModerationResult(False))
     with patch('apps.moderation.moderation_service.ModerationService.check', check):

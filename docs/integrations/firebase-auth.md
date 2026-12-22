@@ -35,7 +35,7 @@ Variables (només noms): `FIREBASE_SERVICE_ACCOUNT_KEY`, `RENDER`, `PRODUCTION`,
 - **Guarda (`_initialize_firebase_emulator`)** **[FET]**: l'emulador accepta tokens sense signatura (qui en controli el host pot fer-se passar per qualsevol usuari, admin inclòs), així que `initialize_firebase()` **llança `ValueError` i Django no arrenca** (`FirebaseAuthConfig.ready`) si:
   - s'executa en una plataforma gestionada: `RENDER`, `PRODUCTION` (booleans `true`/`1`/`yes`/`on`, sense distingir majúscules) o qualsevol de `K_SERVICE`, `K_REVISION` (Cloud Run), `CLOUD_RUN_JOB`, `RENDER_SERVICE_ID` (només cal que estiguin definides); o
   - el host de `FIREBASE_AUTH_EMULATOR_HOST` no és local: només `localhost`, `127.0.0.1`, `::1` o `host.docker.internal` (admet `host:port`, `[::1]:9099` i URLs amb esquema).
-  `CI=true` **no** bloqueja l'emulador (els e2e poden córrer-hi) **[FET]**. Tests: `apps/auth/tests/test_security_emulator_guard.py`. Tot i la guarda, no definiu mai `FIREBASE_AUTH_EMULATOR_HOST` a Render, Cloud Run ni Actions.
+  `CI=true` **no** bloqueja l'emulador (els e2e poden córrer-hi) **[FET]**. Tests: `apps/auth/tests/unitaris/test_security_emulator_guard.py`. Tot i la guarda, no definiu mai `FIREBASE_AUTH_EMULATOR_HOST` a Render, Cloud Run ni Actions.
 - Els tests continuen sense inicialitzar Firebase (`TESTING`/`pytest`) encara que la variable existeixi.
 - Els e2e locals (`scripts/e2e/`, orquestrador) usen aquest emulador amb tokens d'usuari normal i d'admin (claim `role: 'admin'`); com es creen és responsabilitat d'aquells scripts **[NO VERIFICAT]**.
 

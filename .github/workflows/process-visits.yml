@@ -19,23 +19,37 @@ jobs:
         with:
           python-version: '3.14'
       
+      - name: Install system dependencies (GDAL for GeoDjango)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin libgdal-dev
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       
       - name: Process yesterday visits
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+        env: &django
           FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
-          DATABASE_URL_APP: ${{ secrets.DATABASE_URL_APP }}   # visitats a users.user_visited_refuges (chunk 3)
+          DATABASE_URL_APP: ${{ secrets.DATABASE_URL_APP }}
           DJANGO_SETTINGS_MODULE: refugis_lliures.settings
           PRODUCTION: 'true'
-        run: |
-          python manage.py process_yesterday_visits --verbosity=1
-      
-      - name: Log completion
-        run: echo "✅ Process visits completed at $(date)"
+        run: python manage.py process_yesterday_visits --verbosity=1
+
+      # Esborren dades caducades de producció: apagades fins que es creï la variable de repositori PURGES_ENABLED=true.
+      # Cada una és un pas a part perquè la fallada d'una no aturi les altres.
+      - name: Purge expired upload intents
+        if: ${{ !cancelled() && vars.PURGES_ENABLED == 'true' }}
+        env: *django
+        run: python manage.py purge_upload_intents
+
+      - name: Purge expired audit logs
+        if: ${{ !cancelled() && vars.PURGES_ENABLED == 'true' }}
+        env: *django
+        run: python manage.py purge_audit_logs
+
+      - name: Purge expired reports and notices
+        if: ${{ !cancelled() && vars.PURGES_ENABLED == 'true' }}
+        env: *django
+        run: python manage.py purge_moderation

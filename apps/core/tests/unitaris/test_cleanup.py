@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from django.conf import settings
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 
 FORBIDDEN_MODULES = (
     'google.cloud.firestore', 'firebase_admin.firestore', 'api.services.firestore_service',
