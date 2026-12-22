@@ -13,7 +13,7 @@ from apps.core.rls import rls_context
 from apps.moderation.moderation_service import ModerationResult
 from apps.uploads.tests.helpers import (
     avatar_row, intent_row, make_avatar, make_intent, make_jpeg_with_gps, make_png, refuge_media_rows, sql)
-from apps.uploads.tests.test_views_confirm import assert_failed, confirm, create_intent, published_keys
+from apps.uploads.tests.integracio.test_views_confirm import assert_failed, confirm, create_intent, published_keys
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
