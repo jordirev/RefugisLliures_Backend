@@ -9,13 +9,11 @@ from apps.core.seeding import mentions_seed_refuge, seed_id, seed_uid
 REQUIRES = ('core',)
 
 CLEANUP = [
-    # L'actor pot ser NULL (sistema, o CSAM desvinculada en esborrar l'usuari): també es mira l'objecte de l'acció. Una
-    # pujada bloquejada només porta l'id de la pujada, que surt a la clau de la seva denúncia.
+    # L'actor pot ser NULL (sistema, o CSAM desvinculada en esborrar l'usuari): també es mira l'objecte de l'acció.
+    # Les de les pujades bloquejades les esborra `apps/moderation/seeds.py`.
     ('audit.audit_logs',
      'starts_with(actor_uid, %(uid)s) OR starts_with(subject_uid, %(uid)s) OR starts_with(id::text, %(id)s) '
-     f"OR {mentions_seed_refuge('target_id')} OR {mentions_seed_refuge('metadata::text')} "
-     "OR (target_type = 'upload' AND EXISTS (SELECT 1 FROM moderation.media_reports r "
-     'WHERE starts_with(r.media_creator_uid, %(uid)s) AND position(target_id in r.media_key) > 0))'),
+     f"OR {mentions_seed_refuge('target_id')} OR {mentions_seed_refuge('metadata::text')}"),
 ]
 
 

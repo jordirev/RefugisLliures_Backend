@@ -10,6 +10,11 @@ REQUIRES = ('refuges',)
 
 HASH_SOURCE = 'seed'
 CLEANUP = [
+    # L'auditoria d'una pujada bloquejada només porta l'id de la pujada, que surt a la clau de la seva denúncia: s'ha
+    # d'esborrar abans que la denúncia.
+    ('audit.audit_logs',
+     "target_type = 'upload' AND EXISTS (SELECT 1 FROM moderation.media_reports r "
+     'WHERE starts_with(r.media_creator_uid, %(uid)s) AND position(target_id in r.media_key) > 0)'),
     ('moderation.moderation_notices', 'starts_with(user_uid, %(uid)s)'),
     # `media_key`: una denúncia `legal_hold` sobreviu a l'esborrat de l'usuari i del refugi, que queden a NULL.
     ('moderation.media_reports',

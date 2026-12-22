@@ -6,6 +6,7 @@ from django.core.management import call_command
 from django.db import connections
 
 from apps.accounts.models import UserAccount
+from apps.audit.models import AuditLog
 from apps.core import seeding
 from apps.moderation.models import MediaReport
 from apps.refuges.models import Refuge
@@ -91,6 +92,19 @@ def test_el_cleanup_recull_el_que_han_creat_les_peticions(before):
         cur.execute('DELETE FROM refuges.refuges WHERE id = %s', [seeding.seed_id('llac')])
     _flush_constraints()
     assert MediaReport.objects.using('migrator').filter(reporter=None, refuge=None).exists()
+    seeding.cleanup()
+    assert seeding.fingerprint() == before
+
+
+def test_el_cleanup_recull_l_auditoria_d_una_pujada_bloquejada(before):
+    """Només hi surt l'id de la pujada: cap UID ni refugi. La relaciona amb l'usuari la clau de la seva denúncia."""
+    seeding.load(['core'])
+    upload_id = '01a29faf-6f0a-7b3e-985c-249d5d587ac0'
+    MediaReport.objects.using('migrator').create(
+        media_key=f'moderation-hold/{upload_id}', reason='child_sexual_abuse', legal_hold=True, source='automatic',
+        media_creator_id=seeding.seed_uid('biel'))
+    AuditLog.objects.using('migrator').create(
+        action='moderation.hash_block', target_type='upload', target_id=upload_id, metadata={'upload_id': upload_id})
     seeding.cleanup()
     assert seeding.fingerprint() == before
 
