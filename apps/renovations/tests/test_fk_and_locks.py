@@ -70,6 +70,16 @@ def test_expulsar_d_una_reforma_esborrada_entremig_es_404(world):
     assert expelled_of(rid) == []
 
 
+def test_editar_una_reforma_esborrada_entremig_es_404_no_500(world):
+    rid = make_renovation(world.refuge, 'u1')
+    real = services._creator_of
+    with patch.object(services, '_creator_of',
+                      _after(real, lambda: sql('DELETE FROM activity.renovations WHERE id = %s', [rid]))):
+        with rls_context(uid='u1'):
+            with pytest.raises(services.RenovationNotFound):
+                services.update_renovation(rid, 'u1', description='y')
+
+
 def test_unir_se_i_expulsar_agafen_el_bloqueig_per_reforma_i_usuari(world):
     """Serialitza «unir-se» i «expulsar» el mateix usuari (si no, podria quedar alhora a participants i expulsats)."""
     rid = make_renovation(world.refuge, 'u1', participants=['u3'])

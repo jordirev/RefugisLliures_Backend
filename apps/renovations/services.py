@@ -97,16 +97,28 @@ def _fk_checked_now(constraint: str):
         raise
 
 
+def _advisory_lock(key: str) -> None:
+    """Bloqueig assessor de transacció (s'allibera al `COMMIT`/`ROLLBACK`; compatible amb PgBouncer en mode transacció)."""
+    with connection.cursor() as cur:
+        cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', [key])
+
+
+def _lock_refuge_calendar(refuge_pk) -> None:
+    """
+    Serialitza qui fixa dates de reformes al refugi; cal agafar-lo abans de `find_overlapping`. Sense ell, dos
+    escriptors amb dates solapades escriuen la fila i s'esperen l'un a l'altre a la comprovació de l'`EXCLUDE`:
+    interbloqueig i 500 en lloc de 409.
+    """
+    _advisory_lock(f'renovation-refuge:{refuge_pk}')
+
+
 def _lock_member(renovation_pk, member_uid: str) -> None:
     """
     Bloqueig assessor (de transacció) per `(reforma, usuari)`: serialitza «unir-se» i «expulsar» el mateix usuari.
     Sense ell, un `INSERT ... ON CONFLICT DO NOTHING` que espera l'`DELETE` de l'expulsió es reprèn en acabar-la i
-    deixa l'usuari alhora a participants i a expulsats (el *trigger* de guarda ja s'havia avaluat). Compatible amb
-    PgBouncer en mode transacció (s'allibera al `COMMIT`/`ROLLBACK`).
+    deixa l'usuari alhora a participants i a expulsats (el *trigger* de guarda ja s'havia avaluat).
     """
-    with connection.cursor() as cur:
-        cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
-                    [f'renovation-member:{renovation_pk}:{member_uid}'])
+    _advisory_lock(f'renovation-member:{renovation_pk}:{member_uid}')
 
 
 def _renovation_pk(renovation_id):
@@ -125,7 +137,7 @@ def _creator_of(pk) -> Optional[str]:
 
 
 def _overlap_error(refuge_id, ini_date, fin_date, exclude_id=None) -> OverlappingRenovation:
-    """Error de solapament amb la reforma en conflicte (es rellegeix: en una carrera ho ha detectat la BD)."""
+    """Error de solapament amb la reforma en conflicte (es rellegeix: ho ha detectat la BD)."""
     return OverlappingRenovation(selectors.find_overlapping(refuge_id, ini_date, fin_date, exclude_id))
 
 
@@ -133,12 +145,13 @@ def create_renovation(uid: str, *, refuge_id, ini_date, fin_date, description: s
                       materials_needed: Optional[str] = None) -> Renovation:
     """
     Crea la reforma i el seu enllaç a la mateixa transacció (el *constraint trigger* diferit exigeix l'enllaç).
-    `RefugeNotFound`, `OverlappingRenovation` (comprovació prèvia o `EXCLUDE` de la BD si hi ha una carrera).
+    `RefugeNotFound`, `OverlappingRenovation` (comprovació prèvia sota bloqueig; l'`EXCLUDE` de la BD hi és de reserva).
     """
     pk = refuge_selectors.parse_refuge_id(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound()
     with transaction.atomic():
+        _lock_refuge_calendar(pk)
         overlap = selectors.find_overlapping(pk, ini_date, fin_date)
         if overlap is not None:
             raise OverlappingRenovation(overlap)
@@ -166,12 +179,15 @@ def update_renovation(renovation_id, uid: str, **fields) -> Renovation:
         if _creator_of(pk) != uid:
             raise NotRenovationCreator()
         # Bloqueig de la fila (només el creador hi arriba; per a un altre, `FOR UPDATE` no retornaria res sota RLS).
-        renovation = Renovation.objects.select_for_update().get(pk=pk)
+        renovation = Renovation.objects.select_for_update().filter(pk=pk).first()
+        if renovation is None:               # esborrada entre la lectura i el bloqueig
+            raise RenovationNotFound()
         ini_date = fields.get('ini_date', renovation.ini_date)
         fin_date = fields.get('fin_date', renovation.fin_date)
         if ini_date > fin_date:
             raise InvalidDates()
         if (ini_date, fin_date) != (renovation.ini_date, renovation.fin_date):
+            _lock_refuge_calendar(renovation.refuge_id)
             overlap = selectors.find_overlapping(renovation.refuge_id, ini_date, fin_date, exclude_id=pk)
             if overlap is not None:
                 raise OverlappingRenovation(overlap)
