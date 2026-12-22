@@ -4,7 +4,8 @@ del mitjà, avís). La validació és la mateixa que els `CHECK` de la BD (GOTCH
 """
 from rest_framework import serializers
 
-from apps.refuges.serializers import isoformat_madrid, media_to_dict
+from apps.core.timezone_utils import isoformat_madrid
+from apps.refuges.serializers import media_to_dict
 
 from .models import (
     REPORT_DETAILS_MAX_LENGTH, REPORT_STATEMENT_MAX_LENGTH, ReportAction, ReportReason, ReportStatus)

@@ -1,7 +1,7 @@
 """
-Errors 500 amb traçabilitat (convenció de les features migrades a PostgreSQL).
+Respostes d'error compartides: el 400 de validació (`invalid_data`) i els 500 amb traçabilitat (`server_error`).
 
-La resposta porta un **missatge específic del punt que ha fallat** i un `error_id` (UUID v7, `uuid.uuid7()` de Python 3.14):
+Un 500 porta un **missatge específic del punt que ha fallat** i un `error_id` (UUID v7, `uuid.uuid7()` de Python 3.14):
 
     {"error": "Error en esborrar el fitxer a R2", "error_id": "0190…"}
 
@@ -16,6 +16,11 @@ from rest_framework import status
 from rest_framework.response import Response
 
 _default_logger = logging.getLogger(__name__)
+
+
+def invalid_data(errors):
+    """`Response` 400 amb els errors del serializer."""
+    return Response({'error': 'Dades invàlides', 'details': errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def server_error(message, exc=None, *, logger=None):

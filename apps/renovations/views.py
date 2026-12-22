@@ -39,7 +39,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_RENOVATION_WITH_PARTICIPANTS,
     EXAMPLE_RENOVATIONS_LIST,
 )
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 
 from . import selectors, services
 from .serializers import RenovationCreateSerializer, RenovationSerializer, RenovationUpdateSerializer
@@ -49,7 +49,6 @@ logger = logging.getLogger(__name__)
 TAGS = ['Renovations']
 
 # Missatges de domini (els 4xx poden dir què ha passat; els 500 són textos fixos per punt, sense `str(e)`)
-MSG_INVALID = 'Dades invàlides'
 MSG_RENOVATION_NOT_FOUND = 'Reforma no trobada'
 MSG_REFUGE_NOT_FOUND = 'Refugi no trobat'
 MSG_NOT_CREATOR_EDIT = 'Només el creador pot editar la reforma'
@@ -74,10 +73,6 @@ ERR_LEAVE = 'Error de base de dades en treure el participant'
 
 def _json(renovation, http_status=status.HTTP_200_OK):
     return Response(RenovationSerializer(renovation).data, status=http_status)
-
-
-def _validation_error(serializer):
-    return Response({'error': MSG_INVALID, 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _overlap_response(exc):
@@ -128,7 +123,7 @@ class RenovationListAPIView(ContentWritePermissionsMixin, APIView):
     def post(self, request):
         serializer = RenovationCreateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _validation_error(serializer)
+            return invalid_data(serializer.errors)
         try:
             renovation = services.create_renovation(request.user_uid, **serializer.validated_data)
         except services.RefugeNotFound:
@@ -171,7 +166,7 @@ class RenovationAPIView(ContentWritePermissionsMixin, APIView):
     def patch(self, request, id):
         serializer = RenovationUpdateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _validation_error(serializer)
+            return invalid_data(serializer.errors)
         try:
             renovation = services.update_renovation(id, request.user_uid, **serializer.validated_data)
         except services.RenovationNotFound:

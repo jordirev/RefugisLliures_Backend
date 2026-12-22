@@ -26,7 +26,7 @@ from apps.core.swagger.error_responses import (
     ERROR_403_FORBIDDEN,
     ERROR_500_INTERNAL_ERROR,
 )
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 from apps.refuges import selectors as refuge_selectors
 
 from . import selectors, services
@@ -57,10 +57,6 @@ def _actor(request):
 
 def _not_found(message):
     return Response({'error': message}, status=status.HTTP_404_NOT_FOUND)
-
-
-def _invalid(serializer):
-    return Response({'error': 'Dades invàlides', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _not_owner():
@@ -122,7 +118,7 @@ class ExperienceListAPIView(_ExperiencesAPIView):
     def post(self, request):
         serializer = ExperienceCreateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, _ = _actor(request)
         data = serializer.validated_data
         try:
@@ -151,7 +147,7 @@ class ExperienceDetailAPIView(_ExperiencesAPIView):
     def patch(self, request, experience_id):
         serializer = ExperienceUpdateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, admin = _actor(request)
         try:
             experience = services.update_experience(experience_id=experience_id, actor_uid=uid, is_admin=admin,

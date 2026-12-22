@@ -12,13 +12,9 @@ from django.db.models import Prefetch
 
 from apps.core.ids import parse_uuid
 from apps.refuges.models import RefugeMedia
-from apps.refuges.selectors import media_visible_to
+from apps.refuges.selectors import ordered_media
 
 from .models import Experience
-
-
-def _visible_media(viewer_uid: Optional[str], is_admin: bool):
-    return RefugeMedia.objects.filter(media_visible_to(viewer_uid, is_admin)).order_by('-uploaded_at', '-key')
 
 
 def get_experience(experience_id) -> Optional[Experience]:
@@ -29,7 +25,7 @@ def get_experience(experience_id) -> Optional[Experience]:
 
 def get_experience_media(experience_id, viewer_uid: Optional[str] = None, is_admin: bool = False) -> List[RefugeMedia]:
     """Mitjans d'una experiència visibles per a qui mira, de més recent a menys: `(uploaded_at DESC, key DESC)` (1 consulta)."""
-    return list(_visible_media(viewer_uid, is_admin).filter(experience_id=experience_id))
+    return list(ordered_media(viewer_uid, is_admin).filter(experience_id=experience_id))
 
 
 def list_experiences(refuge_id, viewer_uid: Optional[str] = None, is_admin: bool = False) -> List[Experience]:
@@ -41,5 +37,5 @@ def list_experiences(refuge_id, viewer_uid: Optional[str] = None, is_admin: bool
     pk = parse_uuid(refuge_id)
     if pk is None:
         return []
-    media = Prefetch('media', queryset=_visible_media(viewer_uid, is_admin), to_attr='media_list')
+    media = Prefetch('media', queryset=ordered_media(viewer_uid, is_admin), to_attr='media_list')
     return list(Experience.objects.filter(refuge_id=pk).order_by('-modified_at', '-id').prefetch_related(media))

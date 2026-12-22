@@ -27,19 +27,16 @@ from apps.core.db_errors import constraint_name
 from apps.core.ids import parse_uuid
 from apps.core.purge import purge_in_batches
 from apps.core.rls import system_context
+from apps.core.timezone_utils import isoformat_madrid
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import MediaStatus, RefugeMedia
-from apps.refuges.serializers import isoformat_madrid
 
-from . import hashing
 from .models import (
     AUTO_HIDE_DISTINCT_REPORTERS, AUTO_HIDE_REASONS, CSAM_REASON, MediaReport, ModerationNotice, NoticeAction,
     NoticeType, ReportAction, ReportPriority, ReportSource, ReportStatus)
 from .serializers import report_to_dict
 
 logger = logging.getLogger(__name__)
-
-phash_hex_to_signed = hashing.phash_hex_to_signed      # API pública del servei (conversió hex -> bigint amb signe)
 
 STRIKES_TO_BLOCK = 3
 UNIQUE_REPORTER_CONSTRAINT = 'media_reports_unique_reporter_uq'

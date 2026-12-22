@@ -27,7 +27,7 @@ from apps.core.swagger.error_responses import (
     ERROR_500_INTERNAL_ERROR,
 )
 from apps.core.swagger.examples import EXAMPLE_ANSWER_DETAIL, EXAMPLE_DOUBT_DETAIL, EXAMPLE_DOUBT_LIST
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 from apps.refuges import selectors as refuge_selectors
 
 from . import selectors, services
@@ -47,10 +47,6 @@ NOT_OWNER_ANSWER = "No ets el creador d'aquesta resposta"
 
 def _not_found(message):
     return Response({'error': message}, status=status.HTTP_404_NOT_FOUND)
-
-
-def _invalid(serializer):
-    return Response({'error': 'Dades invàlides', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _not_owner(message):
@@ -112,7 +108,7 @@ class DoubtListAPIView(_DoubtsAPIView):
     def post(self, request):
         serializer = CreateDoubtSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, _ = _actor(request)
         try:
             doubt = services.create_doubt(refuge_id=serializer.validated_data['refuge_id'], creator_uid=uid,
@@ -164,7 +160,7 @@ class AnswerListAPIView(_DoubtsAPIView):
     def post(self, request, doubt_id):
         serializer = CreateAnswerSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, _ = _actor(request)
         try:
             answer = services.create_answer(doubt_id=doubt_id, creator_uid=uid,
@@ -193,7 +189,7 @@ class AnswerReplyAPIView(_DoubtsAPIView):
     def post(self, request, doubt_id, answer_id):
         serializer = CreateAnswerSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, _ = _actor(request)
         try:
             answer = services.create_answer(doubt_id=doubt_id, creator_uid=uid,

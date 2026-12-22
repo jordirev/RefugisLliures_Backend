@@ -4,7 +4,7 @@ Utilitats per a gestió de zones horàries.
 La zona de negoci és `Europe/Madrid` i és la `TIME_ZONE` de Django (decisió del PO, 26/10): aquestes funcions són
 embolcalls de `django.utils.timezone` que es mantenen pel codi existent.
 """
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
@@ -47,3 +47,12 @@ def make_madrid_aware(value: datetime) -> datetime:
     if timezone.is_naive(value):
         return value.replace(tzinfo=get_madrid_timezone())
     return value
+
+
+def isoformat_madrid(value):
+    """`datetime` -> ISO 8601 amb l'offset d'`Europe/Madrid` (com ara); `None` es manté."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(get_madrid_timezone()).isoformat()
+    return value.isoformat() if isinstance(value, date) else str(value)

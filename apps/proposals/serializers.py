@@ -17,7 +17,7 @@ from rest_framework import serializers
 
 from apps.refuges.models import RefugeAmenities
 from apps.refuges.selectors import refuge_type_codes
-from apps.refuges.serializers import isoformat_madrid
+from apps.core.timezone_utils import isoformat_madrid
 
 from .models import COMMENT_MAX_LENGTH, REASON_MAX_LENGTH, Action, Status
 
