@@ -8,7 +8,6 @@ migració (mai es calcula aquí): `INSERT` vota, un `UPDATE` de `condition` ajus
 mitjans d'una experiència cauen per la FK `ON DELETE CASCADE`; els seus fitxers d'R2 s'esborren dins la mateixa
 transacció (si R2 falla es desfà l'esborrat, com `apps.refuges.services.delete_media`).
 """
-import logging
 from typing import Optional
 
 from django.db import IntegrityError, connection, transaction
@@ -21,8 +20,6 @@ from apps.refuges.models import RefugeMedia
 
 from . import selectors
 from .models import Experience
-
-logger = logging.getLogger(__name__)
 
 
 class RefugeNotFound(Exception):
@@ -115,7 +112,6 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
         raise ExperienceNotFound('Experience not found')
     _check_owner(experience, actor_uid, is_admin)
 
-    service = media_service or r2_media_service.get_refugi_media_service()
     with transaction.atomic():
         # Es bloqueja l'experiència abans de llegir les claus: una confirmació concurrent insereix un mitjà amb una FK
         # cap a aquesta fila (necessita `KEY SHARE`), de manera que no pot colar-s'hi un mitjà que la cascada esborri
@@ -129,6 +125,7 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
         if not Experience.objects.filter(pk=experience.pk).delete()[0]:          # esborrada alhora
             raise ExperienceNotFound('Experience not found')
         if keys:
+            service = media_service or r2_media_service.get_refugi_media_service()
             try:
                 result = service.delete_files(keys)
             except Exception as exc:
@@ -136,11 +133,5 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
             if result.get('failed'):
                 raise MediaStorageError('R2 no ha esborrat tots els fitxers')              # desfà l'esborrat
 
-    # Miniatures: si falla només queden fitxers orfes.
     if thumbs:
-        try:
-            failed = service.delete_files(thumbs).get('failed')
-        except Exception:
-            failed = thumbs
-        if failed:
-            logger.warning('Miniatures òrfenes a R2: %d fitxers', len(failed))
+        service.delete_best_effort(thumbs, "miniatures d'una experiència")

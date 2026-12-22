@@ -49,8 +49,6 @@ from .serializers import (
 
 logger = logging.getLogger(__name__)
 
-PRESIGN_SECONDS = 3600          # URLs prefirmades vàlides 1 hora
-
 
 def _viewer(request):
     """(autenticat, uid, admin) de qui fa la petició."""
@@ -58,11 +56,6 @@ def _viewer(request):
     authenticated = bool(user and getattr(user, 'is_authenticated', False))
     return (authenticated, getattr(request, 'user_uid', None) if authenticated else None,
             authenticated and is_firebase_admin(request))
-
-
-def _presigner():
-    service = r2_media_service.get_refugi_media_service()
-    return lambda key: service.generate_presigned_url(key, PRESIGN_SECONDS)
 
 
 ERR_MAP = 'Error de base de dades en obtenir el mapa de refugis'
@@ -139,12 +132,12 @@ class RefugeCollectionAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_SEARCH, exc, logger=logger)
         try:
-            presign = _presigner() if authenticated else None
             visitors = selectors.get_visitor_uids_by_refuge([r.pk for r in refuges]) if admin else None
             results = [
                 refuge_to_dict(
                     r,
-                    media=[media_to_dict(m, presign) for m in selectors.media_of(r)] if authenticated else None,
+                    media=([media_to_dict(m, r2_media_service.presign) for m in selectors.media_of(r)]
+                           if authenticated else None),
                     visitors=visitors.get(r.pk, []) if admin else None)
                 for r in refuges]
         except Exception as exc:
@@ -187,8 +180,7 @@ class RefugeDetailAPIView(APIView):
             except Exception as exc:
                 return server_error(ERR_MEDIA_DB, exc, logger=logger)
             try:
-                presign = _presigner()
-                media = [media_to_dict(m, presign) for m in rows]
+                media = [media_to_dict(m, r2_media_service.presign) for m in rows]
             except Exception as exc:
                 return server_error(ERR_PRESIGN, exc, logger=logger)
         data = refuge_to_dict(refuge, media=media, visitors=selectors.get_visitor_uids(refuge.pk) if admin else None)
@@ -255,8 +247,7 @@ class RefugeMediaListAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_MEDIA_DB, exc, logger=logger)
         try:
-            presign = _presigner()
-            media = [media_to_dict(m, presign) for m in rows]
+            media = [media_to_dict(m, r2_media_service.presign) for m in rows]
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
         # Registre d'accés a mitjans (art. 32 RGPD)

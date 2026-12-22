@@ -359,8 +359,8 @@ def test_delete_avatar_204_esborra_la_fila_i_els_dos_fitxers_de_r2(client, r2):
     resp = api_delete(client, url('u1', 'avatar'), user_claims('u1'))
     assert resp.status_code == 204
     assert avatar_rows('u1') == []
-    deleted = {c.args[0] for c in r2.delete_file.call_args_list}
-    assert deleted == {'users-avatars/u1/a.webp', 'users-avatars/u1/a_t.webp'}
+    r2.delete_file.assert_called_once_with('users-avatars/u1/a.webp')
+    r2.delete_files.assert_called_once_with(['users-avatars/u1/a_t.webp'])
     assert api_get(client, url('u1'), user_claims('u1')).json()['avatar_metadata'] is None
 
 
@@ -392,7 +392,7 @@ def test_delete_avatar_si_r2_llanca_excepcio_500_sense_filtrar_detalls(client, r
 def test_delete_avatar_miniatura_orfa_nomes_avisa(client, r2):
     make_user('u1')
     make_avatar('u1', key='users-avatars/u1/a.webp', thumb_key='users-avatars/u1/a_t.webp')
-    r2.delete_file.side_effect = lambda key: not key.endswith('_t.webp')
+    r2.delete_files.side_effect = lambda keys: {'deleted': [], 'failed': list(keys)}
     assert api_delete(client, url('u1', 'avatar'), user_claims('u1')).status_code == 204
     assert avatar_rows('u1') == []
 

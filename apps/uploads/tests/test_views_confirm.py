@@ -5,8 +5,8 @@ i s'actualitzen a PostgreSQL i el mitjà confirmat es publica a `refuges.refuge_
 
 Es manté el pipeline de `process_and_publish`: mida real, tipus real (magic bytes + obertura), neteja d'EXIF/GPS,
 recodificació a WebP (2048 px) + miniatura (400 px), claus UUID, descarta `quarantine/` en acabar, rollback dels fitxers
-si falla la BD o R2, fail-closed si la moderació falla. La hash-blocklist, les denúncies i els avisos segueixen a
-Firestore fins al chunk 9 (es mocken a `conftest.py`).
+si falla la BD o R2, fail-closed si la moderació falla. La coincidència amb la llista de hashes es mocka al
+`conftest.py`.
 
 - 200 `{uploaded: [MediaItem], failed: [{upload_id, reason}]}`; `reason` ∈ missing_object | too_large | invalid_type |
   processing_error | moderation_blocked. Un intent aliè, inexistent, caducat o d'id que no és UUID és `missing_object`.
@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 import pytest
 from django.db import DatabaseError, connection
+from django.test import TestCase
 from PIL import Image
 
 from apps.uploads.media.image_processing_service import IMAGE_MAX_BYTES
@@ -59,7 +60,9 @@ def create_intent(client, r2store, data, target='refuge', refuge=None, experienc
 
 
 def confirm(client, ids, claims=None):
-    return api_post(client, CONFIRM, claims or user_claims('u1'), {'upload_ids': ids})
+    """Confirma per HTTP; com que el test no arriba mai a un COMMIT, s'executen els `on_commit` (esborrats d'R2)."""
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        return api_post(client, CONFIRM, claims or user_claims('u1'), {'upload_ids': ids})
 
 
 def published_keys(r2store):

@@ -258,9 +258,11 @@ def test_update_avatar_metadata_insereix_i_mapeja_size(services):
 
 def test_update_avatar_metadata_reemplaca_l_antic(services):
     make_user('u1')
-    make_avatar('u1', key='users-avatars/u1/old.webp')
+    make_avatar('u1', key='users-avatars/u1/old.webp', thumb_key='users-avatars/u1/old_t.webp')
+    meta = _meta()
     with rls_context(uid='u1'):
-        assert services.update_avatar_metadata('u1', _meta()) is True
+        assert services.update_avatar_metadata('u1', meta) is True
+    assert meta['replaced_keys'] == ['users-avatars/u1/old.webp', 'users-avatars/u1/old_t.webp']
     assert [r[0] for r in avatar_rows('u1')] == ['users-avatars/u1/new.webp']
 
 
