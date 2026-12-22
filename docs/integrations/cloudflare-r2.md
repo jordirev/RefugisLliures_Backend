@@ -16,7 +16,6 @@ Emmagatzema fotos/vídeos de refugis i avatars d'usuari. Bucket **privat**: l'ac
 Variables (només noms), llegides amb `os.getenv` dins `get_r2_client()`: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, `R2_BUCKET_NAME`. Si en falta alguna → `ValueError("R2 configuration is incomplete...")`.
 
 On es defineixen **[FET]**:
-- GitHub Actions: secrets a `.github/workflows/process-visits.yml`.
 - Tests: valors falsos a `conftest.py` de l'arrel.
 - `run_process_visits.sh` / `run_process_visits.bat`: placeholders.
 - A Render: **[NO VERIFICAT]** (s'han de configurar al dashboard).

@@ -39,7 +39,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,,csam,ncmec-202
 Només amb el rol `migrator` (o un superusuari): `SELECT count(*) FROM moderation.moderation_hash_blocklist;`. Amb `app` retorna un error de permisos, que és el comportament esperat.
 
 ## Purgues de retenció (sense planificar)
-Dues comandes de retenció, ambdues amb `system_context()`, lots de 5.000 i `CommandError` (codi ≠ 0) si fallen. **No estan planificades a cap workflow** ([TECH_DEBT R18](../TECH_DEBT.md)): fins que es planifiquin (GitHub Actions o Cloud Run Job), s'han d'executar a mà o amb un cron.
+Dues comandes de retenció, ambdues amb `system_context()`, lots de 5.000 i `CommandError` (codi ≠ 0) si fallen. **Són al workflow diari `process-visits.yml`, apagades fins que hi hagi la variable `PURGES_ENABLED`** ([TECH_DEBT R18](../TECH_DEBT.md)): fins que es planifiquin (GitHub Actions o Cloud Run Job), s'han d'executar a mà o amb un cron.
 
 | Comanda | Què esborra | Freqüència prevista |
 |---|---|---|
