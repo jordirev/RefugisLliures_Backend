@@ -24,8 +24,8 @@ class RequestBodyLimitMiddleware:
     @staticmethod
     def _too_large(environ):
         if 'HTTP_TRANSFER_ENCODING' in environ:
-            # Django donaria aquest cos per buit. Un proxy pot posar la capçalera sense que hi hagi cos: això passa.
-            return bool(environ['wsgi.input'].read(1))
+            # Django donaria aquest cos per buit. No es mira si n'hi ha: llegir-lo faria esperar el worker, sense token
+            return environ['REQUEST_METHOD'] in ('POST', 'PUT', 'PATCH')
         try:
             return int(environ.get('CONTENT_LENGTH') or 0) > MAX_BODY_BYTES
         except ValueError:

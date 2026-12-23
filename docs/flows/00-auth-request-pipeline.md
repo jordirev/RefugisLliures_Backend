@@ -90,7 +90,7 @@ sequenceDiagram
 |---|---|
 | Sense token en ruta privada | 401 `{"error":"No autenticat","message":"Token d'autenticació no proporcionat"}` |
 | Token expirat | 401 `"Token expirat"` |
-| Cos de més d'1 MB, o `Transfer-Encoding: chunked` amb cos | 413 `{error: "Petició massa gran", message}` |
+| Cos de més d'1 MB, o POST, PUT o PATCH amb `Transfer-Encoding: chunked` | 413 `{error: "Petició massa gran", message}` |
 | Token invàlid | 401 `"Token invàlid"`; al log només el tipus d'error (el text porta camps d'un token sense verificar) **[FET]** |
 | Token d'admin revocat o compte d'admin deshabilitat | 401 `"Token revocat"` |
 | Altre error | 401 `"Error verificant el token"` **sense** el text de l'excepció (el detall — configuració, certificats, xarxa — no es retorna al client); al log només el tipus d'excepció **[FET]** |

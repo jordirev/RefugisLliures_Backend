@@ -1,6 +1,6 @@
 """Límit d'1 MB del cos de les peticions, comú a tota l'API i abans de l'autenticació."""
-import io
 import json
+from unittest.mock import Mock
 
 import pytest
 
@@ -22,14 +22,13 @@ def test_just_al_limit_passa(client):
     assert response.status_code == 401                      # ja és el middleware d'autenticació qui respon
 
 
-def test_un_cos_sense_mida_declarada_es_413(client):
-    response = client.post('/api/users/', {}, content_type='application/json', HTTP_TRANSFER_ENCODING='chunked')
-    assert response.status_code == 413
-
-
-def test_chunked_sense_cos_passa(client):
-    response = client.post('/api/users/', HTTP_TRANSFER_ENCODING='chunked', **{'wsgi.input': io.BytesIO()})
-    assert response.status_code == 401
+@pytest.mark.parametrize('method, status', [('post', 413), ('put', 413), ('patch', 413), ('get', 401), ('delete', 401)])
+def test_un_cos_sense_mida_declarada_es_413_sense_llegir_lo(client, method, status):
+    """GET i DELETE passen: un proxy pot posar la capçalera sense cos, i Django no en llegeix cap."""
+    body = Mock()                                           # llegir-lo bloquejaria l'únic worker si no arriba mai
+    response = getattr(client, method)('/api/users/', HTTP_TRANSFER_ENCODING='chunked', **{'wsgi.input': body})
+    assert response.status_code == status
+    body.read.assert_not_called()
 
 
 @pytest.mark.parametrize('length', ['', 'abc', '-5', '9' * 5000])
