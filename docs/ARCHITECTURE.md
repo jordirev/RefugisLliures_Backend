@@ -6,7 +6,7 @@
 
 | Peça | Detall | Font |
 |---|---|---|
-| Framework | Django 5.2.18 LTS + Django REST Framework 3.16.1, Python 3.14 | `requirements.txt`, `.python-version` |
+| Framework | Django 5.2.20 LTS + Django REST Framework 3.18.3, Python 3.14 | `requirements.txt`, `.python-version` |
 | Base de dades relacional (migració) | **PostgreSQL 17 + PostGIS** (Neon) com a BD `default` de Django amb el rol `app` (`ATOMIC_REQUESTS`, subjecte a RLS) i l'àlies `migrator` (DDL); `psycopg[binary]` 3.2.9, GeoDjango | `refugis_lliures/settings.py` (`DATABASES`), [integrations/neon.md](integrations/neon.md) |
 | Autenticació | Firebase Auth (ID tokens JWT) + custom claim `role`; `firebase-admin` s'usa **només** per a Auth (Firestore eliminat al chunk 11, D43) | `apps/auth/middleware.py`, `apps/auth/permissions.py` |
 | Media | Cloudflare R2 (API S3) via `boto3` | `apps/uploads/media/r2_config.py`, `apps/uploads/media/r2_media_service.py` |
