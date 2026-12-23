@@ -39,6 +39,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_USER_WITH_DATA,
 )
 from apps.core.errors import invalid_data, server_error
+from apps.core.timezone_utils import isoformat_madrid
 
 from . import selectors, services
 from .serializers import (
@@ -49,6 +50,9 @@ from .serializers import (
     UserRefugeListSerializer,
     UserSerializer,
     UserUpdateSerializer,
+    VisitedRefugeInfoSerializer,
+    VisitedRefugeListSerializer,
+    VisitedRefugeSerializer,
     own_profile_to_dict,
     public_profile_to_dict,
     refuge_summary_to_dict,
@@ -325,6 +329,11 @@ class _RefugeListAPIView(APIView):
     permission_classes = [IsAuthenticated, HasProfile, IsSameUser]
     kind = None            # 'favourite' | 'visited'
     add = None             # nom de la funció de `services`
+    body_serializer = RefugeIdSerializer
+
+    def _extra(self, row):
+        """Camps propis de la llista, a més del resum del refugi."""
+        return {}
 
     def _list(self, request, uid):
         try:
@@ -332,24 +341,26 @@ class _RefugeListAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_LIST_DB, exc, logger=logger)
         try:
-            results = [refuge_summary_to_dict(r, m, r2_media_service.presign) for r, m in rows]
+            results = [{**refuge_summary_to_dict(row.refuge, media, r2_media_service.presign), **self._extra(row)}
+                       for row, media in rows]
         except Exception as exc:
             return server_error(ERR_LIST_PRESIGN, exc, logger=logger)
         return Response({'count': len(results), 'results': results})
 
     def _add(self, request, uid):
-        serializer = RefugeIdSerializer(data=request.data)
+        serializer = self.body_serializer(data=request.data)
         if not serializer.is_valid():
             return invalid_data(serializer.errors)
         try:
-            getattr(services, self.add)(uid, serializer.validated_data['refuge_id'])
+            row = getattr(services, self.add)(uid, **serializer.validated_data)
             found = selectors.get_refuge_with_first_media(serializer.validated_data['refuge_id'])
         except services.RefugeNotFound as exc:
             return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except Exception as exc:
             return server_error(ERR_LIST_WRITE, exc, logger=logger)
         try:
-            return Response(refuge_summary_to_dict(found[0], found[1], r2_media_service.presign))
+            return Response({**refuge_summary_to_dict(found[0], found[1], r2_media_service.presign),
+                             **self._extra(row)})
         except Exception as exc:
             return server_error(ERR_LIST_PRESIGN, exc, logger=logger)
 
@@ -380,22 +391,28 @@ class UserFavouriteRefugesAPIView(_RefugeListAPIView):
 
 class UserVisitedRefugesAPIView(_RefugeListAPIView):
     kind, add = 'visited', 'add_visited'
+    body_serializer = VisitedRefugeSerializer
+
+    def _extra(self, row):
+        return {'visited_on': isoformat_madrid(row.visited_on)}
 
     @swagger_auto_schema(
         tags=['Users'],
-        operation_description=("Refugis visitats de l'usuari (en ordre d'afegit), amb la primera foto visible. "
+        operation_description=("Refugis visitats de l'usuari (en ordre d'afegit), amb la primera foto visible i "
+                               "el dia de l'última visita coneguda (`visited_on`). "
                                "\nRequereix autenticació i ser el mateix usuari."),
-        responses={200: openapi.Response(description='Visitats', schema=UserRefugeListSerializer),
+        responses={200: openapi.Response(description='Visitats', schema=VisitedRefugeListSerializer),
                    401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN, 500: ERROR_500_INTERNAL_ERROR})
     def get(self, request, uid):
         return self._list(request, uid)
 
     @swagger_auto_schema(
         tags=['Users'],
-        operation_description=("Afegeix un refugi als visitats (idempotent) i en retorna el resum. "
+        operation_description=("Afegeix un refugi als visitats (idempotent) i en retorna el resum. Si ja hi era, es "
+                               "queda la data de visita més recent. "
                                "\nRequereix autenticació i ser el mateix usuari."),
-        request_body=RefugeIdSerializer,
-        responses={200: openapi.Response(description='Refugi afegit', schema=UserRefugeInfoSerializer),
+        request_body=VisitedRefugeSerializer,
+        responses={200: openapi.Response(description='Refugi afegit', schema=VisitedRefugeInfoSerializer),
                    400: ERROR_400_INVALID_DATA, 401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN,
                    404: ERROR_404_USER_OR_REFUGI, 500: ERROR_500_INTERNAL_ERROR})
     def post(self, request, uid):

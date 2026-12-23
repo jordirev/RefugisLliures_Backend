@@ -167,6 +167,8 @@ class FavouriteRefuge(_UserRefugeList):
 class VisitedRefuge(_UserRefugeList):
     """`users.user_visited_refuges` (§2.4): font de veritat de «visitats» i de `refuge.visitors` (admins)."""
 
+    visited_on = models.DateField(null=True, blank=True)      # última visita coneguda; `created_at` és quan es marca
+
     class Meta:
         db_table = 'users"."user_visited_refuges'
         indexes = [

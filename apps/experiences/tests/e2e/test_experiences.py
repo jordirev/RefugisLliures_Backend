@@ -15,8 +15,8 @@ def experiences_of(client, refuge):
     return response.json()['experiences']
 
 
-def share(client, refuge, condition=2, comment='Bon refugi'):
-    response = client.post('/experiences/', {'refuge_id': refuge, 'comment': comment, 'condition': condition})
+def share(client, refuge, condition=2, comment='Bon refugi', **fields):
+    response = client.post('/experiences/', {'refuge_id': refuge, 'comment': comment, 'condition': condition, **fields})
     assert response.status_code == 201, response.text
     return response.json()['experience']
 
@@ -58,7 +58,8 @@ def test_cicle_complet_de_dues_persones(make_user, admin, refuge):
 
     first = share(one, refuge, 3, '  Molt net \n')
     assert first == {'id': first['id'], 'refuge_id': refuge, 'creator_uid': one.uid, 'comment': 'Molt net',
-                     'modified_at': first['modified_at'], 'condition': 3, 'images_metadata': []}
+                     'modified_at': first['modified_at'], 'condition': 3, 'visited_on': None,
+                     'images_metadata': []}
     assert datetime.fromisoformat(first['modified_at']).utcoffset().total_seconds() in (3600, 7200)      # Madrid
     second = share(two, refuge, 1)
     assert experiences_of(one, refuge) == experiences_of(two, refuge) == [second, first]    # la més recent primer
@@ -177,7 +178,9 @@ def test_els_camps_que_no_tocen_s_ignoren(shared):
     ('comment', ' L·lac <b>ñ</b> \'; DROP --\n雪 🏔️ مأوى ', 'L·lac <b>ñ</b> \'; DROP --\n雪 🏔️ مأوى'),
     ('comment', 'x', 'x'), ('comment', ' ' + '🏔' * 2000 + ' ', '🏔' * 2000), ('comment', 7, '7'),
     ('condition', 0, 0), ('condition', 3, 3), ('condition', '2', 2), ('condition', 2.0, 2),
-], ids=['unicode', 'un-caracter', '2000-caracters', 'numero', 'minim', 'maxim', 'text-numeric', 'decimal-enter'])
+    ('visited_on', '2025-08-15', '2025-08-15'), ('visited_on', None, None),
+], ids=['unicode', 'un-caracter', '2000-caracters', 'numero', 'minim', 'maxim', 'text-numeric', 'decimal-enter',
+        'data', 'sense-data'])
 def test_valors_valids(shared, field, sent, stored):
     author, refuge, _ = shared
     created = share(author, refuge, **{field: sent})
@@ -192,8 +195,10 @@ def test_valors_valids(shared, field, sent, stored):
     ('comment', '\ud800'), ('comment', True), ('comment', ['a']),
     ('condition', -1), ('condition', 4), ('condition', None), ('condition', 2.5), ('condition', True),
     ('condition', ''), ('condition', 'bé'), ('condition', [1]), ('condition', 10 ** 30),
+    ('visited_on', '2999-01-01'), ('visited_on', '2025-02-30'), ('visited_on', ''), ('visited_on', 20250815),
 ], ids=['buit', 'blancs', 'nul', '2001-caracters', 'NUL', 'surrogat', 'boolea', 'llista', 'negativa', '4', 'nul', '2,5',
-        'boolea', 'buida', 'paraula', 'llista', 'enorme'])
+        'boolea', 'buida', 'paraula', 'llista', 'enorme', 'data-futura', 'data-impossible', 'data-buida',
+        'data-numero'])
 def test_valors_invalids(shared, field, value):
     author, refuge, experience = shared
     body = {'refuge_id': refuge, 'comment': 'Hola', 'condition': 1, field: value}

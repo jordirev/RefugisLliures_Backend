@@ -385,3 +385,27 @@ def test_metodes_no_definits_donen_405(client, world):
         assert client.get(exp_url(e), **h).status_code == 405
         assert client.post(exp_url(e), data='{}', content_type='application/json', **h).status_code == 405
         assert client.put(exp_url(e), data='{}', content_type='application/json', **h).status_code == 405
+
+
+# =================================== Data de la visita ===================================
+
+def test_data_de_la_visita_en_crear_editar_i_llistar(client, world):
+    r, claims = world[0], user_claims('u1')
+    old = make_experience(r, 'u1')                                        # anterior al camp: `null`
+    assert api_get(client, list_url(r.pk), claims).json()['experiences'][0]['visited_on'] is None
+
+    e = api_post(client, EXPERIENCES, claims, {**new_body(r), 'visited_on': '2025-08-15'}).json()['experience']
+    assert e['visited_on'] == '2025-08-15'
+    assert api_post(client, EXPERIENCES, claims, new_body(r)).json()['experience']['visited_on'] is None
+
+    def patch_(experience_id, body):
+        resp = api_patch(client, exp_url(experience_id), claims, body)
+        assert resp.status_code == 200, resp.content
+        listed = {i['id']: i for i in api_get(client, list_url(r.pk), claims).json()['experiences']}
+        assert listed[experience_id] == resp.json()['experience']
+        return resp.json()['experience']['visited_on']
+
+    assert patch_(e['id'], {'comment': 'Sense tocar la data'}) == '2025-08-15'
+    assert patch_(e['id'], {'visited_on': '2025-08-16'}) == '2025-08-16'
+    assert patch_(e['id'], {'visited_on': None}) is None
+    assert patch_(old, {'visited_on': '2020-02-29'}) == '2020-02-29'

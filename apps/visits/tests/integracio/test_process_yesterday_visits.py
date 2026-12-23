@@ -8,7 +8,7 @@ Contracte:
     `total_visitors_added` (mateixes claus que avui) i `purge_old_visits() -> int` (visites purgades).
   Tots dos s'executen amb `system_context()` propi: es poden cridar sense cap context de RLS (no hi ha usuari).
 - «Ahir» es la data de Madrid (`get_madrid_today() - 1 dia`), mai la d'UTC ni `CURRENT_DATE`.
-- Per a cada participant de les visites d'ahir: `INSERT INTO users.user_visited_refuges … ON CONFLICT DO NOTHING`
+- Per a cada participant de les visites d'ahir: `INSERT INTO users.user_visited_refuges … ON CONFLICT DO UPDATE`
   (idempotent: conserva el `created_at` original; equivalent a `apps.accounts.services.add_visited`). No toca Firestore.
 - `--date YYYY-MM-DD` processa un altre dia passat (recuperar un dia que va fallar); avui i el futur es rebutgen.
 - El job no esborra les visites que processa (decisio 13).
@@ -82,6 +82,17 @@ def test_es_idempotent_i_conserva_el_created_at_original(scene):
     run()
     rows = sql('SELECT created_at FROM users.user_visited_refuges WHERE user_uid = %s', ['u1'])
     assert rows == [(datetime(2020, 1, 1, tzinfo=dt_tz.utc),)]
+
+
+def test_desa_el_dia_de_la_visita_i_conserva_el_mes_recent(scene):
+    r1, r2, r3 = scene
+    for refuge in scene:
+        make_visit(refuge, day(-1), {'u1': 1})
+    sql('INSERT INTO users.user_visited_refuges (user_uid, refuge_id, visited_on) VALUES (%s, %s, %s), (%s, %s, %s)',
+        ['u1', r2.pk, day(-30), 'u1', r3.pk, day(0)])
+    run()
+    dates = dict(sql('SELECT refuge_id, visited_on FROM users.user_visited_refuges WHERE user_uid = %s', ['u1']))
+    assert dates == {r1.pk: day(-1), r2.pk: day(-1), r3.pk: day(0)}
 
 
 def test_el_job_no_esborra_les_visites_que_processa(scene):

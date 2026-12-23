@@ -71,7 +71,10 @@ def test_taula_amb_rls_sense_force_i_propietat_del_migrator(migrator_db, table):
 @pytest.mark.parametrize('table', TABLES)
 def test_columnes(migrator_db, table):
     c = _columns(migrator_db, table)
-    assert set(c) == {'user_uid', 'refuge_id', 'created_at'}               # sense `id`
+    visited = 'visited' in table
+    assert set(c) == {'user_uid', 'refuge_id', 'created_at'} | ({'visited_on'} if visited else set())     # sense `id`
+    if visited:
+        assert (c['visited_on'][1], c['visited_on'][2], c['visited_on'][3]) == ('date', 'YES', None)
     assert (c['user_uid'][1], c['user_uid'][2], c['user_uid'][4]) == ('varchar', 'NO', 128)
     assert (c['refuge_id'][1], c['refuge_id'][2]) == ('uuid', 'NO')
     assert (c['created_at'][1], c['created_at'][2]) == ('timestamptz', 'NO')
@@ -128,7 +131,8 @@ def test_politiques_rls_noms_i_ordres(migrator_db, table):
     schema, name = table.split('.')
     rows = fetch_all(migrator_db, "SELECT cmd, roles::text FROM pg_policies WHERE schemaname = %s AND tablename = %s",
                      [schema, name])
-    assert sorted(r[0] for r in rows) == ['DELETE', 'INSERT', 'SELECT']    # sense UPDATE
+    update = ['UPDATE'] if 'visited' in table else []                      # només per a `visited_on`
+    assert sorted(r[0] for r in rows) == ['DELETE', 'INSERT', 'SELECT', *update]
     assert all('app' in r[1] for r in rows)
 
 
@@ -137,6 +141,14 @@ def test_matriu_de_grants_d_app_select_insert_delete(app_db, table):
     privs = ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER')
     got = {p for p in privs if fetch_one(app_db, f"SELECT has_table_privilege('app', %s, '{p}')", [table])[0]}
     assert got == {'SELECT', 'INSERT', 'DELETE'}
+
+
+def test_app_nomes_pot_actualitzar_la_data_dels_visitats(app_db):
+    got = [r[0] for r in fetch_all(app_db, """
+        SELECT table_name || '.' || column_name FROM information_schema.column_privileges
+         WHERE grantee = 'app' AND privilege_type = 'UPDATE' AND table_schema = 'users'
+           AND table_name IN ('user_favourite_refuges', 'user_visited_refuges')""")]
+    assert got == ['user_visited_refuges.visited_on']
 
 
 def test_la_migracio_0002_es_reversible(migrator_db):

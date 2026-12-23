@@ -69,14 +69,13 @@ def list_refuges(kind: str, uid: str) -> list:
     """
     Preferits (`'favourite'`) o visitats (`'visited'`) de l'usuari, de més recent a menys: `(created_at DESC, refuge_id DESC)`.
 
-    Retorna `[(refuge, first_media | None)]`: 1 consulta amb JOIN als refugis + 1 amb la primera imatge **visible** de
-    cada refugi (`DISTINCT ON (refuge_id)`), sense N+1.
+    Retorna `[(fila de la llista, first_media | None)]`, amb el refugi a `fila.refuge`: 1 consulta amb JOIN als
+    refugis + 1 amb la primera imatge **visible** de cada refugi (`DISTINCT ON (refuge_id)`), sense N+1.
     """
     rows = list(LIST_MODELS[kind].objects.filter(user_id=uid).select_related('refuge')
                 .order_by('-created_at', '-refuge_id'))
-    refuges = [r.refuge for r in rows]
-    first = first_visible_media([r.pk for r in refuges])
-    return [(r, first.get(r.pk)) for r in refuges]
+    first = first_visible_media([r.refuge_id for r in rows])
+    return [(r, first.get(r.refuge_id)) for r in rows]
 
 
 def first_visible_media(refuge_ids: list) -> dict:

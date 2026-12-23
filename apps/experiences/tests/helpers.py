@@ -23,7 +23,7 @@ from apps.accounts.tests.helpers import (  # noqa: F401  (re-exportats)
 from apps.accounts.tests.helpers import make_user as _make_user
 
 EXPERIENCES = '/api/experiences/'
-EXP_KEYS = {'id', 'refuge_id', 'creator_uid', 'modified_at', 'comment', 'condition', 'images_metadata'}
+EXP_KEYS = {'id', 'refuge_id', 'creator_uid', 'modified_at', 'comment', 'condition', 'visited_on', 'images_metadata'}
 NOT_OWNER = 'not_owner'
 ZERO_UUID = '00000000-0000-0000-0000-000000000000'
 

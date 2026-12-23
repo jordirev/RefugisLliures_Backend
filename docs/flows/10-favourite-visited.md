@@ -12,7 +12,7 @@
 | GET / POST | `/api/users/{uid}/visited-refuges/` | `UserVisitedRefugesAPIView` |
 | DELETE | `/api/users/{uid}/visited-refuges/{refuge_id}/` | `UserVisitedRefugesDetailAPIView` |
 
-Permisos: `IsAuthenticated` + `HasProfile` + `IsSameUser`. Body del POST: `RefugeIdSerializer` → `{refuge_id}`.
+Permisos: `IsAuthenticated` + `HasProfile` + `IsSameUser`. Body del POST: `RefugeIdSerializer` → `{refuge_id}`; als visitats, `VisitedRefugeSerializer` → `{refuge_id, visited_on?}`.
 
 ## Diagrama
 
@@ -25,17 +25,17 @@ sequenceDiagram
     participant SEL as selectors
     participant DB as PostgreSQL (RLS)
 
-    C->>V: POST /api/users/{uid}/visited-refuges/ {refuge_id}
-    V->>S: add_visited(uid, refuge_id)
+    C->>V: POST /api/users/{uid}/visited-refuges/ {refuge_id, visited_on?}
+    V->>S: add_visited(uid, refuge_id, visited_on)
     S->>SEL: parse_uuid + refuge_exists (404 si no és UUID o no existeix)
-    S->>DB: INSERT ... ON CONFLICT DO NOTHING (bulk_create ignore_conflicts)
+    S->>DB: INSERT ... ON CONFLICT DO UPDATE visited_on = greatest(...)
     V->>SEL: get_refuge_with_first_media (2 consultes)
-    V-->>C: 200 {id, name, type, region, places, coord, images_metadata:[1a foto visible] | null}
+    V-->>C: 200 {id, name, type, region, places, coord, images_metadata:[1a foto visible] | null, visited_on}
 
     C->>V: GET /api/users/{uid}/visited-refuges/
     V->>SEL: list_refuges('visited', uid)
     SEL->>DB: 1 JOIN amb refugis + 1 consulta (DISTINCT ON refuge_id) de la 1a imatge visible
-    V-->>C: 200 {count, results:[{id, name, type, region, places, coord, images_metadata}]}
+    V-->>C: 200 {count, results:[{id, name, type, region, places, coord, images_metadata, visited_on}]}
 
     C->>V: DELETE /api/users/{uid}/visited-refuges/{id}/
     V->>S: remove_visited → DELETE WHERE (user_uid, refuge_id)
@@ -43,10 +43,11 @@ sequenceDiagram
 ```
 
 ## Passos
-- Afegir és **idempotent** (`INSERT … ON CONFLICT DO NOTHING`): repetir-ho no duplica ni canvia `created_at`; no hi ha carreres. Treure també és idempotent: 204 encara que l'element no hi fos (D23). Refugi inexistent o `refuge_id` invàlid: 404.
+- Afegir és **idempotent** (`INSERT … ON CONFLICT`): repetir-ho no duplica ni canvia `created_at`; no hi ha carreres. Treure també és idempotent: 204 encara que l'element no hi fos (D23). Refugi inexistent o `refuge_id` invàlid: 404.
 - Ordre de les llistes: de més recent a menys, `(created_at DESC, refuge_id DESC)` (decisió del PO) (les taules no tenen `id`). Pressupost de consultes constant (≤ 3 per llista) amb tests de recompte.
+- **Data de la visita** (`visited_on`, només als visitats): `YYYY-MM-DD` opcional i no futura (avui de Madrid, `PastDateField`); `null` si no se sap. Tornar a marcar el refugi conserva la data **més recent** (`greatest` ignora els `NULL`); per esborrar-la cal treure el refugi i tornar-lo a afegir. Publicar una experiència no marca el refugi com a visitat.
 - RLS: preferits, només el propi usuari; visitats, el propi usuari **o admin** (per a `visitors`) o sistema.
-- **Procés diari** (`process_yesterday_visits`): afegeix els visitants a `user_visited_refuges` amb `add_visited` dins `system_context()` (el job no té context d'usuari); un `refuge_id` d'una visita antiga de Firestore que no és UUID o no existeix es **salta amb warning** ([flux 6](06-refuge-visits.md)). L'array `visitors` del refugi legacy de Firestore encara s'hi actualitza, però ningú no el llegeix.
+- **Procés diari** (`process_yesterday_visits`): afegeix els visitants d'ahir a `user_visited_refuges` amb el dia de la visita a `visited_on` i la mateixa regla de la data més recent, en una sola sentència dins `system_context()` ([flux 6](06-refuge-visits.md)).
 - **Cap cache**: `user_refugis_info` ha desaparegut.
 
 ## Errors

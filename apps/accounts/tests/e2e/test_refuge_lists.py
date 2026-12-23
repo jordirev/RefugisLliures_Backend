@@ -49,7 +49,8 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded):
     assert len(results[llac].pop('images_metadata') or []) <= 1                        # les fotos són d'altres seeds
     assert results[llac] == {'id': llac, 'name': seed_name('llac'), 'type': 'non gardé', 'region': 'Seed', 'places': 8,
                              'coord': {'lat': 30.0, 'long': -40.0}}
-    assert str(seed_id('vall')) in ids(anna, 'visited-refuges')
+    visited = {r['id']: r['visited_on'] for r in anna.get(url(anna, 'visited-refuges')).json()['results']}
+    assert str(seed_id('vall')) in visited
 
 
 @pytest.mark.parametrize('kind, field', LISTS)
@@ -59,7 +60,8 @@ def test_afegir_i_treure(user, full, bare, kind, field):
     assert response.status_code == 200
     summary = response.json()
     detail = user.get(f'/refuges/{full}/').json()
-    assert summary == {'id': full, 'name': detail['name'], 'type': 'orri', 'region': 'Seed', 'places': 6,
+    dates = {'visited_on': None} if kind == 'visited-refuges' else {}
+    assert summary == {**dates, 'id': full, 'name': detail['name'], 'type': 'orri', 'region': 'Seed', 'places': 6,
                        'coord': detail['coord'], 'images_metadata': None}
     second = add(user, kind, bare).json()
     assert (second['id'], second['places'], second['region']) == (bare, None, None)
@@ -148,3 +150,19 @@ def test_un_refugi_esborrat_desapareix_de_les_llistes(user, admin, make_refuge, 
 def test_l_uid_de_la_url_ha_de_ser_el_del_token(me):
     for uid in (seed_uid('no-existeix'), me.uid.upper()):
         assert me.get(f'/users/{uid}/favorite-refuges/').status_code == 403
+
+
+def test_la_data_de_visita_es_la_mes_recent(user, bare):
+    def visit(**body):
+        response = user.post(url(user, 'visited-refuges'), {'refuge_id': bare, **body})
+        assert response.status_code == 200, response.text
+        listed, = user.get(url(user, 'visited-refuges')).json()['results']
+        assert listed == response.json()
+        return listed['visited_on']
+
+    assert visit(visited_on='2025-07-14') == '2025-07-14'
+    assert visit() == visit(visited_on='2024-01-01') == '2025-07-14'
+    assert visit(visited_on='2026-02-28') == '2026-02-28'
+    for value in ('2999-01-01', '2026-02-30', '28/02/2026', '', 5):
+        response = user.post(url(user, 'visited-refuges'), {'refuge_id': bare, 'visited_on': value})
+        assert (response.status_code, set(response.json()['details'])) == (400, {'visited_on'}), value

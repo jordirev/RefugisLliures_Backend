@@ -8,14 +8,14 @@
 | Mètode | URL | Vista | Permisos efectius | Body |
 |---|---|---|---|---|
 | GET | `/api/experiences/?refuge_id=X` | `ExperienceListAPIView.get` | IsAuthenticated + HasProfile | — |
-| POST | `/api/experiences/` | `.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed | **JSON** `{refuge_id, comment, condition}` → 201 `{experience}` |
-| PATCH | `/api/experiences/{experience_id}/` | `ExperienceDetailAPIView.patch` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed; **propietat al service** (creador o admin; si no, 403 `not_owner`) | JSON `{comment?, condition?}` → 200 `{experience}` |
+| POST | `/api/experiences/` | `.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed | **JSON** `{refuge_id, comment, condition, visited_on?}` → 201 `{experience}` |
+| PATCH | `/api/experiences/{experience_id}/` | `ExperienceDetailAPIView.patch` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed; **propietat al service** (creador o admin; si no, 403 `not_owner`) | JSON `{comment?, condition?, visited_on?}` → 200 `{experience}` |
 | DELETE | `/api/experiences/{experience_id}/` | `.delete` | IsAuthenticated + HasProfile (**sense** IsNotBlocked/IsAgeConfirmed, D38); propietat al service | — → 200 `{success, message}` |
 
 Els permisos es trien per mètode (`ContentWritePermissionsMixin`, `apps/auth/permissions.py`: `POST`/`PATCH` hi afegeixen `IsNotBlocked` i `IsAgeConfirmed`). Un usuari bloquejat pot llegir i esborrar el que és seu (RGPD), però no crear ni editar **[FET]**. Les vistes només accepten JSON (`parser_classes = [JSONParser]`).
 
 ## Model de dades [FET]
-- `activity.experiences` (`apps/experiences/models.py: Experience`): `id` (uuid v7, `DEFAULT uuidv7()`), `refuge_id` → `refuges.refuges`, `creator_uid` → `users.users`, `comment`, `created_at`, `modified_at`, `condition` (smallint 0–3, **obligatòria**), `condition_counted_at` (el reescriu el trigger). Índexs `experiences_refuge_idx (refuge_id, modified_at DESC, id DESC)` i `experiences_creator_idx (creator_uid, modified_at DESC)`.
+- `activity.experiences` (`apps/experiences/models.py: Experience`): `id` (uuid v7, `DEFAULT uuidv7()`), `refuge_id` → `refuges.refuges`, `creator_uid` → `users.users`, `comment`, `created_at`, `modified_at`, `condition` (smallint 0–3, **obligatòria**), `condition_counted_at` (el reescriu el trigger), `visited_on` (`date`, `NULL` si no se sap). Índexs `experiences_refuge_idx (refuge_id, modified_at DESC, id DESC)` i `experiences_creator_idx (creator_uid, modified_at DESC)`.
 - FK reals (migració `RunSQL`): `experiences_refuge_id_fk` i `experiences_creator_uid_fk`, `ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED`.
 - `CHECK`s (mateixes regles que el serializer): `experiences_comment_ck` = `btrim(comment, ' \t\n\r\f\v') <> '' AND char_length(comment) <= 2000` (D31/D34/D38) i `experiences_condition_ck` = `condition BETWEEN 0 AND 3`.
 - RLS: `exp_select` pública (`true`); `exp_insert` només a nom propi (ni l'admin crea en nom d'un altre); `exp_update` i `exp_delete` pel creador, admin o sistema. Grants `SELECT, INSERT, UPDATE, DELETE` al rol `app`.
@@ -23,9 +23,9 @@ Els permisos es trien per mètode (`ContentWritePermissionsMixin`, `apps/auth/pe
 - **Mitjana de condició del refugi**: la manté el *trigger* `activity.fn_experience_condition()` (vegeu [condition-average](../deep-dives/condition-average.md)). L'aplicació no la calcula mai.
 
 ## JSON de l'experiència
-`experience_to_dict` (`apps/experiences/serializers.py`): `{id, refuge_id, creator_uid, modified_at, comment, condition, images_metadata[]}`. `id`/`refuge_id` són strings UUID; `modified_at` ISO amb el desplaçament de Madrid; `images_metadata` són **MediaItems** (`apps.refuges.serializers.media_to_dict`, URLs prefirmades d'1 h). Respostes: `{"experience": {...}}` (POST 201, PATCH 200) o `{"experiences": [...]}` (GET). El POST retorna `images_metadata: []`.
+`experience_to_dict` (`apps/experiences/serializers.py`): `{id, refuge_id, creator_uid, modified_at, comment, condition, visited_on, images_metadata[]}`. `id`/`refuge_id` són strings UUID; `modified_at` ISO amb el desplaçament de Madrid; `images_metadata` són **MediaItems** (`apps.refuges.serializers.media_to_dict`, URLs prefirmades d'1 h). Respostes: `{"experience": {...}}` (POST 201, PATCH 200) o `{"experiences": [...]}` (GET). El POST retorna `images_metadata: []`.
 
-Validació d'entrada (`ExperienceCreateSerializer`/`ExperienceUpdateSerializer`): `comment` retallat, no buit, ≤ 2000 caràcters, sense NUL; `condition` enter 0–3 (**obligatori a la creació**; a l'update, `0` és un valor vàlid i `None` vol dir «no tocar»); cap camp de l'update té `default=`. `refuge_id` del POST (`RefugeIdField`) no aplica la prohibició de NUL: un valor que no és UUID és un refugi inexistent (404), no una dada invàlida. Un PATCH `{}` és vàlid i només actualitza `modified_at` **[FET]**.
+Validació d'entrada (`ExperienceCreateSerializer`/`ExperienceUpdateSerializer`): `comment` retallat, no buit, ≤ 2000 caràcters, sense NUL; `condition` enter 0–3 (**obligatori a la creació**; a l'update, `0` és un valor vàlid i `None` vol dir «no tocar»); cap camp de l'update té `default=`. `visited_on` (`PastDateField`): `YYYY-MM-DD`, no futura (avui de Madrid); `null` vol dir «no ho sé» i al PATCH esborra la data, i per això el service distingeix «absent» amb `UNCHANGED`. `refuge_id` del POST (`RefugeIdField`) no aplica la prohibició de NUL: un valor que no és UUID és un refugi inexistent (404), no una dada invàlida. Un PATCH `{}` és vàlid i només actualitza `modified_at` **[FET]**.
 
 ## Diagrama — crear l'experiència (JSON) i pujar les fotos per separat
 
