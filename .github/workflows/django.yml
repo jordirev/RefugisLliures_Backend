@@ -3,8 +3,7 @@ name: Django CI
 on:
   push:
     branches: [ "main", "develop", "migration" ]
-  pull_request:
-    branches: [ "main", "develop", "migration" ]
+  pull_request:          # qualsevol branca base: també les PR encadenades
 
 jobs:
   build:
