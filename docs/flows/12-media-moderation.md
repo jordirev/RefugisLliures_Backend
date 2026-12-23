@@ -11,8 +11,8 @@ Cobreix la part RGPD/DSA de la feature *images*: notificació i retirada (art. 1
 | Mètode | URL | Vista | Permisos |
 |---|---|---|---|
 | POST | `/api/media/reports/` | `apps.moderation.views.MediaReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
-| GET | `/api/admin/media-reports/?status=pending\|resolved` | `AdminMediaReportsAPIView` | IsAuthenticated + HasProfile + IsFirebaseAdmin |
-| PATCH | `/api/admin/media-reports/{id}/` | `AdminMediaReportDetailAPIView` | IsAuthenticated + HasProfile + IsFirebaseAdmin |
+| GET | `/api/admin/media-reports/?status=pending\|resolved` | `AdminMediaReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
+| PATCH | `/api/admin/media-reports/{id}/` | `AdminMediaReportDetailAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | GET | `/api/users/{uid}/moderation-notices/` | `UserModerationNoticesAPIView` | IsAuthenticated + HasProfile + IsSameUser (**només el mateix usuari; l'admin rep 403**, D41) |
 | POST | `/api/users/` (+ `birth_date`) | `apps.accounts.views.UsersCollectionAPIView` | IsAuthenticated |
 | PATCH | `/api/users/{uid}/age-confirmation/` | `apps.accounts.views.UserAgeConfirmationAPIView` | IsAuthenticated + HasProfile + IsSameUser |

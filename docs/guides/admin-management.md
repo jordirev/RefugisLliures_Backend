@@ -6,6 +6,8 @@
 ## Com es decideix qui és admin
 Un usuari és admin si el seu ID token porta el **custom claim `role == 'admin'`** (`apps/core/rls_hook.py: is_admin_claims`). El permís `IsFirebaseAdmin` llegeix `request.user_claims`, que el middleware omple amb el token decodificat.
 
+Un admin **bloquejat** per moderació (`users.users.is_blocked`) conserva el claim però no pot actuar com a admin: els endpoints d'admin li responen 403 `user_blocked` i a la resta és un usuari corrent (no esborra contingut d'altres ni veu els visitants d'un refugi) **[FET]**. El bloqueig té efecte a la petició següent; per tornar-li l'accés, `unblock_user` (§6).
+
 > ⚠️ Les docs antigues parlaven de `admin: true` o de la variable `FIREBASE_ADMIN_UIDS`: **tots dos són obsolets**. La llista d'UIDs a `.env` es va substituir per custom claims (nov. 2025) i `FIREBASE_ADMIN_UIDS` ja no es llegeix enlloc.
 
 Endpoints que el requereixen: `GET /api/refuges-proposals/`, `POST /api/refuges-proposals/{id}/approve|reject/` (vegeu [ARCHITECTURE §4](../ARCHITECTURE.md)). L'esborrat d'un mitjà de refugi també deixa passar admins (comprovació de propietat a `apps/refuges/services.py: delete_media`).
@@ -69,6 +71,7 @@ Sense `--reset-strikes`, un usuari amb 3 strikes o més torna a quedar bloquejat
 |---|---|
 | 403 just després de fer admin un usuari | Token antic: refresca'l (pas 3) |
 | 403 `profile_required` a un endpoint d'admin | L'admin no té fila a `users.users`: torna a executar `manage_admins.py add <uid>` o `POST /api/users/` |
+| 403 `user_blocked` a un endpoint d'admin | El compte està bloquejat per moderació (§6) |
 | 403 amb token refrescat | `check <uid>`: el claim ha de ser exactament `role: "admin"` |
 | 401 | Token absent, mal format o caducat ([flux 0](../flows/00-auth-request-pipeline.md)) |
 

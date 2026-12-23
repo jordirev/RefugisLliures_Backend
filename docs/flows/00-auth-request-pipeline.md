@@ -67,7 +67,7 @@ sequenceDiagram
 5. **Permisos** — el default és `IsAuthenticated` (`REST_FRAMEWORK` a `refugis_lliures/settings.py`). Els que realment actuen:
    - `IsAuthenticated` (DRF)
    - `IsSameUser` — `kwargs['uid'] == request.user.uid`; sense `uid` a la URL, denega (`apps/auth/permissions.py`)
-   - `IsFirebaseAdmin` — `is_firebase_admin(request)`, amb la mateixa regla que la RLS (`apps.core.rls_hook.is_admin_claims`)
+   - `IsFirebaseAdmin` — `is_firebase_admin(request)`, la regla de la RLS (`apps.core.rls_hook.is_admin_claims`) i, a més, que el compte no estigui bloquejat. A la llista de permisos va després d'`IsNotBlocked`, que és qui dona el 403 `user_blocked` **[FET]**
    - (`IsMediaUploader` s'ha eliminat al chunk 2: la propietat del mitjà es comprova a `apps/refuges/services.py: delete_media`)
 6. **Context de RLS (hook)** **[FET]** — `CoreConfig.ready()` crida `rls_hook.install()`, que embolcalla `APIView.perform_authentication`: just **després** d'autenticar i **abans** de `check_permissions` (DRF crida `perform_authentication` → `check_permissions` a `initial()`), executa **una sola** sentència `SELECT set_config('app.uid', …, true), set_config('app.is_admin', …, true), set_config('app.is_system', 'false', true)` a la connexió `default`. Aplica a **totes** les vistes DRF (`APIView` i `@api_view`, incloses les de cache i les públiques; en una petició anònima `app.uid=''`).
    - `app.uid` = UID de l'usuari autenticat pel token verificat (`request.user.uid`; si la vista no autentica per DRF, `request.user_uid` del middleware). **Mai** d'una capçalera, query o cos.

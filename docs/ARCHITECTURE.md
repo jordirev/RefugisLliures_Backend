@@ -79,8 +79,8 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `media/upload-intents/` | `apps.uploads.views.UploadIntentsAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed (+ propietat d'experiència al service: 403 `not_owner`; quota de 40 intents pendents: 429 `too_many_pending_uploads`) |
 | `media/upload-intents/confirm/` | `apps.uploads.views.UploadIntentsConfirmAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | `media/reports/` | `apps.moderation.views.MediaReportsAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
-| `admin/media-reports/` | `apps.moderation.views.AdminMediaReportsAPIView` | GET | IsAuthenticated + HasProfile + IsFirebaseAdmin (`?status=pending|resolved`) |
-| `admin/media-reports/<id>/` | `apps.moderation.views.AdminMediaReportDetailAPIView` | PATCH | IsAuthenticated + HasProfile + IsFirebaseAdmin (404 inexistent, 409 `already_resolved`; CSAM: còpia a `moderation-hold/`, 500 si R2 falla) |
+| `admin/media-reports/` | `apps.moderation.views.AdminMediaReportsAPIView` | GET | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (`?status=pending|resolved`) |
+| `admin/media-reports/<id>/` | `apps.moderation.views.AdminMediaReportDetailAPIView` | PATCH | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (404 inexistent, 409 `already_resolved`; CSAM: còpia a `moderation-hold/`, 500 si R2 falla) |
 | `experiences/` | `apps.experiences.views.ExperienceListAPIView` | GET, POST (només JSON) | IsAuthenticated + HasProfile; POST: + IsNotBlocked + IsAgeConfirmed |
 | `experiences/<experience_id>/` | `apps.experiences.views.ExperienceDetailAPIView` | PATCH, DELETE | IsAuthenticated + HasProfile; PATCH: + IsNotBlocked + IsAgeConfirmed (DELETE no, D38); propietat al service (creador o admin; si no, 403 `not_owner`); id inexistent o no UUID → 404; R2 falla en DELETE → 500 i es conserva |
 | `doubts/` | `apps.doubts.views.DoubtListAPIView` | GET, POST | IsAuthenticated + HasProfile; POST: + IsNotBlocked + IsAgeConfirmed |
@@ -99,9 +99,9 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `renovations/<id>/` | `apps.renovations.views.RenovationAPIView` | GET, PATCH, DELETE | IsAuthenticated + HasProfile; PATCH: + IsNotBlocked + IsAgeConfirmed; PATCH/DELETE només el creador (service + RLS; un admin tampoc: 403) |
 | `renovations/<id>/participants/` | `apps.renovations.views.RenovationParticipantsAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed (unir-se; creador: 400; expulsat: 403; ja participant: 409) |
 | `renovations/<id>/participants/<uid>/` | `apps.renovations.views.RenovationParticipantDetailAPIView` | DELETE | IsAuthenticated + HasProfile; service: el propi participant (surt) o el creador (expulsa) |
-| `refuges-proposals/` | `apps.proposals.views.ProposalCollectionAPIView` | POST / GET | IsAuthenticated + HasProfile; POST: + IsNotBlocked + IsAgeConfirmed (409 `possible_duplicates`); GET: + IsFirebaseAdmin |
+| `refuges-proposals/` | `apps.proposals.views.ProposalCollectionAPIView` | POST / GET | IsAuthenticated + HasProfile; POST: + IsNotBlocked + IsAgeConfirmed (409 `possible_duplicates`); GET: + IsNotBlocked + IsFirebaseAdmin |
 | `my-refuges-proposals/` | `apps.proposals.views.MyProposalCollectionAPIView` | GET | IsAuthenticated + HasProfile (un admin hi veu només les seves) |
-| `refuges-proposals/<id>/approve/` · `reject/` | `apps.proposals.views.Proposal{Approve,Reject}APIView` | POST | IsAuthenticated + HasProfile + IsFirebaseAdmin (un admin pot aprovar la seva; aprovar pot donar 409 per proposta ja revisada o enllaç d'un altre refugi) |
+| `refuges-proposals/<id>/approve/` · `reject/` | `apps.proposals.views.Proposal{Approve,Reject}APIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (un admin pot aprovar la seva; aprovar pot donar 409 per proposta ja revisada o enllaç d'un altre refugi) |
 
 Fora de `/api/`: `admin/` (Django admin), `swagger/`, `swagger.json|yaml`, `redoc/` (`refugis_lliures/urls.py:40-48`).
 

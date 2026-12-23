@@ -9,11 +9,12 @@ from apps.core.rls_hook import is_admin_claims
 # Helper per a comprovar si l'usuari és admin
 def is_firebase_admin(request):
     """
-    Comprova si l'usuari autenticat és un administrador mitjançant custom claims
+    Comprova si l'usuari autenticat és un administrador mitjançant custom claims. Un admin bloquejat per moderació
+    conserva el claim, però aquí ja no compta com a admin (només es consulta la BD si el token porta el rol).
     """
     # Els claims del middleware o, si no hi són, els de l'objecte user
     claims = getattr(request, 'user_claims', None) or getattr(request.user, 'claims', None)
-    return is_admin_claims(claims)
+    return is_admin_claims(claims) and not _is_blocked(request)
 
 
 class IsSameUser(permissions.BasePermission):
@@ -99,6 +100,10 @@ def _request_account(request):
     return user
 
 
+def _is_blocked(request) -> bool:
+    return getattr(_request_account(request), 'is_blocked', False) is True
+
+
 def _is_authenticated(request) -> bool:
     return bool(request.user and getattr(request.user, 'is_authenticated', False))
 
@@ -129,8 +134,7 @@ class IsNotBlocked(permissions.BasePermission):
         # L'autenticació la comprova IsAuthenticated (va abans a la llista); aquí només el bloqueig
         if not _request_uid(request):
             return _is_authenticated(request)
-        user = _request_account(request)
-        if user is not None and getattr(user, 'is_blocked', False) is True:
+        if _is_blocked(request):
             raise drf_exceptions.PermissionDenied(coded_error(
                 ERROR_CODE_USER_BLOCKED,
                 "El teu compte està bloquejat per incompliment de les normes de la comunitat."
