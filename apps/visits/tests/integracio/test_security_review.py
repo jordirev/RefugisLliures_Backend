@@ -5,7 +5,7 @@ Revisió de seguretat del chunk 4 (visites): forats que els altres tests no cobr
 - Cos amb valors extrems (NaN, Infinity, enters gegants, tipus equivocats): 400, mai 500.
 - Guarda estàtica contra injecció SQL: cap `.raw()`, `.extra()`, `RawSQL` ni `execute()` amb SQL formatat a `apps/visits`.
 - Cap UID d'un altre participant surt a les respostes ni als logs (nivell DEBUG).
-- Un bloquejat o sense edat no arriba mai al servei: no es crea ni la fila de `refuge_visits`.
+- Un bloquejat o sense edat no arriba mai al servei: no es crea cap visita.
 - El job no deixa el context de sistema obert encara que falli.
 """
 import ast
@@ -137,14 +137,14 @@ def test_cap_raw_extra_rawsql_ni_execute_amb_sql_formatat():
     assert not offenders, offenders
 
 
-def test_la_comanda_del_job_no_rep_entrada_de_l_usuari():
-    """El job no declara arguments: res de fora pot arribar al SQL."""
+def test_la_comanda_del_job_nomes_rep_la_data():
+    """L'unic argument es `--date`, que nomes arriba al SQL com a `date` i com a parametre."""
     from apps.visits.management.commands.process_yesterday_visits import Command
     parser = Command().create_parser('manage.py', 'process_yesterday_visits')
     custom = [a.dest for a in parser._actions if a.dest not in {
         'help', 'version', 'verbosity', 'settings', 'pythonpath', 'traceback', 'no_color', 'force_color',
         'skip_checks'}]
-    assert custom == []
+    assert custom == ['date']
 
 
 # ---------- Dades personals ----------
@@ -208,8 +208,9 @@ def _is_system():
 def test_el_job_no_deixa_el_context_de_sistema_obert_si_falla(func):
     with rls_context(uid='u1'):
         assert _is_system() == 'false'
-        with patch.object(services.RefugeVisit, 'objects') as objects:
-            objects.filter.side_effect = RuntimeError('boom')
+        with patch.object(services, 'connection') as conn, \
+                patch.object(services.VisitParticipant, 'objects') as objects:
+            conn.cursor.side_effect = objects.filter.side_effect = RuntimeError('boom')
             with pytest.raises(RuntimeError):
                 getattr(services, func)()
         assert _is_system() == 'false'

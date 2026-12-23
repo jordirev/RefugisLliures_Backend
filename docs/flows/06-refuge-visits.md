@@ -4,7 +4,7 @@
 
 > **Migrat a PostgreSQL (chunk 4).** Les visites viuen a `apps/visits` (schema `activity`); ja no hi ha `RefugeVisitController`, `RefugeVisitDAO`, mapper, dataclass, serializer legacy ni cache Redis de visites. Els refugis es comproven amb `apps.refuges.selectors` (no amb el `RefugiLliureDAO` legacy): un `refuge_id` que no és un UUID existent (p. ex. un ID antic de Firestore) dona 404 **[FET]**.
 
-Un usuari indica que anirà a un refugi en una data (amb `num_visitors`). Quan se'n va l'últim participant, la visita s'esborra sola (trigger de la BD). Cada nit, un procés converteix les visites d'ahir en «refugis visitats» (`users.user_visited_refuges`) i purga les antigues.
+Un usuari indica que anirà a un refugi en una data (amb `num_visitors`). Una visita existeix mentre hi ha algú apuntat. Cada nit, un procés converteix les visites d'ahir en «refugis visitats» (`users.user_visited_refuges`) i purga les antigues.
 
 ## Endpoints (`apps/visits/urls.py`, `apps/visits/views.py`)
 S'inclouen des d'`refugis_lliures/urls.py` a l'arrel de l'API (`path('', include('apps.visits.urls'))`), amb els mateixos paths i `name=` d'abans **[FET]**.
@@ -21,22 +21,21 @@ S'inclouen des d'`refugis_lliures/urls.py` a l'arrel de l'API (`path('', include
 - L'UID sempre surt del token: només es pot actuar sobre la pròpia participació. A `/users/{uid}/visits/` `IsSameUser` dona 403 si l'`uid` de la URL no és el del token **[FET]**.
 - El middleware exclou `/api/refuges/` per prefix: la protecció és només de `permission_classes` (GOTCHAS #2).
 
-## Model de dades (`apps/visits/models.py`, migracions `0001_initial` i `0002_drop_empty_visits_trigger`)
+## Model de dades (`apps/visits/models.py`, migració `0003_single_participants_table`)
 | Objecte | Contingut | Notes |
 |---|---|---|
-| `activity.refuge_visits` | `id` (uuidv7), `refuge_id`, `visit_date`, `created_at` | `UNIQUE (refuge_id, visit_date)` (`visits_refuge_date_uq`); índex `visits_date_idx` per al job |
-| `activity.refuge_visit_participants` | PK composta `(visit_id, user_uid)`, `num_visitors` (`CHECK >= 1`), `created_at` | índex `(user_uid) INCLUDE (visit_id, num_visitors)` |
-| vista `activity.refuge_visit_totals` | `visit_id`, `total_visitors = sum(num_visitors)` | model `VisitTotal` (`managed=False`) |
+| `activity.visit_participants` | PK composta `(refuge_id, visit_date, user_uid)`, `num_visitors` (`CHECK >= 1`), `created_at` | índexs `(user_uid) INCLUDE (refuge_id, visit_date, num_visitors)` i `(visit_date)` |
+| vista `activity.refuge_visit_totals` | `refuge_id`, `visit_date`, `total_visitors = sum(num_visitors)` | model `VisitTotal` (`managed=False`) |
 
-- FK reals per `RunSQL` amb `ON DELETE CASCADE` (refugi → visita, visita → participant, usuari → participant); els `ForeignKey` de Django són `DO_NOTHING` + `db_constraint=False` **[FET]**.
-- **RLS**: `refuge_visits`: SELECT/INSERT per a qualsevol usuari autenticat o sistema; DELETE només sistema (`app` no pot esborrar visites, §2.10; les buides les esborra el trigger de sota). `refuge_visit_participants`: cada usuari només veu, crea, canvia i esborra la seva fila; l'admin només llegeix; el sistema tot **[FET]**.
-- **Visita buida (migració 0002, decisió del PO)**: trigger `participants_drop_empty_visit` (`AFTER DELETE` **per sentència** amb taula de transició `old_rows`, funció `activity.fn_visit_drop_if_empty()` `SECURITY DEFINER`, `search_path` fixat, sense `EXECUTE` per a `app`) que esborra les visites afectades que s'hagin quedat sense participants. Cobreix `remove_visitor`, la cascada `users.users` → participants (esborrat d'usuari) i qualsevol altre `DELETE`. Per sentència: una sola execució per `DELETE` (la cascada és una sentència per usuari) i bloqueig en ordre `(refugi, data)`; a la cascada visita → participants (purga de 12 mesos, esborrat de refugi) les visites ja no hi són i el trigger no fa res. El bloqueig és `activity.fn_visit_lock(refugi, data)` (`pg_advisory_xact_lock`, executable per `app`): `create_visit` i `remove_visitor` l'agafen **abans** de tocar res i el trigger l'agafa abans de comprovar si queda algú, de manera que «algú s'apunta» i «se'n va l'últim» s'ordenen (cap 500 per FK diferida, cap participant orfe, cap visita buida; la visita esborrada entre mig es torna a crear amb l'`ON CONFLICT`). La migració també esborra les visites buides que ja hi hagués **[FET]**.
-- **Total sota RLS**: el total **no es desa** ni es calcula amb un `Sum` sobre els participants (la RLS només deixa veure la fila pròpia i el total quedaria mutilat). Surt de la vista `refuge_visit_totals`, que corre amb els privilegis del propietari (sense `security_invoker`, intencionat: només exposa agregats) ([GOTCHAS #63](../GOTCHAS.md), [TECH_DEBT R13](../TECH_DEBT.md)) **[FET]**.
+- **Una visita no té taula pròpia**: són les files amb el mateix refugi i data. Quan se'n va l'últim (o s'esborra el seu compte), deixa d'existir, sense cap trigger ni bloqueig ([GOTCHAS #93](../GOTCHAS.md)) **[FET]**.
+- FK reals per `RunSQL` amb `ON DELETE CASCADE` (refugi i usuari); els `ForeignKey` de Django són `DO_NOTHING` + `db_constraint=False` **[FET]**.
+- **RLS**: cada usuari només veu, crea, canvia i esborra la seva fila; l'admin només llegeix; el sistema tot. De la seva fila, `app` només en pot canviar `num_visitors` (grant de columna) **[FET]**.
+- **Total sota RLS**: el total **no es desa** ni es calcula amb un `Sum` sobre els participants (la RLS només deixa veure la fila pròpia i el total quedaria mutilat). Surt de la vista `refuge_visit_totals`, que corre amb els privilegis del propietari (sense `security_invoker`, intencionat: només exposa refugi, data i suma, i només si hi ha un usuari o el sistema) ([GOTCHAS #63](../GOTCHAS.md), [TECH_DEBT R13](../TECH_DEBT.md)) **[FET]**.
 
 ## Privacitat i forma JSON
 Les respostes **mai** exposen participants ni UIDs d'altres usuaris. Cada visita és un `VisitSummary` serialitzat per `RefugeVisitListSerializer` com `{date: 'YYYY-MM-DD', refuge_id (UUID), total_visitors, is_visitor, num_visitors}`; `is_visitor`/`num_visitors` són els de l'usuari del token (`num_visitors = 0` si no hi és). `refuge_id` hi és a **tots** els elements (D27) **[FET]**.
 
-- `GET /refuges/{id}/visits/` → `{result: [...]}`: visites amb `visit_date >= avui` (Madrid, `get_madrid_today()`), ordre ascendent; les visites sense participants **ja no existeixen**, així que mai surten amb `total_visitors = 0` (abans hi eren fins que les esborrava el job).
+- `GET /refuges/{id}/visits/` → `{result: [...]}`: visites amb `visit_date >= avui` (Madrid, `get_madrid_today()`), ordre ascendent; `total_visitors` és sempre >= 1.
 - `GET /users/{uid}/visits/` → `{result: [...]}`: totes les visites on participa l'usuari (passades i futures), ordre `(visit_date DESC, refuge_id)`.
 - POST → 201 `{message: 'Visita creada correctament', visit}`; PATCH → 200 `{message: 'Visita actualitzada correctament', visit}`; DELETE → 200 `{message: 'Visitant eliminat correctament'}` (no 204).
 - Una consulta per cas d'ús (sense N+1, sense cache): `selectors.list_refuge_visits`, `list_user_visits`, `get_visit` (`apps/visits/selectors.py`) **[FET]**.
@@ -57,10 +56,7 @@ sequenceDiagram
     V->>S: create_visit(uid, rid, date, n)
     S->>R: parse_uuid + refuge_exists (404 si no)
     S->>S: data estricta YYYY-MM-DD (400) i >= avui Madrid (400)
-    S->>DB: fn_visit_lock(refuge_id, date) (advisory xact)
-    S->>DB: INSERT refuge_visits ON CONFLICT (refuge_id, visit_date) DO NOTHING
-    S->>DB: SELECT id de la visita
-    S->>DB: INSERT participants ON CONFLICT (visit_id, user_uid) DO NOTHING
+    S->>DB: INSERT visit_participants ON CONFLICT (refuge_id, visit_date, user_uid) DO NOTHING
     alt rowcount == 0
         V-->>C: 400 «Ja estàs registrat a aquesta visita»
     else
@@ -83,21 +79,22 @@ sequenceDiagram
     CMD->>S: process_yesterday_visits()
     S->>DB: INSERT users.user_visited_refuges SELECT ... ON CONFLICT DO NOTHING (visites d'ahir)
     CMD->>S: purge_old_visits()
-    S->>DB: DELETE visites amb data < avui - 12 mesos (cascada als participants)
+    S->>DB: DELETE visites amb data < avui - 12 mesos
     CMD-->>GH: estadístiques (o CommandError, codi != 0)
 ```
 
 ## Passos
-- **Crear** (`services.create_visit`): ordre de comprovacions: refugi (404) → format de data (400) → data passada (400; avui és vàlid) → ja registrat (400). Dins `transaction.atomic`: `fn_visit_lock` (primer de tot), `INSERT ... ON CONFLICT (refuge_id, visit_date) DO NOTHING` + `SELECT` de la visita, i `INSERT` del participant `ON CONFLICT DO NOTHING`; `rowcount == 0` vol dir que ja hi era (M4 resolt: cap duplicat de visita ni `IntegrityError`) **[FET]**.
-- **Editar** (`update_visit`): només canvia `num_visitors` de la fila pròpia; **no** comprova la data (comportament de sempre). `num_visitors` mai pot ser 0 (serializer 1–100 i `CHECK >= 1`): «sortir» és sempre el DELETE, que és el que pot buidar la visita **[FET]**.
-- **Sortir** (`remove_visitor`): dins `transaction.atomic`, `fn_visit_lock` i després esborra la fila pròpia. Si era l'última, el trigger esborra la visita; el DELETE segueix donant 200 `Visitant eliminat correctament` i una crida posterior sobre aquella data dona 404 `Visita no trobada` **[FET]**.
+- **Crear** (`services.create_visit`): ordre de comprovacions: refugi (404) → format de data (400) → data passada (400; avui és vàlid) → data a més de 12 mesos vista (400) → ja registrat (400). És un sol `INSERT ... ON CONFLICT DO NOTHING`; `rowcount == 0` vol dir que ja hi era (M4). Les FK diferides es comproven a l'acte (`fk_checked_now`): si el refugi s'esborra entremig, també és un 404 i no un 500 al `COMMIT` ([GOTCHAS #73](../GOTCHAS.md)) **[FET]**.
+- **Editar** (`update_visit`): només canvia `num_visitors` de la fila pròpia; **no** comprova la data (comportament de sempre). `num_visitors` mai pot ser 0 (serializer 1–100 i `CHECK >= 1`): «sortir» és sempre el DELETE **[FET]**.
+- **Sortir** (`remove_visitor`): esborra la fila pròpia (200 `Visitant eliminat correctament`). Si era l'última, una crida posterior sobre aquella data dona 404 `Visita no trobada` **[FET]**.
+- **404 o 400** (editar i sortir): si no s'ha tocat cap fila, `selectors.visit_exists` mira a la vista si hi ha algú més apuntat: si n'hi ha, 400 `No estàs registrat a aquesta visita`; si no, 404. A la taula no es pot mirar: la RLS amaga les files dels altres **[FET]**.
 - **Data estricta**: la URL ha de ser exactament `YYYY-MM-DD` (regex + `date.fromisoformat`); altres formats que Python podria acceptar (`20261026`, amb hora...) es rebutgen **[FET]**.
-- **Procés diari** (`process_yesterday_visits`, `apps/visits/management/commands/`): «ahir» sempre amb `get_madrid_today()`, mai al SQL (GOTCHAS #60). Set-based i amb un nombre constant de consultes: una `INSERT ... SELECT ... ON CONFLICT (user_uid, refuge_id) DO NOTHING` a `users.user_visited_refuges` (idempotent, conserva el `created_at`) **Ja no esborra visites buides** (les esborra el trigger). Les visites amb participants **no** s'esborren: les purga `purge_old_visits` quan tenen més de 12 mesos (§8.3, decisió 13; el dia es retalla a l'últim del mes, 29/02 → 28/02). Va tot dins `system_context()` **[FET]**.
-- **Estadístiques impreses**: `Visites processades` (visites d'ahir), `Refugis actualitzats` (visites d'ahir amb participants), `Total visitants afegits` (participants d'aquestes visites) i `Visites antigues purgades` **[FET]**.
+- **Procés diari** (`process_yesterday_visits`, `apps/visits/management/commands/`): «ahir» sempre amb `get_madrid_today()`, mai al SQL (GOTCHAS #60). Set-based i amb un nombre constant de consultes: una `INSERT ... SELECT ... ON CONFLICT (user_uid, refuge_id) DO NOTHING` a `users.user_visited_refuges` (idempotent, conserva el `created_at`). Amb `--date YYYY-MM-DD` processa un altre dia passat. Les visites **no** s'esborren: les purga `purge_old_visits` quan tenen més de 12 mesos (§8.3, decisió 13; el dia es retalla a l'últim del mes, 29/02 → 28/02). Va tot dins `system_context()` **[FET]**.
+- **Estadístiques impreses**: `Visites processades` i `Refugis actualitzats` (visites d'ahir: sempre el mateix nombre), `Total visitants afegits` (participants d'aquestes visites) i `Visites antigues purgades` **[FET]**.
 - **Errors del job (D28)**: si el procés o la purga fallen, la comanda fa `raise CommandError(...)` amb un missatge fix (la traça va al log) i surt amb **codi ≠ 0**; abans imprimia l'error i sortia amb 0, i el job de GitHub Actions quedava en verd **[FET]**.
 - Com executar-lo (Actions, manual): [guides/daily-visits-process.md](../guides/daily-visits-process.md).
 - Planificació real: `.github/workflows/process-visits.yml` (cron `0 3 * * *` UTC, `PRODUCTION='true'`; crida la comanda igual que abans, sense canvis al workflow, D29). **[FET]**
-- **Esborrat d'usuari**: el pas «visites» de Firestore ha desaparegut; `DELETE FROM users.users` cascadeja les files de `refuge_visit_participants`, el trigger esborra les visites que queden buides i el total (vista) es recalcula sol (M3 resolt) **[FET]**. Vegeu [user-deletion](../deep-dives/user-deletion.md).
+- **Esborrat d'usuari**: el pas «visites» de Firestore ha desaparegut; `DELETE FROM users.users` cascadeja les files de `visit_participants` i el total (vista) es recalcula sol (M3 resolt) **[FET]**. Vegeu [user-deletion](../deep-dives/user-deletion.md).
 
 ## Errors
 | Cas | HTTP | Missatge |
@@ -117,7 +114,7 @@ sequenceDiagram
 
 ## Gotchas i bugs
 - Els bugs antics del flux (duplicats per carrera, lost updates de `visitors`, `total_visitors` decrementat en 1 en esborrar usuari, scan de la col·lecció per usuari, visites processades que no s'esborraven) estan resolts amb el disseny relacional ([TECH_DEBT M3, M4, B5](../TECH_DEBT.md)).
-- Una visita sense participants s'esborra sola; no facis `DELETE` de participants ni `INSERT` de visites per un camí nou sense agafar `fn_visit_lock` ([GOTCHAS #93](../GOTCHAS.md)).
+- Una visita és el conjunt de files dels qui hi van; no li busquis cap `id` ([GOTCHAS #93](../GOTCHAS.md)).
 - El total només és correcte llegit de la vista; no el calculis mai amb un `Sum` sobre `VisitParticipant` des d'un usuari ([GOTCHAS #63](../GOTCHAS.md)).
 - La data de la URL és estricta; PATCH/DELETE amb data invàlida donen 404 i POST 400 ([GOTCHAS #64](../GOTCHAS.md)).
 - El workflow `process-visits.yml` declara `DATABASE_URL_APP`, però el secret de GitHub no es crea de moment (ajornat pel PO, D29): mentre no hi sigui, el job no pot escriure a Neon ([TECH_DEBT U3](../TECH_DEBT.md)) **[FET sobre el workflow; NO VERIFICAT l'estat del secret]**.

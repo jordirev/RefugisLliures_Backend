@@ -26,7 +26,7 @@ import pytest
 from apps.visits.tests.helpers import (
     VISIT_KEYS, admin_claims, api_delete, api_get, api_patch, api_post, day, make_refuge, make_user, make_visit,
     participant_rows, refuge_visits_url, total_of, unknown_id, user_claims, user_visits_url, visit_dates,
-    visit_id_of, visit_rows, visit_url, visited_ids)
+    visit_rows, visit_url, visited_ids)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
@@ -80,13 +80,6 @@ def test_get_el_total_inclou_tothom_encara_que_l_usuari_no_hi_participi(client, 
     assert (item['total_visitors'], item['is_visitor'], item['num_visitors']) == (5, False, 0)
 
 
-def test_get_visita_buida_surt_amb_total_0(client, scene):
-    r1, _ = scene
-    make_visit(r1, day(1))
-    item = body(api_get(client, refuge_visits_url(r1.pk), user_claims('u1')))['result'][0]
-    assert (item['total_visitors'], item['is_visitor'], item['num_visitors']) == (0, False, 0)
-
-
 def test_get_refugi_sense_visites_es_llista_buida(client, scene):
     r1, _ = scene
     resp = api_get(client, refuge_visits_url(r1.pk), user_claims('u1'))
@@ -116,7 +109,7 @@ def test_post_crea_la_visita_201(client, scene):
     assert body(resp) == {'message': 'Visita creada correctament',
                           'visit': {'date': day(3).isoformat(), 'refuge_id': str(r1.pk), 'total_visitors': 4,
                                     'is_visitor': True, 'num_visitors': 4}}
-    vid = visit_id_of(r1, day(3))
+    vid = (r1.pk, day(3))
     assert participant_rows(vid) == {'u1': 4} and total_of(vid) == 4
 
 
@@ -202,7 +195,7 @@ def test_post_refugi_inexistent_abans_que_el_format_de_data(client, scene):
 def test_post_ignora_un_uid_al_cos_nomes_compta_el_del_token(client, scene):
     r1, _ = scene
     api_post(client, visit_url(r1.pk, day(3)), user_claims('u1'), {'num_visitors': 2, 'uid': 'u2'})
-    assert participant_rows(visit_id_of(r1, day(3))) == {'u1': 2}
+    assert participant_rows((r1.pk, day(3))) == {'u1': 2}
 
 
 def test_post_no_toca_visited_refuges_fins_que_passa_el_dia(client, scene):
@@ -266,7 +259,7 @@ def test_delete_treu_el_visitant_200_amb_missatge(client, scene):
     assert participant_rows(vid) == {'u2': 2} and total_of(vid) == 2
 
 
-def test_delete_l_ultim_visitant_esborra_la_visita(client, scene):
+def test_delete_l_ultim_visitant_fa_desapareixer_la_visita(client, scene):
     r1, _ = scene
     vid = make_visit(r1, day(3), {'u1': 4})
     assert api_delete(client, visit_url(r1.pk, day(3)), user_claims('u1')).status_code == 200
@@ -323,12 +316,6 @@ def test_get_visites_de_l_usuari_totes_en_ordre_descendent(client, scene):
 def test_get_visites_de_l_usuari_sense_visites(client, scene):
     resp = api_get(client, user_visits_url('u1'), user_claims('u1'))
     assert resp.status_code == 200 and body(resp) == {'result': []}
-
-
-def test_visites_buides_no_surten_a_les_de_l_usuari(client, scene):
-    r1, _ = scene
-    make_visit(r1, day(1))
-    assert body(api_get(client, user_visits_url('u1'), user_claims('u1'))) == {'result': []}
 
 
 def test_dates_iguals_a_dos_refugis_surten_totes_dues(client, scene):

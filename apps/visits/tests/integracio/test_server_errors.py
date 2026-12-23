@@ -65,7 +65,6 @@ def test_error_inesperat_500_amb_error_id(client, scene, caplog, func, message, 
 
 
 def test_un_error_de_bd_no_deixa_escriptures_a_mitges(client, scene):
-    """El POST fa atomic: si el participant falla no queda la visita orfena."""
     from apps.visits import services
     from apps.visits.tests.helpers import visit_rows
     with patch.object(services, 'create_visit', side_effect=DatabaseError(SECRET)):
