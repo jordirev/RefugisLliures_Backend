@@ -27,7 +27,7 @@ from apps.refuges import selectors as refuge_selectors
 from apps.proposals.models import RefugeProposal
 from apps.refuges.models import RefugeMedia
 from apps.renovations import services as renovation_services
-from apps.uploads.models import UploadStatus, UploadIntent
+from apps.uploads.models import UploadIntent
 
 from . import selectors
 from .models import FavouriteRefuge, UserAccount, UserAvatar, UserPublicProfile, VisitedRefuge
@@ -293,8 +293,8 @@ ON CONFLICT DO NOTHING
 def _collect_r2_keys(uid: str) -> list:
     """
     Claus d'R2 que cal esborrar (D22, D38, D42): avatar i miniatura, mitjans propis, mitjans de les seves experiències
-    (encara que els hagi pujat un altre) i `quarantine/` dels intents no confirmats (`pending` i `failed`). Mai
-    `moderation-hold/`. Nombre constant de consultes.
+    (encara que els hagi pujat un altre) i `quarantine/` dels seus intents, també els confirmats: la URL PUT encara pot
+    haver-hi tornat a deixar el fitxer. Mai `moderation-hold/`. Nombre constant de consultes.
     """
     keys = []
     for key, thumb in UserAvatar.objects.filter(user_id=uid).values_list('key', 'thumb_key'):
@@ -308,8 +308,7 @@ def _collect_r2_keys(uid: str) -> list:
         for queryset in (own, in_own_experiences):
             for key, thumb in queryset.values_list('key', 'thumb_key'):
                 keys += [key, thumb]
-    keys += list(UploadIntent.objects.filter(user_id=uid).exclude(status=UploadStatus.CONFIRMED)
-                 .values_list('quarantine_key', flat=True))
+    keys += list(UploadIntent.objects.filter(user_id=uid).values_list('quarantine_key', flat=True))
     return [k for k in dict.fromkeys(keys) if k]
 
 

@@ -7,9 +7,9 @@
 
 ## Opció A — GitHub Actions (mecanisme real)
 - Workflow `.github/workflows/process-visits.yml`, cron `0 3 * * *` (UTC). Instal·la GDAL, que `django.contrib.gis` necessita per arrencar **[FET]**.
-- El mateix workflow executa després les tres purgues (`purge_upload_intents`, `purge_audit_logs`, `purge_moderation`), **només si** el repositori té la variable `PURGES_ENABLED=true` (Settings → Secrets and variables → Actions → Variables). Per defecte estan apagades perquè esborren dades de producció **[FET]**.
+- El mateix workflow executa després les tres purgues (`purge_upload_intents`, `purge_audit_logs`, `purge_moderation`), **només si** el repositori té la variable `PURGES_ENABLED=true` (Settings → Secrets and variables → Actions → Variables). Per defecte estan apagades perquè esborren dades de producció. `purge_upload_intents` necessita també els secrets `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` i `R2_BUCKET_NAME`: sense ells aquell pas falla (no esborra res) i les altres purgues s'executen igualment **[FET]**.
 - Execució manual: GitHub → **Actions** → *Process Yesterday Visits* → **Run workflow** (`workflow_dispatch`).
-- El job només necessita `DATABASE_URL_APP` (PostgreSQL; el workflow ja la declara des de `secrets.DATABASE_URL_APP`). **U3 ajornat (D29)**: el PO encara no ha creat el secret de GitHub i pot moure els jobs a Cloud Run; mentre no hi sigui, el job no pot arribar a Neon i **falla** ([TECH_DEBT U3](../TECH_DEBT.md)) **[FET sobre el workflow; NO VERIFICAT l'estat del secret]**.
+- El procés de visites només necessita `DATABASE_URL_APP` (PostgreSQL; el workflow ja la declara des de `secrets.DATABASE_URL_APP`). **U3 ajornat (D29)**: el PO encara no ha creat el secret de GitHub i pot moure els jobs a Cloud Run; mentre no hi sigui, el job no pot arribar a Neon i **falla** ([TECH_DEBT U3](../TECH_DEBT.md)) **[FET sobre el workflow; NO VERIFICAT l'estat del secret]**.
 
 ## Opció B — Manual en local
 ```bash

@@ -39,9 +39,18 @@ jobs:
 
       # Esborren dades caducades de producció: apagades fins que es creï la variable de repositori PURGES_ENABLED=true.
       # Cada una és un pas a part perquè la fallada d'una no aturi les altres.
+      # També esborra els fitxers de quarantine/ d'R2: és l'únic pas que rep les R2_* (GitHub no admet `<<: *django`).
       - name: Purge expired upload intents
         if: ${{ !cancelled() && vars.PURGES_ENABLED == 'true' }}
-        env: *django
+        env:
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
+          DATABASE_URL_APP: ${{ secrets.DATABASE_URL_APP }}
+          DJANGO_SETTINGS_MODULE: refugis_lliures.settings
+          PRODUCTION: 'true'
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
         run: python manage.py purge_upload_intents
 
       - name: Purge expired audit logs

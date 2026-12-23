@@ -7,15 +7,18 @@ Contracte:
   `system_context()` propi (no hi ha usuari: es pot cridar sense cap context de RLS).
 - Esborra els intents amb `expire_at < now()` (qualsevol estat) en lots de 1.000 (`DELETE … = ANY(ARRAY(SELECT … LIMIT
   1000))`), fins que no en queda cap; conserva els no caducats.
+- Esborra d'R2 el fitxer de `quarantine/` de cada intent abans del COMMIT del lot (que no existeixi no és un error). Si
+  R2 falla, el lot es conserva per a la propera execució.
 - Sortida: «Intents de pujada purgats: N».
 - Si falla: `CommandError` (codi de sortida != 0, com D28) amb un missatge fix (sense el text de l'excepció), traça al log.
-- No toca R2 (el lifecycle de `quarantine/` ja l'esborra al cap d'1 dia) ni cap altra taula.
+- No toca cap altre fitxer d'R2 ni cap altra taula. Sense res a purgar no li calen les variables `R2_*`.
 """
 from datetime import timedelta
 from io import StringIO
 from unittest import mock
 
 import pytest
+from botocore.exceptions import EndpointConnectionError
 from django.core.management import call_command, get_commands
 from django.core.management.base import CommandError
 from django.db import connection
@@ -102,12 +105,59 @@ def test_funciona_sense_context_de_rls(world):
     assert 'purgats: 1' in run()
 
 
-def test_no_toca_r2_ni_altres_taules(world, r2store):
+def test_esborra_el_fitxer_de_quarantine_i_res_mes(world, r2store):
     r = world[0]
     e = make_experience(r, 'u1')
-    make_intent('u1', 'experience', refuge=r, experience_id=e, **EXPIRED)
-    run()
-    assert r2store.deletes == [] and sql('SELECT count(*) FROM activity.experiences') == [(1,)]
+    old = [make_intent('u1', 'experience', refuge=r, experience_id=e, **EXPIRED),
+           make_intent('u1', 'avatar', status='confirmed', result_key='users-avatars/u1/a.webp', **EXPIRED)]
+    make_intent('u2', 'avatar', **EXPIRED)                                       # no va arribar a pujar res
+    fresh = make_intent('u1', 'avatar')
+    for upload_id in (*old, fresh):
+        r2store.put_quarantine(upload_id, b'x')
+    r2store.store['users-avatars/u1/a.webp'] = b'publicat'
+    assert 'purgats: 3' in run()
+    assert r2store.keys() == [f'quarantine/{fresh}', 'users-avatars/u1/a.webp'] and intent_ids() == [fresh]
+    assert sql('SELECT count(*) FROM activity.experiences') == [(1,)]
+
+
+def network_down(**_kwargs):
+    raise EndpointConnectionError(endpoint_url='https://r2.test')
+
+
+def object_error(Bucket, Delete):
+    return {'Errors': [{'Key': Delete['Objects'][0]['Key'], 'Code': 'InternalError'}]}
+
+
+@pytest.mark.parametrize('failure', [network_down, object_error])
+def test_si_r2_falla_conserva_les_files_i_la_propera_execucio_ho_repeteix(world, r2store, failure):
+    old = make_intent('u1', 'avatar', **EXPIRED)
+    r2store.put_quarantine(old, b'x')
+    working = r2store.client.delete_objects.side_effect
+    r2store.client.delete_objects.side_effect = failure
+    with pytest.raises(CommandError):
+        run()
+    assert intent_ids() == [old] and r2store.keys() == [f'quarantine/{old}']
+    r2store.client.delete_objects.side_effect = working
+    assert 'purgats: 1' in run() and intent_ids() == [] and r2store.keys() == []
+
+
+def test_els_lots_anteriors_a_una_fallada_d_r2_queden_purgats(world, services, r2store):
+    for _ in range(5):
+        make_intent('u1', 'avatar', **EXPIRED)
+    r2store.client.delete_objects.side_effect = [{}, EndpointConnectionError(endpoint_url='https://r2.test')]
+    with pytest.raises(services.QuarantinePurgeError):
+        services.purge_expired_intents(batch_size=2)
+    assert len(intent_ids()) == 3
+
+
+def test_sense_variables_d_r2_no_esborra_cap_fila(world):
+    old = make_intent('u1', 'avatar', **EXPIRED)
+    with mock.patch('apps.uploads.media.r2_media_service.get_r2_client', side_effect=ValueError('R2 incomplete')):
+        with pytest.raises(CommandError):
+            run()
+        assert intent_ids() == [old]
+        sql('DELETE FROM moderation.upload_intents')
+        assert 'purgats: 0' in run()                                             # res a purgar: no cal R2
 
 
 def test_surt_amb_error_si_falla(world, caplog):

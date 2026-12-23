@@ -12,6 +12,7 @@ from PIL import Image
 from apps.core.seeding.base import seed_name, seed_uid
 
 from .client import ApiClient
+from .services import STORAGE_ENV
 from .tokens import TokenProvider
 
 
@@ -140,5 +141,5 @@ def manage(e2e_target):
 
     def _manage(*args):
         return subprocess.run([sys.executable, 'manage.py', *args], capture_output=True, text=True, encoding='utf-8',
-                              check=False, timeout=120)
+                              check=False, timeout=120, env={**os.environ, **STORAGE_ENV})
     return _manage

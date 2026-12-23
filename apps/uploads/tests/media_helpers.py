@@ -38,13 +38,13 @@ def make_png(size=(800, 600), alpha=False) -> bytes:
     return buf.getvalue()
 
 
-def make_mp4(seconds=1, with_metadata=True) -> bytes:
+def make_mp4(seconds=1, with_metadata=True, size='320x240') -> bytes:
     """Vídeo MP4 curt generat amb el ffmpeg d'imageio-ffmpeg (amb metadades de localització)"""
     import imageio_ffmpeg
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, 'v.mp4')
-        args = [ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', f'testsrc=duration={seconds}:size=320x240:rate=10',
+        args = [ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', f'testsrc=duration={seconds}:size={size}:rate=10',
                 '-c:v', 'mpeg4']
         if with_metadata:
             args += ['-metadata', 'location=+41.3851+002.1734/', '-metadata', 'creation_time=2024-05-01T10:00:00Z',

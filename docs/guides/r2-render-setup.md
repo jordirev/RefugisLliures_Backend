@@ -19,7 +19,7 @@
    El health check ja **no** depèn d'R2: torna 503 només si Postgres o Firebase Admin fallen ([flux 11](../flows/11-admin-cache-health.md)), així que ja no serveix per comprovar la config R2; per això cal provar `upload-intents`. La segona crida torna 201 amb `put_url` si el backend pot signar URLs R2 (l'usuari ha de tenir l'edat confirmada); la pujada completa (`PUT` + `confirm`) és al [flux 3](../flows/03-refuge-media-upload.md) **[INFERÈNCIA]**.
 
 ## 2. GitHub Actions
-El procés diari (`process-visits.yml`) no fa servir R2: no li calen les `R2_*`.
+El workflow diari (`process-visits.yml`) només fa servir R2 a `purge_upload_intents` (esborra `quarantine/`): abans de crear la variable `PURGES_ENABLED`, defineix les 4 `R2_*` com a *secrets* del repositori.
 
 ## 3. Local
 Exporta-les a la shell abans de `runserver` (no n'hi ha prou amb `env/.env.development`): vegeu [local-setup.md §3](local-setup.md#3-exportar-les-variables-r2).
