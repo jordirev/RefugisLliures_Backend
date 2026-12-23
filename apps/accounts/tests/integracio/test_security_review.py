@@ -6,26 +6,26 @@ Revisió de seguretat del chunk 3: forats trobats i garanties transversals.
 - Cap endpoint propietari (`/users/{uid}/...`) deixa tocar dades alienes, tampoc a un admin.
 """
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from django.urls import get_resolver
 from django.urls.resolvers import URLPattern, URLResolver
+from rest_framework.permissions import AllowAny
 
-from apps.auth.permissions import HasProfile, IsFirebaseAdmin
+from apps.auth.permissions import HasProfile
 from apps.accounts.tests.helpers import (
-    FAV, VIS, USERS, admin_claims, api_delete, api_get, api_patch, api_post, make_refuge, make_user, sql, url,
-    user_claims)
+    FAV, VIS, USERS, admin_claims, api_delete, api_get, api_patch, api_post, discard_rollback, make_refuge, make_user,
+    sql, url, user_claims)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
 
-# Rutes que NO exigeixen HasProfile, amb el motiu (qualsevol altra ruta l'ha de tenir).
-PUBLIC_OR_EXEMPT = {
-    'users_collection': 'POST /users/ crea el perfil',
-    'health_check': 'ping públic',
+# Endpoints autenticats que NO exigeixen HasProfile, amb el motiu (qualsevol altre l'ha de tenir).
+EXEMPT = {
+    ('users_collection', 'POST'): 'crea el perfil',
+    ('user_detail', 'DELETE'): "idempotent: sense perfil també es pot acabar l'esborrat (D42)",
 }
-# Endpoints només d'admin d'infraestructura (cache): no toquen dades d'usuari i han de funcionar sense Postgres.
-ADMIN_ONLY_EXEMPT = {'cache'}
 
 
 def _walk(patterns, prefix=''):
@@ -42,22 +42,19 @@ def _view_class(pattern):
 
 
 def test_totes_les_rutes_de_l_api_exigeixen_has_profile_llevat_de_les_excepcions():
+    """Es miren els permisos efectius de cada mètode (`get_permissions()`), no només `permission_classes`."""
     sense = []
     for route, pattern in _walk(get_resolver().url_patterns):
-        if not route.startswith('api/'):
-            continue
         cls = _view_class(pattern)
-        if cls is None or pattern.name in PUBLIC_OR_EXEMPT:
+        if not route.startswith('api/') or cls is None:
             continue
-        classes = list(getattr(cls, 'permission_classes', []))
-        if HasProfile in classes:
-            continue
-        if IsFirebaseAdmin in classes and any(k in route for k in ADMIN_ONLY_EXEMPT):
-            continue
-        sense.append((route, [c.__name__ for c in classes]))
-    # Les vistes públiques de lectura (AllowAny) són l'única altra excepció admesa
-    sense = [(r, c) for r, c in sense if c != ['AllowAny']]
-    assert not sense, f'Rutes sense HasProfile: {sense}'
+        for method in (m.upper() for m in cls.http_method_names if m != 'options' and hasattr(cls, m)):
+            view = cls()
+            view.request = SimpleNamespace(method=method)
+            classes = {type(p) for p in view.get_permissions()}
+            if HasProfile not in classes and classes != {AllowAny} and (pattern.name, method) not in EXEMPT:
+                sense.append((route, method, sorted(c.__name__ for c in classes)))
+    assert not sense, f'Endpoints sense HasProfile: {sense}'
 
 
 @pytest.mark.parametrize('claims_fn', [user_claims, admin_claims])
@@ -93,6 +90,7 @@ def test_cap_endpoint_propietari_deixa_tocar_un_altre_usuari(client, claims_fn, 
           'post': lambda: api_post(client, path, claims_fn('u1'), body)}[method]
     r = fn()
     assert r.status_code == 403, (r.status_code, r.content)
+    discard_rollback()
     assert sql("SELECT username FROM users.user_public_profiles WHERE uid = 'u2'") == [('victima',)]
     assert sql("SELECT count(*) FROM users.user_favourite_refuges WHERE user_uid = 'u2'") == [(0,)]
     assert sql("SELECT count(*) FROM users.user_visited_refuges WHERE user_uid = 'u2'") == [(0,)]

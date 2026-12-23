@@ -2,8 +2,8 @@
 Contracte HTTP dels endpoints d'usuari movits a PostgreSQL (chunk 3), rol `app` + RLS reals:
 `POST /users/`, `GET|PATCH|DELETE /users/{uid}/`, `DELETE /users/{uid}/avatar/`, `PATCH /users/{uid}/age-confirmation/`.
 
-Forma JSON: §5.2 (perfil propi complet; perfil d'un altre = `{uid, username, avatar_metadata}`). Firestore queda bloquejat
-pel conftest arrel; els comptadors (D19) es mocken.
+Forma JSON: §5.2 (perfil propi complet; perfil d'un altre = `{uid, username, avatar_metadata}`). Els comptadors
+surten de la BD.
 """
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +13,8 @@ from apps.accounts.tests.helpers import (
     MEDIA_ITEM_KEYS, OWN_KEYS, PUBLIC_KEYS, USERS, add_list_row, admin_claims, api_delete, api_get, api_patch,
     api_post, at, avatar_rows, count_all, list_rows, make_avatar, make_media, make_refuge, make_user, profile_row,
     sql, url, user_claims, user_row, years_ago, FAV, VIS, as_owner)
+from apps.experiences.tests.helpers import make_experience
+from apps.renovations.tests.helpers import make_renovation
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
@@ -144,8 +146,7 @@ def test_get_anonim_401(client):
     assert api_get(client, url('u1')).status_code == 401
 
 
-def test_get_propi_forma_completa_i_valors(client, RM, legacy_counts):
-    legacy_counts.return_value = {'num_shared_experiences': 3, 'num_renovated_refuges': 2}
+def test_get_propi_forma_completa_i_valors(client):
     from datetime import datetime, timezone
     make_user('u1', username='Anna', language_id='ca', created_at=datetime(2025, 1, 15, 10, 0, tzinfo=timezone.utc),
               age_confirmed_at=at(0), age_threshold=16)
@@ -159,6 +160,10 @@ def test_get_propi_forma_completa_i_valors(client, RM, legacy_counts):
     make_media(r1, 'u1', key='k/c.webp', minutes=1)
     make_media(r1, 'u2', key='k/other.webp', minutes=0)                         # d'un altre: no surt
     make_user('u2')
+    for minutes in range(3):
+        make_experience(r1, 'u1', minutes=minutes)
+    make_renovation(r1, 'u1')
+    make_renovation(r2, 'u2', participants=['u1'])
     data = api_get(client, url('u1'), user_claims('u1')).json()
     assert set(data) == OWN_KEYS
     assert (data['uid'], data['username'], data['language']) == ('u1', 'Anna', 'ca')
@@ -238,13 +243,6 @@ def test_get_usuari_inexistent_404(client):
     make_user('u1')
     r = api_get(client, url('fantasma'), user_claims('u1'))
     assert r.status_code == 404 and 'no trobat' in r.json()['error']
-
-
-def test_get_no_consulta_firestore_per_a_un_perfil_aliè(client, legacy_counts):
-    make_user('u1')
-    make_user('u2')
-    assert api_get(client, url('u2'), user_claims('u1')).status_code == 200
-    legacy_counts.assert_not_called()
 
 
 # =================================== PATCH /users/{uid}/ ===================================

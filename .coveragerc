@@ -17,18 +17,9 @@ omit =
     */asgi.py
     */settings.py
     */urls.py
-    */firebase_config.py
     */apps.py
     */admin.py
     */__init__.py
-    */services/*
-    */utils/*
-    */apps/uploads/media/r2_media_service.py
-    */apps/uploads/media/image_processing_service.py
-    */apps/moderation/moderation_service.py
-    */apps/health/services.py
-    */apps/core/timezone_utils.py
-    */apps/core/age_utils.py
     */apps/core/swagger/*
 
 [report]

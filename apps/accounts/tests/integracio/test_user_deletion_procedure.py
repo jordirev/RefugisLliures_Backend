@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 from firebase_admin import auth as firebase_auth
 
-from apps.accounts.tests.helpers import QueryCounter
+from apps.accounts.tests.helpers import QueryCounter, discard_rollback
 from apps.moderation.tests.helpers import (
     HIDDEN, admin_claims, api_delete, api_get, api_patch, audit_rows, make_avatar, make_intent,
     make_media, make_notice, make_refuge, make_report, make_user, report_row, report_rows, sql, user_claims)
@@ -71,6 +71,7 @@ def world():
 
 def test_anonim_401_i_no_toca_res(client, world, firebase_accounts):
     assert api_delete(client, URL.format('u1')).status_code == 401
+    discard_rollback()
     assert user_exists('u1')
     firebase_accounts.delete_user.assert_not_called()
 
@@ -79,6 +80,7 @@ def test_anonim_401_i_no_toca_res(client, world, firebase_accounts):
 def test_d_un_altre_403_tambe_per_a_admin_i_no_toca_res(client, world, r2, firebase_accounts, claims):
     make_media(world[0], 'u1', key='k/u1.webp')
     assert delete(client, 'u1', claims).status_code == 403
+    discard_rollback()
     assert user_exists('u1') and sql('SELECT count(*) FROM refuges.refuge_media')[0][0] == 1
     assert r2_deleted(r2) == []
     firebase_accounts.delete_user.assert_not_called()

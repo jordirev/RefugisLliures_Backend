@@ -11,7 +11,7 @@
 ```
 CLIENT (app mòbil)
    │
-MIDDLEWARE  firebase_auth_middleware.py  (verifica JWT, injecta user_uid/user_claims)
+MIDDLEWARE  apps/auth/middleware.py  (verifica JWT, injecta user_uid/user_claims)
    │
 VIEWS       apps/<feature>/views.py  (APIView + @swagger_auto_schema, serializers d'entrada, permisos)
    │

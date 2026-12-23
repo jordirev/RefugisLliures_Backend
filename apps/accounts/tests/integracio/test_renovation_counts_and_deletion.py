@@ -3,30 +3,24 @@ Reformes dins `accounts` (chunk 5): comptador `num_renovated_refuges` del perfil
 (`DELETE /users/{uid}/`, §8.4, D21). Rol `app` + RLS reals.
 
 Contracte:
-- `apps.accounts.selectors.get_legacy_counts(uid)` continua retornant
-  `{'num_shared_experiences': int, 'num_renovated_refuges': int}`, però **`num_renovated_refuges` surt de PostgreSQL**:
-  reformes creades + reformes on l'usuari és participant (passades i vigents; els expulsats no compten). Ja no es fa cap
-  `count()` de Firestore sobre `renovations`. Les experiències continuen a Firestore fins al chunk 7: el selector
-  segueix usant `apps.accounts.selectors._firestore_count(collection, field, op, value)` només per a elles. Els tests
-  d'aquest fitxer porten el marker `real_legacy_counts`, que només mocka aquesta funció (i falla si algú li demana
-  `renovations`).
+- `apps.accounts.selectors.get_profile_counts(uid)` retorna `{'num_shared_experiences': int, 'num_renovated_refuges':
+  int}`; `num_renovated_refuges` són les reformes creades + les reformes on l'usuari és participant (passades i vigents;
+  els expulsats no compten).
 - `delete_user(uid)` fa, dins la mateixa transacció que `DELETE users.users` (el compte de Firebase va després, D42): esborra les
   reformes vigents del creador (`fin_date >= avui de Madrid`; cascada a participants, expulsats i enllaç); les passades
   queden anònimes per la FK `SET NULL` i el *trigger* esborra l'enllaç; les seves participacions i expulsions
   s'esborren per cascada. Si falla el `DELETE`, es desfà tot (reformes incloses).
 """
-from unittest.mock import patch
-
 import pytest
 
 from apps.accounts.tests.helpers import (
-    admin_claims, api_delete, api_get, api_patch, count_all, make_refuge, sql, url, user_claims, user_row,
-    QueryCounter)
+    admin_claims, api_delete, api_get, api_patch, count_all, discard_rollback, make_refuge, sql, url, user_claims,
+    user_row, QueryCounter)
 from apps.renovations.tests.helpers import (
     LINK, make_user, day, expelled_of, link_of, make_renovation, participants_of, reno_url, renovation_row)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
-              pytest.mark.real_permissions, pytest.mark.real_legacy_counts]
+              pytest.mark.real_permissions]
 
 
 @pytest.fixture
@@ -95,41 +89,19 @@ def test_patch_del_perfil_tambe_retorna_el_comptador(client, world):
     assert resp.status_code == 200 and resp.json()['num_renovated_refuges'] == 1
 
 
-def test_no_es_demana_res_de_reformes_a_firestore(client, world, legacy_counts):
-    make_renovation(world.r1, 'u1')
-    own_profile(client, 'u1')
-    assert legacy_counts.call_args_list == [], legacy_counts.call_args_list     # chunk 7: ni experiències
-
-
-def test_les_experiencies_ja_no_venen_de_firestore(client, world, legacy_counts):
-    """Chunk 7: `num_shared_experiences` surt de SQL; el que digui Firestore s'ignora (detall a
-    `test_experience_counts_and_deletion.py`)."""
-    legacy_counts.side_effect = lambda collection, *a: 7 if collection == 'experiences' else 99
-    make_renovation(world.r1, 'u1')
-    profile = own_profile(client, 'u1')
-    assert profile['num_shared_experiences'] == 0 and profile['num_renovated_refuges'] == 1
-
-
-def test_el_perfil_propi_no_depen_de_firestore_per_a_les_reformes(client, world, legacy_counts):
-    """U1: si Firestore falla només pot afectar les experiències, mai el recompte de reformes."""
-    legacy_counts.side_effect = lambda collection, *a: 0
-    make_renovation(world.r1, 'u1')
-    assert own_profile(client, 'u1')['num_renovated_refuges'] == 1
-
-
 def test_perfil_aliè_no_te_comptadors_ni_consulta_reformes(client, world):
     make_renovation(world.r1, 'u2')
     resp = api_get(client, url('u2'), user_claims('u1'))
     assert resp.status_code == 200 and set(resp.json()) == {'uid', 'username', 'avatar_metadata'}
 
 
-def test_selector_get_legacy_counts_directe(world):
+def test_selector_get_profile_counts_directe(world):
     from apps.accounts import selectors
     from apps.core.rls import rls_context
     make_renovation(world.r1, 'u1')
     make_renovation(world.r2, 'u2', participants=['u1'])
     with rls_context(uid='u1'):
-        counts = selectors.get_legacy_counts('u1')
+        counts = selectors.get_profile_counts('u1')
     assert counts == {'num_shared_experiences': 0, 'num_renovated_refuges': 2}
 
 
@@ -244,6 +216,7 @@ def test_delete_d_un_altre_403_i_no_toca_les_reformes(client, scene, claims):
     if user_row(claims['uid']) is None:                               # `u2` ja existeix al fixture `world`
         make_user(claims['uid'])
     assert api_delete(client, url('u1'), claims).status_code == 403
+    discard_rollback()
     assert renovation_row(scene.current) is not None and participants_of(scene.current) == ['u2']
 
 

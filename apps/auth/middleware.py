@@ -7,6 +7,8 @@ from firebase_admin import auth
 from rest_framework import status
 from django.http import JsonResponse
 
+from apps.auth.authentication import FirebaseUser
+
 logger = logging.getLogger(__name__)
 
 
@@ -21,6 +23,8 @@ class FirebaseAuthenticationMiddleware(MiddlewareMixin):
         '/api/health/',
         '/api/refuges/',
         '/swagger/',
+        '/swagger.json',
+        '/swagger.yaml',
         '/redoc/',
     ]
     
@@ -64,15 +68,6 @@ class FirebaseAuthenticationMiddleware(MiddlewareMixin):
             request.user_uid = decoded_token.get('uid')
             # Extreu els custom claims del token
             request.user_claims = decoded_token
-            
-            # Crear un objecte user mínim compatible amb Django REST Framework
-            class FirebaseUser:
-                def __init__(self, uid, claims):
-                    self.uid = uid
-                    self.claims = claims
-                    self.is_authenticated = True
-                    self.is_active = True
-                    self.is_anonymous = False
             
             request.user = FirebaseUser(decoded_token.get('uid'), decoded_token)
             

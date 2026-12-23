@@ -16,7 +16,6 @@
 # amb DATABASE_URL_APP (Postgres local) i migracions aplicades (vegeu local-setup.md)
 python manage.py process_yesterday_visits
 ```
-O bé `run_process_visits.sh` / `run_process_visits.bat`, que exporten variables i criden la comanda. Porten **placeholders**: substitueix-los només en local i **no** facis commit amb valors reals.
 
 Sortida esperada:
 ```
@@ -29,15 +28,6 @@ Visites antigues purgades: N
 (Només PostgreSQL: en local calen `DATABASE_URL_APP`, GDAL i les migracions aplicades.)
 
 **Codi de sortida (D28)**: si el procés o la purga fallen, la comanda llança `CommandError` (missatge fix; la traça va al log) i surt amb **codi != 0**, de manera que el job de GitHub Actions queda en vermell. Abans imprimia l'error i sortia amb 0 **[FET]**.
-
-## Opció C — django-crontab (inactiu)
-`settings.CRONJOBS` declara `('0 3 * * *', ... process_yesterday_visits)`, però no s'instal·la enlloc (`build.sh` no ho fa). Si mai es volgués fer servir en un servidor propi:
-```bash
-python manage.py crontab add      # instal·la
-python manage.py crontab show     # llista
-python manage.py crontab remove   # treu
-```
-A Render no té efecte (no hi ha cron del sistema) **[INFERÈNCIA]**.
 
 ## Notes
 - Només processa **ahir**: si un dia falla, aquell dia no es reprocessa automàticament.

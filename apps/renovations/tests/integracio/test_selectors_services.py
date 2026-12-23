@@ -11,7 +11,6 @@ Contracte de `apps/renovations/selectors.py` (lectures, una consulta per cas d'�
 - `list_refuge_renovations(refuge_id, active_only=False) -> list[Renovation] | None`: del refugi, ordenades per
   `(ini_date, id)`; `None` si el refugi no existeix (o l'id no és un UUID) → la vista respon 404.
 - `find_overlapping(refuge_id, ini_date, fin_date, exclude_id=None) -> Renovation | None`.
-- `count_renovated_refuges(uid) -> int`: reformes creades + reformes on participa (§4).
 
 Contracte de `apps/renovations/services.py` (escriptures; excepcions de domini en lloc de tuples; tot dins
 `transaction.atomic`):
@@ -148,17 +147,6 @@ def test_find_overlapping_considera_tambe_les_acabades(SEL, world):
     a = make_renovation(world.refuge, None, ini=day(-9), fin=day(-5))
     with rls_context(uid='u3'):
         assert SEL.find_overlapping(world.refuge.pk, day(-6), day(-4)).pk == a
-
-
-def test_count_renovated_refuges_creades_mes_unides(SEL, world):
-    make_renovation(world.refuge, 'u1', ini=day(1), fin=day(2))
-    make_renovation(world.refuge, 'u1', ini=day(-9), fin=day(-5))                 # passada: també compta
-    make_renovation(world.refuge2, 'u3', ini=day(1), fin=day(2), participants=['u1', 'u2'], expelled=['u4'])
-    with rls_context(uid='u1'):
-        assert SEL.count_renovated_refuges('u1') == 3
-        assert SEL.count_renovated_refuges('u2') == 1
-        assert SEL.count_renovated_refuges('u4') == 0                             # expulsat: no compta
-        assert SEL.count_renovated_refuges('ningu') == 0
 
 
 # =============================================== services: crear ===============================================

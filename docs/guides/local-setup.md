@@ -22,7 +22,7 @@ source .venv/bin/activate
 # Windows
 .venv\Scripts\activate
 
-pip install -r requirements.txt     # inclou pytest, coverage, boto3
+pip install -r requirements-dev.txt     # requirements.txt + pytest, coverage i tox
 ```
 
 ## 2. Configurar `env/` (no versionat)
@@ -53,13 +53,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential gdal-bin libgdal-dev libgeos-dev libproj-dev postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt
 ```
 ```powershell
 # 1) Postgres 18 + PostGIS 3.6 (mateixa versió major que Neon i que CI)
 docker run -d --name rl-postgres -e POSTGRES_PASSWORD=<contrasenya-local> -p 5432:5432 postgis/postgis:18-3.6
-# 2) Imatge amb GDAL (el requirements.txt s'instal·la a la imatge; el repo es munta a /app)
+# 2) Imatge amb GDAL (el requirements-dev.txt s'instal·la a la imatge; el repo es munta a /app)
 docker build -t rl-backend -f rl-backend-tests.Dockerfile .
 # 3) Bootstrap + comanda dins del contenidor (apunta al Postgres del host)
 docker run --rm -v "${PWD}:/app" -w /app --add-host=host.docker.internal:host-gateway `
