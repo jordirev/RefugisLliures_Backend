@@ -26,8 +26,17 @@ PARTS = 'activity.visit_participants'
 TOTALS = 'activity.refuge_visit_totals'
 COLUMNS = 'refuge_id, visit_date, user_uid, num_visitors, created_at'
 
+
+def lock_sql(*tables):
+    """
+    Cap fila nova es pot colar després de la còpia. Usuaris i refugis també: esborrar o crear una FK els bloqueja
+    igualment, i agafar-ho tot al principi i en l'ordre de les peticions evita un deadlock amb les que ja han començat.
+    """
+    return f"LOCK TABLE users.users, refuges.refuges, {', '.join(tables)} IN ACCESS EXCLUSIVE MODE"
+
+
 SAVE_OLD_ROWS = [
-    # Comença pel trigger: el `DROP TRIGGER` bloqueja la taula, i cap fila nova s'hi pot colar després de la còpia.
+    lock_sql(initial.VISITS, initial.PARTS),
     *empty_visits.REVERSE_SQL,
     f'CREATE TABLE {ROWS} AS SELECT v.refuge_id, v.visit_date, p.user_uid, p.num_visitors, p.created_at '
     f'FROM {initial.PARTS} p JOIN {initial.VISITS} v ON v.id = p.visit_id',
@@ -66,7 +75,7 @@ FILL_NEW_TABLE = [
     f'GRANT SELECT ON {TOTALS} TO app',
 ]
 SAVE_NEW_ROWS = [
-    f'LOCK TABLE {PARTS} IN ACCESS EXCLUSIVE MODE',
+    lock_sql(PARTS),
     f'CREATE TABLE {ROWS} AS SELECT {COLUMNS} FROM {PARTS}',
     f'DROP VIEW {TOTALS}',
 ]

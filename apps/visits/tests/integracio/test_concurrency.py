@@ -142,6 +142,44 @@ def test_apuntar_se_i_anar_se_n_l_ultim_no_s_esperen_ni_es_trepitgen(
     assert participants(migrator_db) == {u1: 2}
 
 
+def test_apuntar_se_mentre_s_esborra_el_refugi_es_refuge_not_found(commit_world, migrator_db, django_db_blocker):
+    """L'esborrat encara no ha comes: la comprovacio de la FK l'espera i despres no hi ha refugi (404, no 500)."""
+    rid, (u0,) = commit_world(1)
+    S = visit_services()
+
+    def join():
+        with rls_context(uid=u0):
+            S.create_visit(u0, rid, today() + timedelta(days=5), 1)
+
+    with django_db_blocker.unblock():
+        with transaction.atomic(using='migrator'), migrator_db.cursor() as cur:
+            cur.execute('DELETE FROM refuges.refuges WHERE id = %s', [rid])
+            locktype, finish = start_blocked(migrator_db, join)
+        kind, exc = finish()
+    assert locktype is not None
+    assert kind == 'err' and isinstance(exc, S.RefugeNotFound), exc
+    assert participants(migrator_db) == {}
+
+
+@pytest.mark.parametrize('parent', ['refuges.refuges', 'users.users'])
+def test_esborrar_el_refugi_o_l_usuari_mentre_s_apunta_no_deixa_cap_fila(
+        commit_world, migrator_db, django_db_blocker, parent):
+    """Apuntar-se encara no ha comes: l'esborrat l'espera i la cascada ja veu la fila nova."""
+    rid, (u0,) = commit_world(1)
+
+    def delete_parent():
+        with connections['migrator'].cursor() as cur:
+            cur.execute(f'DELETE FROM {parent}')
+
+    with django_db_blocker.unblock():
+        with rls_context(uid=u0):
+            visit_services().create_visit(u0, rid, today() + timedelta(days=5), 1)
+            locktype, finish = start_blocked(connection, delete_parent)
+        assert finish() == ('ok', None)
+    assert locktype is not None
+    assert participants(migrator_db) == {}
+
+
 @pytest.mark.parametrize('round_', range(5))
 def test_carrera_lliure_join_i_leave_sense_errors(commit_world, migrator_db, django_db_blocker, round_):
     rid, (u0, u1, u2) = commit_world(3)
