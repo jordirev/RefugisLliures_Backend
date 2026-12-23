@@ -107,7 +107,7 @@ def test_matriu_de_grants_del_rol_app(app_db, table, expected):
 def test_columnes_de_refuges(migrator_db):
     c = _cols(migrator_db, 'refuges', 'refuges')
     assert set(c) == {'id', 'name', 'surname', 'type', 'coord', 'altitude', 'places', 'description',
-                      'region', 'departement', 'modified_at', 'condition', 'num_contributed_conditions',
+                      'description_translations', 'region', 'departement', 'modified_at', 'condition', 'num_contributed_conditions',
                       'condition_reset_at', 'created_at'}
     assert c['id'][2] == 'uuid' and c['id'][3] == 'NO'
     assert c['coord'][2] == 'geography' and c['coord'][3] == 'NO'
@@ -120,6 +120,7 @@ def test_columnes_de_refuges(migrator_db):
     assert c['name'][5] == 255 and c['type'][5] == 64
     assert c['places'][3] == 'YES' and c['altitude'][3] == 'YES'
     assert c['description'][3] == 'NO'
+    assert c['description_translations'][2:4] == ('jsonb', 'NO')
     assert c['region'][3] == 'YES' and c['departement'][3] == 'YES' and c['surname'][3] == 'YES'
     assert 'non gardé' in c['type'][4]
 

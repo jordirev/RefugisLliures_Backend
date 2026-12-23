@@ -400,7 +400,8 @@ Grants: `SELECT, INSERT, DELETE`.
 | `coord` | `geography(Point,4326)` → `PointField(geography=True, srid=4326, spatial_index=False)` | NO | — | **x = long, y = lat** |
 | `altitude` | `integer` | SÍ | — | m |
 | `places` | `integer` | SÍ | — | 405 refugis sense dada → `NULL` (no 0) |
-| `description` | `text` | NO | `''` | 39 buides al JSON |
+| `description` | `text` | NO | `''` | text base; el del catàleg és en francès |
+| `description_translations` | `jsonb` | NO | `{}` | `{"ca": …, "es": …, "en": …}`; `refuges_translations_ck` exigeix un objecte. Es buida si una proposta canvia `description` (§9.4) |
 | `region` | `varchar(255)` | SÍ | — | `''` → `NULL` |
 | `departement` | `varchar(255)` | SÍ | — | `''` → `NULL` |
 | `modified_at` | `date` | SÍ | — | data de negoci (per a refugis nous = data de la proposta aprovada); 885 refugis del JSON sense dada |
@@ -1916,6 +1917,7 @@ def puntua_refugi(info):
 | `places` | 1.137 enters (0–30), **405 `null`** | `places` | `null` → `NULL` (no 0) |
 | `type` | `non gardé` 1.143 · `fermée` 201 · `cabane ouverte mais ocupee par le berger l ete` 102 · `orri` 96 | `type` | directe (FK al catàleg `refuges.refuge_types`) |
 | `description` | 1.542 `str` (39 buides) | `description` | `''` es manté; `null` → `''` |
+| `description_translations` | objecte `{ca, es, en}` | `description_translations` | absent → `{}`; un idioma o un text no vàlid → registre invàlid |
 | `remarque` | **absent** als 1.542 | — | no es carrega (columna eliminada, decisió del PO) |
 | `region`, `departement` | 1.369 `str` (38 `''`), 173 `null` | `region`, `departement` | `NULLIF(btrim(x), '')` ⇒ 211 `NULL` |
 | `modified_at` | 657 `'YYYY-MM-DD'`, **885 `null`** | `modified_at` | `date.fromisoformat`; `null` → `NULL` |
@@ -1931,6 +1933,12 @@ def puntua_refugi(info):
 - Cap migració de dades des de Firestore: l'app encara no és a producció (arquitectura, capçalera); les dades de prova es descarten.
 
 ---
+
+### 9.4 Descripcions en l'idioma de l'app i catàleg de desembre de 2026
+- **Un text base i les seves traduccions a la mateixa fila.** Són textos del catàleg que sempre es llegeixen i s'esborren amb el refugi i no es filtren mai per idioma: una taula a part hi afegiria un `JOIN` i una política de RLS sense donar res a canvi.
+- `description` continua sent el text canònic i el que s'edita. `GET /api/refuges/…` tria l'idioma amb `Accept-Language` (`apps/refuges/translations.py`) i cau al text base si no hi ha traducció; el contracte JSON no canvia. La resposta porta `Vary: Accept-Language`.
+- Una proposta aprovada amb `description` posa `description_translations = {}`: les traduccions eren del text anterior. Fins que no se n'hi posin de noves, tothom veu el text nou.
+- **`refuges.0004_catalog_2026_12`** porta el catàleg nou a les BD ja carregades (`load_refuges` és d'un sol ús). Reconeix cada refugi pels enllaços, no trepitja el que ha canviat una proposta aprovada ni les condicions amb vots, i no esborra cap refugi del qual pengi contingut d'usuaris. El detall dels canvis és a [apps/refuges/data/README.md](../../apps/refuges/data/README.md).
 
 ## 10. UML físic (Mermaid)
 
