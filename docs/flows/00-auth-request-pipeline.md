@@ -8,6 +8,7 @@ Aplica a **totes** les peticions. El client obté un ID token de Firebase Auth i
 | Peça | Fitxer |
 |---|---|
 | Middleware Django | `apps/auth/middleware.py` (registrat a `refugis_lliures/settings.py`) |
+| Límit del cos (1 MB) | `apps/core/middleware.py` (`RequestBodyLimitMiddleware`, abans del d'auth) |
 | Autenticació DRF | `apps/auth/authentication.py` (`REST_FRAMEWORK.DEFAULT_AUTHENTICATION_CLASSES`, `refugis_lliures/settings.py`) |
 | Permisos | `apps/auth/permissions.py` + `rest_framework.permissions.IsAuthenticated` |
 | Hook de RLS (context per transacció) | `apps/core/rls_hook.py` (instal·lat a `CoreConfig.ready`, `apps/core/apps.py`) → `apps/core/rls.py: apply_context` |
@@ -42,6 +43,10 @@ sequenceDiagram
         MW->>FA: verify_id_token(token)
         alt vàlid
             FA-->>MW: decoded claims
+            opt role == 'admin'
+                MW->>FA: verify_id_token(token, check_revoked=True)
+                Note over MW,FA: revocat, deshabilitat o error: 401
+            end
             MW->>MW: request.user_uid, user_claims, firebase_user, user=FirebaseUser
         else expirat / invàlid / error
             MW-->>C: 401 (també en paths exclosos)
@@ -60,18 +65,19 @@ sequenceDiagram
 ```
 
 ## Passos
+0. **Mida del cos** — abans de l'autenticació, `RequestBodyLimitMiddleware` (`apps/core/middleware.py`) respon 413 si el cos passa d'1 MB o no declara la mida (GOTCHAS #99) **[FET]**.
 1. **Exclusió per prefix** — `EXCLUDED_PATHS` (`apps/auth/middleware.py`) es compara amb `path.startswith`. `/api/refuges/` inclou media, visits i renovations d'un refugi (`/api/refuges/<id>/renovations/`; `/api/renovations/…` no hi cau) **[FET]**.
-2. **Verificació** — `auth.verify_id_token(token)`, sense `check_revoked` → `RevokedIdTokenError` no es pot donar **[INFERÈNCIA sobre l'SDK]**.
+2. **Verificació** — `auth.verify_id_token(token)`. Si el token porta `role == 'admin'`, es torna a verificar amb `check_revoked=True` (una crida a Firebase per petició, màxim 5 s per operació): un admin retirat, revocat o deshabilitat rep 401 a l'instant, també a les rutes públiques. Si la comprovació falla (xarxa, compte inexistent), 401: mai es dona el rol sense comprovar-lo. Els tokens d'usuaris normals no fan cap crida i continuen valent fins que caduquen (≈1 h) **[FET]**.
 3. **Atributs a la request**: `request.firebase_user` (claims), `request.user_uid`, `request.user_claims` (= tot el token decodificat, inclosos custom claims), `request.user` (objecte `FirebaseUser` amb `uid`, `claims`, `is_authenticated=True`).
 4. **DRF** — `FirebaseAuthentication.authenticate` (`apps/auth/authentication.py`) retorna el `FirebaseUser` a partir d'aquests atributs; si no hi són i hi ha header (mal format en una ruta exclosa), 401 «Format del token invàlid». No verifica mai cap token.
 5. **Permisos** — el default és `IsAuthenticated` (`REST_FRAMEWORK` a `refugis_lliures/settings.py`). Els que realment actuen:
    - `IsAuthenticated` (DRF)
    - `IsSameUser` — `kwargs['uid'] == request.user.uid`; sense `uid` a la URL, denega (`apps/auth/permissions.py`)
-   - `IsFirebaseAdmin` — `is_firebase_admin(request)`, amb la mateixa regla que la RLS (`apps.core.rls_hook.is_admin_claims`)
+   - `IsFirebaseAdmin` — `is_firebase_admin(request)`, amb la mateixa regla que la RLS: `apps.core.rls_hook.is_admin_claims` i compte no bloquejat. A la llista de permisos va després d'`IsNotBlocked`, que és qui dona el 403 `user_blocked` **[FET]**
    - (`IsMediaUploader` s'ha eliminat al chunk 2: la propietat del mitjà es comprova a `apps/refuges/services.py: delete_media`)
 6. **Context de RLS (hook)** **[FET]** — `CoreConfig.ready()` crida `rls_hook.install()`, que embolcalla `APIView.perform_authentication`: just **després** d'autenticar i **abans** de `check_permissions` (DRF crida `perform_authentication` → `check_permissions` a `initial()`), executa **una sola** sentència `SELECT set_config('app.uid', …, true), set_config('app.is_admin', …, true), set_config('app.is_system', 'false', true)` a la connexió `default`. Aplica a **totes** les vistes DRF (`APIView` i `@api_view`, incloses les de cache i les públiques; en una petició anònima `app.uid=''`).
    - `app.uid` = UID de l'usuari autenticat pel token verificat (`request.user.uid`; si la vista no autentica per DRF, `request.user_uid` del middleware). **Mai** d'una capçalera, query o cos.
-   - `app.is_admin` = `true` només si els claims verificats tenen exactament `role == 'admin'` (`is_admin_claims`); qualsevol altre valor és `false`.
+   - `app.is_admin` = `true` només si els claims verificats tenen exactament `role == 'admin'` (`is_admin_claims`) i el compte no està bloquejat per moderació; si no, `false`. Hi ha camps que només filtra la RLS (el `group_link` d'una reforma): per a un admin, el hook llegeix la seva fila (1 consulta, que després reutilitzen els permisos) i, si està bloquejat, torna a fixar el context sense el rol **[FET]**.
    - `app.is_system` es reinicia sempre a `false`; només `system_context()` el posa a `true` en blocs revisats.
    - El `true` de `set_config` el fa **local a la transacció** d'`ATOMIC_REQUESTS`: mor al `COMMIT`/`ROLLBACK` i no es filtra a una altra petició quan el pooler de Neon (PgBouncer, mode transacció) reutilitza la connexió. Les polítiques RLS (chunks següents) llegeixen aquest context amb `core.uid()`, `core.is_admin()` i `core.is_system()`.
    - Si el hook s'executa **fora d'una transacció** (`@transaction.non_atomic_requests` o `ATOMIC_REQUESTS` desactivat). Cas real: `UserDetailAPIView` és `non_atomic_requests` (D42); el seu `dispatch` embolcalla GET/PATCH en `transaction.atomic()`, de manera que el hook s'hi executa **dins** d'una transacció, mentre que el `DELETE` es declara fora del hook (`skip_rls_hook(request)` retorna `True` per a `DELETE`: el hook se salta, sense avís ni `set_config` inútil) i `delete_user` fixa el seu propi context amb `rls_context(uid)` dins la seva transacció. Els permisos del DELETE (`IsAuthenticated` + `IsSameUser`) no consulten la BD. Qualsevol vista pot optar-hi definint `skip_rls_hook`; ha de fixar el seu context ella mateixa, el `set_config(..., true)` moriria en la mateixa sentència: la vista queda sense context (la RLS ho denega tot, *fail-closed*) i el hook fa un `logger.warning` (`Hook de RLS: la petició <path> no s'executa dins d'una transacció...`) perquè no sigui un error silenciós **[FET]**.
@@ -84,7 +90,9 @@ sequenceDiagram
 |---|---|
 | Sense token en ruta privada | 401 `{"error":"No autenticat","message":"Token d'autenticació no proporcionat"}` |
 | Token expirat | 401 `"Token expirat"` |
-| Token invàlid | 401 `"Token invàlid"` |
+| Cos de més d'1 MB, o POST, PUT o PATCH amb `Transfer-Encoding: chunked` | 413 `{error: "Petició massa gran", message}` |
+| Token invàlid | 401 `"Token invàlid"`; al log només el tipus d'error (el text porta camps d'un token sense verificar) **[FET]** |
+| Token d'admin revocat o compte d'admin deshabilitat | 401 `"Token revocat"` |
 | Altre error | 401 `"Error verificant el token"` **sense** el text de l'excepció (el detall — configuració, certificats, xarxa — no es retorna al client); al log només el tipus d'excepció **[FET]** |
 | Permís denegat | 403 (DRF) |
 

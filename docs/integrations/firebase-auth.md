@@ -40,9 +40,10 @@ Variables (només noms): `FIREBASE_SERVICE_ACCOUNT_KEY`, `RENDER`, `PRODUCTION`,
 - Els [tests e2e](../guides/e2e.md) i `python manage.py dev_token <usuari>` usen aquest emulador (`apps/core/e2e/tokens.py`): creen els comptes, amb el claim `role: 'admin'` si toca, i renoven els tokens sols **[FET]**.
 
 ## Custom claims
-- Admin ⇔ `decoded_token['role'] == 'admin'` **[FET]**. La regla és en un sol lloc, `apps/core/rls_hook.py: is_admin_claims` (igualtat exacta sobre el claim verificat): la fan servir `is_firebase_admin` i `app.is_admin` de la RLS **[FET]**.
+- Admin ⇔ `decoded_token['role'] == 'admin'` **[FET]**. La regla és en un sol lloc, `apps/core/rls_hook.py: is_admin_claims` (igualtat exacta sobre el claim verificat): la fan servir `is_firebase_admin` i `app.is_admin` de la RLS, i tots dos hi afegeixen que el compte no estigui bloquejat **[FET]**.
 - `scripts/manage_admins.py`: `add_admin` posa `role='admin'` (L27-36), `remove_admin` elimina `role` (L49-58), `check_admin`, `list_users` (L71-117). Ús per línia d'ordres (`sys.argv`, L127-148).
-- Els claims nous **només arriben al backend quan el client refresca el token** **[INFERÈNCIA, comportament estàndard de Firebase]**.
+- `add` i `remove` acaben amb `auth.revoke_refresh_tokens(uid)`: es tanquen les sessions de l'usuari i ha de tornar a iniciar sessió. Amb `remove`, l'API rebutja a l'instant els tokens d'admin que encara no han caducat **[FET]**.
+- Els claims nous **només arriben al backend quan el client té un token nou** **[INFERÈNCIA, comportament estàndard de Firebase]**.
 
 ## Flux
 Vegeu [flows/00-auth-request-pipeline.md](../flows/00-auth-request-pipeline.md).
@@ -50,7 +51,8 @@ Vegeu [flows/00-auth-request-pipeline.md](../flows/00-auth-request-pipeline.md).
 ## Gotchas
 - `_env_flag` interpreta `RENDER`/`PRODUCTION` com a booleans (`true`, `1`, `yes`, `on`); només serveix a la guarda de l'emulador (a `settings.py`, per triar `env/.env.*`) **[FET]**.
 - A GitHub Actions `process-visits.yml` posa `PRODUCTION='true'` perquè `settings.py` triï `env/.env.production`; la clau, però, ve del secret `FIREBASE_SERVICE_ACCOUNT_KEY` **[FET]**.
-- `verify_id_token` sense `check_revoked=True`: un token revocat continua sent vàlid fins que caduca (≈1 h) **[INFERÈNCIA sobre l'SDK]**.
+- `check_revoked=True` només es fa als tokens amb `role == 'admin'` (`apps/auth/middleware.py`): el token revocat d'un usuari normal continua sent vàlid fins que caduca (≈1 h) **[FET]**. Firebase compara segons sencers: un token emès el mateix segon de la revocació encara val **[FET]**.
+- `httpTimeout` és de 5 s (`HTTP_TIMEOUT_SECONDS`, `firebase_config.py`): el SDK en posa 120 per defecte i ocuparia l'únic worker **[FET]**.
 - Versions antigues de la documentació parlaven de `admin: true` o de `FIREBASE_ADMIN_UIDS`: **obsolet** ([design/decisions.md ADR-3](../design/decisions.md)).
 
 ## Guies relacionades

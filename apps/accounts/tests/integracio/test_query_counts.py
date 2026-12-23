@@ -148,13 +148,14 @@ def test_post_users_pocs_viatges(client):
 
 # ---------- detall de refugi: `visitors` per a admins ----------
 
-def test_detall_de_refugi_admin_com_a_molt_3_consultes_amb_molts_visitants(client):
+def test_detall_de_refugi_admin_com_a_molt_4_consultes_amb_molts_visitants(client):
+    """Refugi, mitjans, visitants i el compte de l'admin (si està bloquejat, no veu els visitants)."""
     r = make_refuge()
     for i in range(30):
         make_user(f'v{i}')
         add_list_row(VIS, f'v{i}', r)
     make_user('adm')
     _, c, queries = measure(lambda: api_get(client, f'/api/refuges/{r.pk}/', admin_claims('adm')))
-    assert c <= 3, queries
+    assert c <= 4, queries
     visitors_queries = [s for s in queries if 'user_visited_refuges' in s]
     assert len(visitors_queries) == 1

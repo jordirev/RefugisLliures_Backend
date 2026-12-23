@@ -10,7 +10,9 @@
 - URL pública: `https://refugislliures-backend.onrender.com` (segons `.github/workflows/ping-website.yml:16-17`) **[FET]**.
 
 ## Gunicorn (`gunicorn.conf.py`)
-`bind 0.0.0.0:$PORT`, **1 worker** `sync`, `timeout 30`, `max_requests 1000` (+jitter 100), `preload_app=True`, logs a stdout/stderr (L7-37).
+`bind 0.0.0.0:$PORT`, **1 worker** `sync`, `timeout 30`, `max_requests 1000` (+jitter 100), `preload_app=True`, logs a stdout/stderr.
+
+El registre d'accés només té hora, mètode, camí, estat, mida i mil·lisegons. Al camí, tot el que no és una paraula fixa de les rutes surt com a `*` (`GET /api/users/*/visits/ 200`): ni UID, ni query, ni IP, ni navegador. Una petició HTTP mal formada hi surt sense camí (`POST - 400`) i, a part, gunicorn n'escriu un avís al registre d'errors que sí que porta la IP. Per lligar una petició amb un error serveix l'`error_id` de les respostes 500 **[FET]**.
 
 ## Selecció d'entorn (`refugis_lliures/settings.py:20-34`)
 Si `RENDER` o `PRODUCTION` valen `true`/`1`/`yes`/`on` (sense distingir majúscules; `PRODUCTION=false` **no** compta, igual que a `firebase_config`) → `env/.env.production`; si no → `env/.env.development`; si el fitxer no existeix → `decouple.config` normal (variables d'entorn). A Render, `env/` no existeix (no versionat) → es llegeixen les variables d'entorn del servei **[INFERÈNCIA]**.
@@ -20,9 +22,11 @@ Variables (noms) a `env/.env.development` i `env/.env.production`: `SECRET_KEY, 
 ## GitHub Actions (`.github/workflows/`)
 | Workflow | Disparador | Què fa |
 |---|---|---|
-| `django.yml` | push a `main`, `develop`, `migration` i qualsevol PR | Servei `postgis/postgis:18-3.6` → `apt-get install gdal-bin libgdal-dev postgresql-client` → Python 3.14 (`actions/setup-python@v5`) → `pip install tox` → *bootstrap* de la BD de proves (`scripts/dev/setup_local_postgres.sh`, amb `PGHOST=localhost`, `PG_START_CLUSTER=0`; exporta `TEST_DATABASE_URL_*` a `$GITHUB_ENV`) → `tox -e py` (pytest + coverage XML) → Codecov (`CODECOV_TOKEN`) → SonarQube scan (`SONAR_TOKEN`) |
+| `django.yml` | push a `main`, `develop`, `migration` i qualsevol PR | Servei `postgis/postgis:18-3.6` → `apt-get install gdal-bin libgdal-dev postgresql-client` → Python 3.14 (`actions/setup-python`) → `pip install tox` → *bootstrap* de la BD de proves (`scripts/dev/setup_local_postgres.sh`, amb `PGHOST=localhost`, `PG_START_CLUSTER=0`; exporta `TEST_DATABASE_URL_*` a `$GITHUB_ENV`) → `tox -e py` (pytest + coverage XML) → Codecov (`CODECOV_TOKEN`) → SonarQube scan (`SONAR_TOKEN`) |
 | `ping-website.yml` | cron `*/9 * * * *` + manual | `curl` a `/swagger/`; falla si no és 200/301/302 |
 | `process-visits.yml` | cron `0 3 * * *` (UTC) + manual | GDAL + `pip install -r requirements.txt` → `python manage.py process_yesterday_visits` i, si la variable `PURGES_ENABLED` és `true`, les tres purgues; secrets `DATABASE_URL_APP`, `FIREBASE_SERVICE_ACCOUNT_KEY` i `PRODUCTION='true'`; només `purge_upload_intents` rep també `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` i `R2_BUCKET_NAME` |
+
+Les accions de tercers van fixades al SHA d'un commit, amb la versió al comentari (una etiqueta es pot moure i el codi nou llegiria els secrets), i el `GITHUB_TOKEN` és de només lectura (`ping-website.yml`, sense cap permís) **[FET]**. No hi ha Dependabot: per pujar-ne una, busca el SHA amb `gh api repos/<owner>/<repo>/commits/<etiqueta> --jq .sha`.
 
 ### CI i PostgreSQL (migració, chunk 1) [FET]
 - El servei de Postgres és efímer (contrasenya de superusuari només per a CI, no secreta) i de la **mateixa versió major que Neon (17)**. La Neon real **no** s'usa mai a CI.

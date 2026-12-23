@@ -4,7 +4,7 @@
 Contracte: `{count, reports: [...]}`; cada denúncia porta les claus de `REPORT_KEYS` més `media` (el `MediaItem` de
 l'API amb `status`, o `null` si el mitjà ja no existeix o és evidència a `moderation-hold/`). Ordre: `priority` (`high`
 primer), `created_at`, `id`. **Una sola consulta** amb `LEFT JOIN refuges.refuge_media` (cap N+1 per refugi).
-Permisos: `IsAuthenticated, HasProfile, IsFirebaseAdmin`. `status` invàlid → 400. Defecte: `pending`.
+Permisos: `IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin`. `status` invàlid → 400. Defecte: `pending`.
 `reporter_uid` d'una denúncia automàtica és `'system'` (com avui) i el d'una anonimitzada `'unknown'` (com propostes).
 """
 import re

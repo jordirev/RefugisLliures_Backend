@@ -130,7 +130,7 @@ El roadmap del Trello demana el mateix: comprovar si ja hi ha un refugi a prop o
 - [ ] **Tests de contracte** sobre els DAOs actuals **abans** de substituir-los; substituir-los d'un en un, amb la mateixa interfície cap als controllers.
 
 ### 4.2 Autenticació i autorització
-- [ ] Firebase Auth es manté; `verify_id_token(..., check_revoked=True)` almenys a les operacions sensibles: esborrar el compte, accions d'administrador (B9).
+- [ ] Firebase Auth es manté; `verify_id_token(..., check_revoked=True)` almenys a les operacions sensibles: esborrar el compte, accions d'administrador (B9; les d'administrador, fetes).
 - [ ] Comprovar la **propietat al controller** per a dubtes i respostes, com ja fan les experiències (C1).
 - [x] Revisar els `permission_classes` de cada vista: el permís per defecte global és `IsAuthenticated` i un test comprova que cada vista declara els seus.
 - [ ] Esborrat d'usuari: transacció a Postgres (cascades), després esborrar els objectes de R2 i després `auth.delete_user` a Firebase (M10). Ha de ser **idempotent i reintentable** (Cloud Tasks), perquè les tres peces no comparteixen una transacció.
@@ -143,7 +143,7 @@ El roadmap del Trello demana el mateix: comprovar si ja hi ha un refugi a prop o
 - [ ] L'admin de Django (que ara té models de veritat) només per a usuaris `is_staff` i protegit; valorar posar-lo en un servei o ruta restringida.
 
 ### 4.4 Base de dades
-- [ ] Connexió amb `sslmode=require` (millor `verify-full`).
+- [ ] Connexió amb `sslmode=require` (millor `verify-full` amb `sslrootcert=system`).
 - [ ] **Dos rols de Postgres**: `app` (només DML a les taules del domini) i `migrator` (DDL, només s'utilitza al pas de migració del desplegament).
 - [ ] Contrasenyes llargues i rotades a Secret Manager. Amb el pla Launch no hi ha regles d'IP; si cal, passar a **Scale** i donar a Cloud Run una IP de sortida fixa (Cloud NAT, cost addicional no inclòs a la secció 7).
 - [ ] **Còpia de seguretat independent**: un Cloud Run Job setmanal que fa `pg_dump` xifrat cap a R2, a més del PITR de Neon. Protegeix davant d'un error del proveïdor o d'un compte compromès.
@@ -151,7 +151,7 @@ El roadmap del Trello demana el mateix: comprovar si ja hi ha un refugi a prop o
 ### 4.5 Xarxa i abús
 - [ ] **Rate limit** a Upstash per UID (autenticat) i per IP (anònim, des de `X-Forwarded-For`), amb límits més estrictes a les escriptures: propostes, pujades, denúncies, creació d'usuari.
 - [ ] `max-instances` a Cloud Run per limitar el cost d'un atac.
-- [ ] Mida màxima de petició i timeouts a l'API; els vídeos només passen per upload-intents a R2.
+- [ ] Mida màxima de petició (feta: 413 a partir d'1 MB) i timeouts a l'API; els vídeos només passen per upload-intents a R2.
 - [ ] (Opcional, de pagament) Cloud Armor davant de Cloud Run si apareixen abusos.
 
 ### 4.6 RGPD i privacitat

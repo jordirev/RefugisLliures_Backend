@@ -5,6 +5,9 @@ caducitat: aquí només es pot comprovar la resta del token (projecte, emissor, 
 """
 import base64
 import json
+import os
+import subprocess
+import sys
 import time
 
 import pytest
@@ -98,6 +101,35 @@ def test_el_rol_ha_de_ser_exactament_admin(anonymous, member, role):
     headers = bearer(unsigned(sub=member.uid, role=role))
     assert anonymous.get(f'/users/{member.uid}/', headers=headers).status_code == 200          # el token és bo
     assert anonymous.get('/admin/media-reports/', headers=headers).status_code == 403
+
+
+@pytest.fixture
+def temporary_admin(make_user, login):
+    """Admin amb perfil, un token que encara val una hora i el segon en què es va emetre ja passat."""
+    client = login(make_user().uid, admin=True)
+    assert client.get('/admin/media-reports/').status_code == 200
+    time.sleep(1.1)                                 # Firebase compara la data d'emissió i la de revocació en segons
+    return client
+
+
+def test_un_admin_retirat_perd_l_acces_a_l_instant(temporary_admin, anonymous, tokens):
+    uid, old = temporary_admin.uid, bearer(tokens.token(temporary_admin.uid))
+    env = {**os.environ, 'FIREBASE_AUTH_EMULATOR_HOST': os.environ['E2E_AUTH_HOST'], 'GCLOUD_PROJECT': PROJECT,
+           'PYTHONUTF8': '1'}
+    env.pop('TESTING', None)
+    result = subprocess.run([sys.executable, 'scripts/manage_admins.py', 'remove', uid], env=env, check=False,
+                            capture_output=True, text=True, encoding='utf-8', timeout=120)
+    assert "Permisos d'admin eliminats" in result.stdout, result.stdout + result.stderr
+    for path in ('/admin/media-reports/', '/refuges-proposals/', f'/users/{uid}/', PUBLIC[1]):
+        response = anonymous.get(path, headers=old)
+        assert (response.status_code, response.json()['message']) == (401, 'Token revocat'), path
+
+
+def test_un_admin_deshabilitat_perd_l_acces_a_l_instant(temporary_admin, anonymous, tokens):
+    old = bearer(tokens.token(temporary_admin.uid))
+    tokens.disable(temporary_admin.uid)
+    response = anonymous.get('/admin/media-reports/', headers=old)
+    assert (response.status_code, response.json()['message']) == (401, 'Token revocat')
 
 
 def test_el_missatge_diu_que_li_passa_al_token(anonymous):

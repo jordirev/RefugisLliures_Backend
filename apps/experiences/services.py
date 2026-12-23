@@ -12,6 +12,7 @@ from typing import Optional
 
 from django.db import transaction
 
+from apps.audit import services as audit
 from apps.uploads.media import r2_media_service
 from apps.uploads.models import UploadFailureReason, UploadIntent
 from apps.core.db_errors import fk_checked_now
@@ -98,7 +99,7 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
     Les claus es llegeixen amb `system_context()`: un mitjà amagat d'un altre no és visible per al creador, però
     la cascada també l'esborra i el fitxer no pot quedar orfe (RGPD). Si R2 no esborra algun fitxer principal
     (`delete_files` informa de `failed` o llança), es desfà l'esborrat (`MediaStorageError`); una miniatura o un fitxer
-    de `quarantine/` que falla només queda al log.
+    de `quarantine/` que falla només queda al log. Cada mitjà esborrat deixa una entrada `media.delete` a l'auditoria.
     """
     experience = selectors.get_experience(experience_id)
     if experience is None:
@@ -133,3 +134,7 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
 
     if leftovers:
         service.delete_best_effort(leftovers, "miniatures i quarantine/ d'una experiència")
+
+    for key in keys:                # com `apps.refuges.services.delete_media`: una entrada per mitjà
+        audit.audit_log_service.log(actor_uid, audit.ACTION_MEDIA_DELETE, 'media', key,
+                                    {'refuge_id': str(experience.refuge_id)})

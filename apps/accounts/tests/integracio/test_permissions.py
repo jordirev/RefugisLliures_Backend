@@ -216,7 +216,7 @@ def test_is_age_confirmed_sense_fila_es_denega(perm):
             perm.IsAgeConfirmed().has_permission(_Req('fantasma'), None)
 
 
-# =================================== scripts/manage_admins.py add ===================================
+# =================================== scripts/manage_admins.py ===================================
 
 @pytest.fixture
 def manage_admins():
@@ -229,8 +229,9 @@ def manage_admins():
         spec.loader.exec_module(module)
     user = type('FbUser', (), {'email': 'a@example.org', 'custom_claims': {}})()
     with patch.object(module.auth, 'get_user', return_value=user), \
-            patch.object(module.auth, 'set_custom_user_claims') as set_claims:
-        module.set_claims = set_claims
+            patch.object(module.auth, 'set_custom_user_claims') as set_claims, \
+            patch.object(module.auth, 'revoke_refresh_tokens') as revoke:
+        module.set_claims, module.revoke = set_claims, revoke
         yield module
     sys.modules.pop('manage_admins_under_test', None)
 
@@ -248,6 +249,20 @@ def test_manage_admins_add_es_idempotent_i_no_trepitja_un_perfil_existent(manage
     assert manage_admins.add_admin('adm1') is True
     assert sql("SELECT username FROM users.user_public_profiles WHERE uid = 'adm1'") == [('Admin',)]
     assert user_row('adm1')['language'] == 'ca'
+
+
+def test_manage_admins_tanca_les_sessions_en_afegir_i_en_retirar(manage_admins):
+    assert manage_admins.add_admin('adm1') is True
+    manage_admins.revoke.assert_called_once_with('adm1')
+    manage_admins.revoke.reset_mock()
+    assert manage_admins.remove_admin('adm1') is True
+    manage_admins.revoke.assert_called_once_with('adm1')
+
+
+def test_manage_admins_avisa_si_no_ha_pogut_tancar_les_sessions(manage_admins, capsys):
+    manage_admins.revoke.side_effect = RuntimeError('xarxa')
+    assert manage_admins.remove_admin('adm1') is False
+    assert "torna a executar 'remove'" in capsys.readouterr().out
 
 
 def test_l_admin_creat_amb_l_script_pot_fer_servir_l_api(client, manage_admins):

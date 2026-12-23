@@ -1,6 +1,7 @@
 """Configuració de CI i tox (chunk 1): postgis, bootstrap, variables TEST_DATABASE_URL_* i branca `migration`."""
 import configparser
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,15 @@ def test_workflow_instal_la_gdal_i_executa_el_bootstrap():
     assert 'gdal' in text.lower()
     assert 'scripts/dev/setup_local_postgres.sh' in text
     assert 'TEST_DATABASE_URL_APP' in text and 'TEST_DATABASE_URL_MIGRATOR' in text
+
+
+@pytest.mark.parametrize('path', sorted((ROOT / '.github/workflows').glob('*.yml')), ids=lambda path: path.name)
+def test_les_accions_van_fixades_a_un_commit_i_el_token_es_de_lectura(path):
+    """Una etiqueta (`@v7`) es pot moure a un codi que llegiria els secrets del workflow."""
+    text = path.read_text(encoding='utf-8')
+    for line in re.findall(r'uses:.*', text):
+        assert re.fullmatch(r'uses: [\w./-]+@[0-9a-f]{40}  # v\d+\.\d+\.\d+', line), line
+    assert yaml.safe_load(text)['permissions'] in ({'contents': 'read'}, {})
 
 
 @pytest.mark.skipif(os.name == 'nt', reason="Windows no desa el permís d'execució")

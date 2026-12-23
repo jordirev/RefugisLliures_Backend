@@ -5,9 +5,9 @@ Les vistes només validen l'entrada, criden els `selectors` (lectures) o els `se
 mòdul i serialitzen. El context de RLS el fixa el hook de `apps/core/rls_hook.py`.
 
 Permisos (decisió del PO, 26/10): crear exigeix `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` (escriptura de
-contingut); llistar tot, aprovar i rebutjar, `IsAuthenticated, HasProfile, IsFirebaseAdmin` (un admin pot aprovar la seva);
-`my-refuges-proposals`, només `IsAuthenticated, HasProfile`. Ordre: permisos -> validació (400) -> existència (404) ->
-estat (409).
+contingut); llistar tot, aprovar i rebutjar, `IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin` (un admin pot
+aprovar la seva); `my-refuges-proposals`, només `IsAuthenticated, HasProfile`. Ordre: permisos -> validació (400) ->
+existència (404) -> estat (409).
 """
 import logging
 
@@ -48,7 +48,7 @@ ERR_R2_DELETE = 'Error en esborrar els fitxers del refugi a R2'
 
 READ_PERMISSIONS = [IsAuthenticated, HasProfile]
 WRITE_PERMISSIONS = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
-ADMIN_PERMISSIONS = [IsAuthenticated, HasProfile, IsFirebaseAdmin]
+ADMIN_PERMISSIONS = [IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin]
 
 LINK_ALREADY_USED = 'A link of the proposal already belongs to another refuge'
 REFUGE_GONE = 'The refuge of the proposal no longer exists'
