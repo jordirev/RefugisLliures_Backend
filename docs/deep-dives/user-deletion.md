@@ -9,7 +9,7 @@ Punt d'entrada: `apps.accounts.services.delete_user(uid)`, cridat per `DELETE /a
 `delete_user` obre **una transacció pròpia** (`_delete_user_data`, dins `rls_context(uid)`) i, **després del `COMMIT`**, crida Firebase Auth. Passos de la transacció, en aquest ordre:
 
 1. **Bloqueig de la fila**: `SELECT … FROM users.users WHERE uid = … FOR UPDATE`. Les FK (`creator_uid`, `user_uid`…) prenen `KEY SHARE` sobre aquesta fila en inserir contingut, així que un `POST` concurrent (experiència, dubte, pujada…) **espera** i, quan l'esborrat comprometi, falla per FK: cap fitxer orfe a R2. Sense fila: `_delete_user_data` retorna `False` i es salta directament a Firebase (camí idempotent: sense R2 ni auditoria).
-2. **Recollida de les claus d'R2** (`_collect_r2_keys`, nombre constant de consultes): avatar i miniatura, mitjans propis (`refuge_media.creator_uid`), mitjans de les seves experiències encara que els hagi pujat un altre (D38) i, **[RGPD]**, els objectes de `quarantine/` dels seus intents de pujada **no confirmats** (`pending` i `failed`). **Mai** `moderation-hold/`.
+2. **Recollida de les claus d'R2** (`_collect_r2_keys`, nombre constant de consultes): avatar i miniatura, mitjans propis (`refuge_media.creator_uid`), mitjans de les seves experiències encara que els hagi pujat un altre (D38) i, **[RGPD]**, els objectes de `quarantine/` de **tots** els seus intents de pujada (també els confirmats: la URL PUT hi pot haver tornat a deixar el fitxer). **Mai** `moderation-hold/`.
 3. **Reformes vigents** creades per l'usuari fora (`renovation_services.delete_current_by_creator`; cascada a participants, expulsats i enllaç).
 4. **Pas 2 de §8.4 — denúncies automàtiques** (`_AUTO_REPORTS_SQL`, `system_context()`): cada mitjà `hidden_pending_review` que és ocult **només** per denúncies pendents d'aquest usuari (i que no és seu ni de les seves experiències) torna a la cua com a denúncia `automatic`/`high` amb `details = 'reporter_account_deleted'` i `reporter_uid` NULL. Si alguna de les denúncies pendents sobre aquell mitjà és d'un altre denunciant **o és `legal_hold`** (es conserva anonimitzada), el mitjà ja continua a la cua i no s'afegeix res. `ON CONFLICT DO NOTHING` (tanca R23).
 5. **`comment` de les propostes a NULL** (`system_context()`): és text lliure i pot dur dades personals; la resta de la proposta s'anonimitza per la FK `SET NULL`.
@@ -96,7 +96,7 @@ La finestra que deixava el procediment provisional (Firebase dins el *savepoint*
 | `visitors` dels refugis visitats | **Cascada** (`user_visited_refuges`; ja no hi ha array `visitors`) | No deixar referències |
 | Participacions en visites (`activity.refuge_visit_participants`, PostgreSQL) | **Cascada** de `DELETE users.users`; el total (vista `refuge_visit_totals`) es recalcula sol | No deixar referències |
 | Preferits i visitats (`user_*_refuges`), perfil públic i avatar (PostgreSQL) | **Cascada** de `DELETE users.users` | — |
-| Intents de pujada no confirmats (`quarantine/` a R2) | **Esborrar** l'objecte (`pending` i `failed`) i la fila (cascada) | **[RGPD]** Pot dur una imatge de l'usuari |
+| Intents de pujada (`quarantine/` a R2) | **Esborrar** l'objecte (de qualsevol estat) i la fila (cascada) | **[RGPD]** Pot dur una imatge de l'usuari |
 | `users.users` | **Esborrar** | — |
 | Compte de Firebase Auth | **Esborrar** (últim, **després del `COMMIT`**; U7, D42) | Sense compte no es pot tornar amb el mateix UID per saltar-se un bloqueig |
 | Email o identificadors per impedir un compte nou | **No es desa res** (decisió del PO, 26/10) | Un hash d'email continua sent dada personal (pseudonimitzada) i, per a un esborrat demanat, caldria justificar-ne la retenció; un email nou costa segons, així que el benefici no ho compensa |
@@ -114,7 +114,7 @@ Per permetre l'anonimització, `renovations.creator_uid` és *nullable* i el `gr
 | PostgreSQL `activity.renovations` (+ `renovation_group_links`, `renovation_participants`, `renovation_expelled`) | DELETE explícit (vigents del creador) / `SET NULL` + trigger (passades) / cascada (participacions i expulsions) |
 | ~~`experiences` d'altres usuaris: UPDATE `media_keys`~~ | Ja no cal: les fotes d'un usuari a experiències d'altres són files de `refuge_media` (`creator_uid`) i cauen per cascada |
 | PostgreSQL `users.users` | DELETE (cascada: perfil, avatar, preferits, visitats, participacions en visites, `refuge_media`) |
-| R2 | `delete_files` d'avatar + miniatura + fotos pujades + mitjans de les seves experiències (+ miniatures) + `quarantine/` dels intents no confirmats, en un sol lot **dins la transacció**; les claus es llegeixen amb `system_context()` (un mitjà amagat d'un altre no és visible sota RLS) |
+| R2 | `delete_files` d'avatar + miniatura + fotos pujades + mitjans de les seves experiències (+ miniatures) + `quarantine/` dels seus intents, en un sol lot **dins la transacció**; les claus es llegeixen amb `system_context()` (un mitjà amagat d'un altre no és visible sota RLS) |
 | Firebase Auth | `auth.delete_user(uid)` **després del `COMMIT`** (idempotent: `UserNotFoundError` es dona per fet) |
 | PostgreSQL `moderation.media_reports` (pas 4) | `INSERT` de denúncies automàtiques per als mitjans que només eren ocults per denúncies de l'usuari |
 

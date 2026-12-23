@@ -13,6 +13,7 @@ from typing import Optional
 from django.db import transaction
 
 from apps.uploads.media import r2_media_service
+from apps.uploads.models import UploadFailureReason, UploadIntent
 from apps.core.db_errors import fk_checked_now
 from apps.core.db_functions import TransactionNow
 from apps.core.ids import parse_uuid
@@ -91,12 +92,13 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
                       media_service=None) -> None:
     """
     Esborra l'experiència (un sol `DELETE`: la BD cascadeja els mitjans i els intents de pujada) i els fitxers d'R2 dels
-    seus mitjans (clau i miniatura), també els pujats per un altre (un admin). No toca la mitjana del refugi.
+    seus mitjans (clau i miniatura), també els pujats per un altre (un admin), i els de `quarantine/` dels intents
+    (sense la fila, `purge_upload_intents` ja no els trobaria). No toca la mitjana del refugi.
 
     Les claus es llegeixen amb `system_context()`: un mitjà amagat d'un altre no és visible per al creador, però
     la cascada també l'esborra i el fitxer no pot quedar orfe (RGPD). Si R2 no esborra algun fitxer principal
-    (`delete_files` informa de `failed` o llança), es desfà l'esborrat (`MediaStorageError`); una miniatura que falla
-    només queda al log.
+    (`delete_files` informa de `failed` o llança), es desfà l'esborrat (`MediaStorageError`); una miniatura o un fitxer
+    de `quarantine/` que falla només queda al log.
     """
     experience = selectors.get_experience(experience_id)
     if experience is None:
@@ -111,12 +113,17 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
             raise ExperienceNotFound('Experience not found')
         with system_context():
             rows = list(RefugeMedia.objects.filter(experience_id=experience.pk).values_list('key', 'thumb_key'))
+            # Menys el d'un intent bloquejat per moderació: si no se'n va poder desar l'evidència, és l'única còpia
+            leftovers = list(UploadIntent.objects.filter(experience_id=experience.pk)
+                             .exclude(failure_reason=UploadFailureReason.MODERATION_BLOCKED)
+                             .values_list('quarantine_key', flat=True))
         keys = [key for key, _ in rows]
-        thumbs = [thumb for _, thumb in rows if thumb]
+        leftovers += [thumb for _, thumb in rows if thumb]
         if not Experience.objects.filter(pk=experience.pk).delete()[0]:          # esborrada alhora
             raise ExperienceNotFound('Experience not found')
-        if keys:
+        if keys or leftovers:
             service = media_service or r2_media_service.get_refugi_media_service()
+        if keys:
             try:
                 result = service.delete_files(keys)
             except Exception as exc:
@@ -124,5 +131,5 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
             if result.get('failed'):
                 raise MediaStorageError('R2 no ha esborrat tots els fitxers')              # desfà l'esborrat
 
-    if thumbs:
-        service.delete_best_effort(thumbs, "miniatures d'una experiència")
+    if leftovers:
+        service.delete_best_effort(leftovers, "miniatures i quarantine/ d'una experiència")
