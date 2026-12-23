@@ -11,7 +11,7 @@
 | Autenticació | Firebase Auth (ID tokens JWT) + custom claim `role`; `firebase-admin` s'usa **només** per a Auth (Firestore eliminat al chunk 11, D43) | `apps/auth/middleware.py`, `apps/auth/permissions.py` |
 | Media | Cloudflare R2 (API S3) via `boto3` | `apps/uploads/media/r2_config.py`, `apps/uploads/media/r2_media_service.py` |
 | Cache | Cap cache de dades; `CACHES` = `LocMemCache` per defecte (Redis eliminat al chunk 11, D43) | `refugis_lliures/settings.py` (`CACHES`) |
-| Docs API | `drf_yasg` → `/swagger/`, `/redoc/`, `/swagger.json` | `refugis_lliures/urls.py:45-47` |
+| Docs API | `drf_yasg` → `/swagger/`, `/redoc/`, `/swagger.json` | `apps/core/swagger/views.py`; l'esquema es genera un cop per procés |
 | Servidor | gunicorn (1 worker sync, timeout 30 s) + whitenoise | `gunicorn.conf.py:12-19`, `refugis_lliures/settings.py:68` |
 | Deploy | Render (`render.yaml`), CI a GitHub Actions | vegeu [integrations/render-deploy-ci.md](integrations/render-deploy-ci.md) |
 
@@ -24,7 +24,7 @@ Si no hi ha cap URL de Postgres (`DATABASE_URL_APP` / `TEST_DATABASE_URL_APP`), 
 ```
 refugis_lliures/        settings.py, urls.py (arrel: admin/, api/ —inclou el urls.py de cada app—, swagger/), wsgi/asgi
 apps/                   features migrades a PostgreSQL: una app Django per feature (estil HackSoft; la carpeta `api/` ja no existeix)
-  core/                 nucli compartit: rls_hook.py (hook de RLS per petició; `CoreConfig.ready()`), timezone_utils.py, age_utils.py, swagger/ (examples, error_responses), management/commands/check_neon.py, errors.py (`invalid_data`: 400 de validació; `server_error`: 500 amb `error_id`), ids.py (`parse_uuid`), db_errors.py (`constraint_name`, `fk_checked_now`), rls.py (rls_context, system_context, helpers de polítiques RLS), middleware.py (límit d'1 MB del cos), db_functions.py (`UUIDV7`, `TransactionNow`, peces dels `CHECK` de text), migration_utils.py, purge.py (purga per lots), testing.py, migracions core.0001/0002 (schemas, funcions core.*, grants)
+  core/                 nucli compartit: rls_hook.py (hook de RLS per petició; `CoreConfig.ready()`), timezone_utils.py, age_utils.py, swagger/ (examples, error_responses, views: esquema OpenAPI), management/commands/check_neon.py, errors.py (`invalid_data`: 400 de validació; `server_error`: 500 amb `error_id`), ids.py (`parse_uuid`), db_errors.py (`constraint_name`, `fk_checked_now`), rls.py (rls_context, system_context, helpers de polítiques RLS), middleware.py (límit d'1 MB del cos), db_functions.py (`UUIDV7`, `TransactionNow`, peces dels `CHECK` de text), migration_utils.py, purge.py (purga per lots), testing.py, migracions core.0001/0002 (schemas, funcions core.*, grants)
   auth/                 (label `firebase_auth`) Firebase Auth: authentication.py (DRF), permissions.py (també `ContentWritePermissionsMixin`: bloqueig i edat a les escriptures de contingut), middleware.py (FirebaseAuthenticationMiddleware), firebase_config.py (`ready()` inicialitza Firebase Admin), tests/
   health/               `GET /api/health/`: views, serializers, services (check_database), middleware (HealthDatabaseErrorMiddleware: 503 si Postgres cau), urls, tests/
   accounts/             usuaris (chunk 3): models (UserAccount, UserPublicProfile, UserAvatar, Language, FavouriteRefuge, VisitedRefuge), selectors, services, serializers, views, urls (`users/`), migracions 0001–0002, tests/
@@ -103,7 +103,7 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `my-refuges-proposals/` | `apps.proposals.views.MyProposalCollectionAPIView` | GET | IsAuthenticated + HasProfile (un admin hi veu només les seves) |
 | `refuges-proposals/<id>/approve/` · `reject/` | `apps.proposals.views.Proposal{Approve,Reject}APIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (un admin pot aprovar la seva; aprovar pot donar 409 per proposta ja revisada o enllaç d'un altre refugi) |
 
-Fora de `/api/`: `admin/` (Django admin), `swagger/`, `swagger.json|yaml`, `redoc/` (`refugis_lliures/urls.py:40-48`).
+Fora de `/api/`: `admin/` (Django admin), `swagger/`, `swagger.json|yaml`, `redoc/` (`refugis_lliures/urls.py`). Són públiques i l'esquema costa 100-200 ms de CPU: `apps/core/swagger/views.py` el genera un cop per procés i format, sense `host` ni `schemes` (valen els de la URL del document) **[FET]**. El `cache_timeout` de drf-yasg no serviria: la clau inclou la query i les capçaleres.
 
 **`HasProfile`** [FET]: tot endpoint autenticat llevat de `POST /users/` exigeix fila a `users.users` (403 `profile_required`); el rep abans d'`IsNotBlocked`/`IsAgeConfirmed`. Els admins també necessiten perfil (`scripts/manage_admins.py add` el crea).
 
