@@ -8,6 +8,7 @@ Serializers d'`uploads`: intents de pujada directa i confirmació (contracte JSO
 """
 from rest_framework import serializers
 
+from apps.core.serializers import BoundedListField
 from apps.uploads.media.image_processing_service import (
     ALLOWED_IMAGE_CONTENT_TYPES, ALLOWED_VIDEO_CONTENT_TYPES, FAILURE_REASONS, kind_for_content_type,
     max_bytes_for_kind, normalize_content_type)
@@ -35,9 +36,21 @@ class MediaItemSerializer(serializers.Serializer):
     experience_id = serializers.CharField(required=False, allow_null=True)
 
 
+class UploadFileListSerializer(serializers.ListSerializer):
+    """Mira la llargada abans de validar els elements. El de DRF també ho fa, però amb una altra forma d'error."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, list) and len(data) > MAX_FILES_PER_INTENT:
+            raise serializers.ValidationError(f"Com a màxim {MAX_FILES_PER_INTENT} fitxers per petició")
+        return super().to_internal_value(data)
+
+
 class UploadFileSpecSerializer(serializers.Serializer):
     content_type = serializers.CharField(max_length=100)
     size = serializers.IntegerField(min_value=1)
+
+    class Meta:
+        list_serializer_class = UploadFileListSerializer
 
     def validate(self, attrs):
         content_type = normalize_content_type(attrs['content_type'])
@@ -66,11 +79,6 @@ class UploadIntentCreateSerializer(serializers.Serializer):
     experience_id = serializers.CharField(required=False, allow_blank=False, max_length=100)
     rights_confirmed = serializers.BooleanField(required=True)
     files = UploadFileSpecSerializer(many=True, allow_empty=False)
-
-    def validate_files(self, value):
-        if len(value) > MAX_FILES_PER_INTENT:
-            raise serializers.ValidationError(f"Com a màxim {MAX_FILES_PER_INTENT} fitxers per petició")
-        return value
 
     def validate(self, attrs):
         if attrs.get('rights_confirmed') is not True:
@@ -104,7 +112,7 @@ class UploadIntentResponseSerializer(serializers.Serializer):
 
 class UploadConfirmSerializer(serializers.Serializer):
     """POST /api/media/upload-intents/confirm/"""
-    upload_ids = serializers.ListField(
+    upload_ids = BoundedListField(
         child=serializers.CharField(max_length=128), allow_empty=False, max_length=MAX_FILES_PER_INTENT
     )
 

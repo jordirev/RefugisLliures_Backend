@@ -10,6 +10,7 @@ Emmagatzema fotos/vídeos de refugis i avatars d'usuari. Bucket **privat**: l'ac
 | `apps/uploads/media/r2_config.py` | `get_r2_client()` (boto3 `s3`, `region_name='auto'`, `signature_version='s3v4'`, `addressing_style='path'`; connexió 3 s, lectura 10 s, 2 intents: sempre per sota dels 30 s del worker), `get_r2_bucket_name()` |
 | `apps/uploads/media/r2_media_service.py` | `R2MediaService(base_path)` + factories, `presign(key)`, `quarantine_key()` / `moderation_hold_key()` |
 | `apps/uploads/media/image_processing_service.py` | Processament autoritatiu abans de publicar (vegeu [flux 3](../flows/03-refuge-media-upload.md)) |
+| `apps/uploads/media/heif_boxes.py` | Píxels que cal descodificar d'un HEIC, per al límit de memòria |
 | `apps/uploads/serializers.py` | `MediaItemSerializer`: la forma **MediaItem** del contracte. Els antics `MediaMetadata`/`RefugeMediaMetadata` (Firestore) s'han eliminat |
 
 ## Configuració

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from apps.uploads.media import image_processing_service as ips
 from apps.uploads.media.image_processing_service import MediaRejected, _parse_exif_date, image_processing_service
@@ -86,13 +86,100 @@ def test_png_amb_paleta_i_transparencia_s_interpola_en_color():
     assert 90 < out.getpixel((256, 256))[3] < 165                   # meitat opac, meitat transparent
 
 
-def test_el_phash_de_la_imatge_reduida_es_el_de_l_original():
+@pytest.mark.parametrize('fmt', ['PNG', 'JPEG', 'WEBP', 'HEIF'])
+def test_el_phash_de_la_imatge_reduida_es_el_de_l_original(fmt):
     import imagehash
     img = scene((4000, 3000))
-    full = imagehash.phash(img)
+    full, data = imagehash.phash(img), encoded(img, fmt)
     for avatar in (False, True):
-        result = image_processing_service.process(encoded(img, 'PNG'), 'image/png', avatar=avatar)
+        result = image_processing_service.process(data, f'image/{fmt.lower()}', avatar=avatar)
         assert imagehash.hex_to_hash(result.phash) - full <= 2       # la moderació tolera 6
+
+
+def test_un_jpeg_gran_es_descodifica_ja_reduit():
+    data = encoded(scene((3200, 2400)), 'JPEG')
+    assert ips._open_image(data, 512).size == (800, 600)            # a 1/4: com a mínim, 1,5 vegades 512
+    assert ips._open_image(data, 2048).size == (3200, 2400)
+
+
+@pytest.mark.parametrize('mode, fmt', [('LA', 'PNG'), ('P', 'PNG'), ('RGBA', 'PNG'), ('CMYK', 'JPEG')])
+def test_el_canvi_de_mode_no_copia_la_imatge_a_mida_original(mode, fmt):
+    """Un PNG de 80 MP en gris i transparència en feia tres còpies senceres: més d'1 GB."""
+    data, seen = encoded(scene((3000, 2000)).convert(mode), fmt), []
+    original = Image.Image.convert
+    with patch.object(Image.Image, 'convert', autospec=True,
+                      side_effect=lambda img, *args, **kw: seen.append(img.size) or original(img, *args, **kw)):
+        result = image_processing_service.process(data, f'image/{fmt.lower()}')
+    assert (result.width, result.height) == (2048, 1365)
+    assert seen and (3000, 2000) not in seen
+
+
+@pytest.mark.parametrize('size', [(3000, 2000), (1500, 2600), (2049, 1)])
+@pytest.mark.parametrize('mode', ['RGB', 'RGBA'])
+def test_reduir_per_franges_dona_els_mateixos_pixels(mode, size):
+    img = scene(size).convert(mode)
+    if mode == 'RGBA':
+        img.putalpha(Image.linear_gradient('L').resize(size))
+    expected = img.resize(ips._fit(size, 1000), Image.Resampling.LANCZOS)
+    result = ips._resized(img, 1000)
+    assert (result.mode, result.size, result.tobytes()) == (mode, expected.size, expected.tobytes())
+
+
+@pytest.mark.parametrize('fmt', ['JPEG', 'PNG', 'WEBP', 'HEIF'])
+@pytest.mark.parametrize('orientation', [3, 6, 8])
+def test_l_orientacio_exif_s_aplica_a_tots_els_formats(fmt, orientation):
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    img = scene((2000, 1500))
+    data = encoded(img, fmt, exif=exif.tobytes())
+    result = image_processing_service.process(data, f'image/{fmt.lower()}', avatar=True)
+    turned = img.transpose({3: Image.Transpose.ROTATE_180, 6: Image.Transpose.ROTATE_270,
+                            8: Image.Transpose.ROTATE_90}[orientation]).resize((result.width, result.height))
+    error = ImageStat.Stat(ImageChops.difference(decoded(result.main_bytes).convert('RGB'), turned)).mean
+    assert (result.width > result.height) == (orientation == 3) and max(error) < 5
+
+
+# ---------- memòria per descodificar ----------
+
+@pytest.mark.parametrize('mode, fmt, options, expected', [
+    ('RGB', 'PNG', {}, 4), ('LA', 'PNG', {}, 4), ('RGB', 'JPEG', {}, 4), ('CMYK', 'JPEG', {}, 4),
+    ('RGB', 'JPEG', {'progressive': True, 'subsampling': '4:2:0'}, 3),
+    ('RGB', 'JPEG', {'progressive': True, 'subsampling': '4:4:4'}, 6), ('CMYK', 'JPEG', {'progressive': True}, 8),
+    ('RGB', 'WEBP', {}, 16), ('RGB', 'HEIF', {}, 6), ('L', 'HEIF', {}, 6), ('RGB', 'HEIF', {'chroma': 444}, 12), ('RGBA', 'HEIF', {}, 16)])
+def test_el_limit_de_pixels_depen_de_la_memoria_que_demana_el_format(monkeypatch, mode, fmt, options, expected):
+    data = encoded(scene((640, 480)).convert(mode), fmt, **options)
+    monkeypatch.setattr(ips, 'IMAGE_MAX_DECODE_BYTES', expected * 640 * 480)
+    ips._open_image(data)
+    monkeypatch.setattr(ips, 'IMAGE_MAX_DECODE_BYTES', expected * 640 * 480 - 1)
+    with patch.object(Image.Image, 'load') as load, pytest.raises(MediaRejected) as exc:
+        ips._open_image(data)
+    assert exc.value.reason == 'too_large'
+    load.assert_not_called()
+
+
+def test_un_jpeg_amb_una_sola_passada_d_un_sol_component_compta_com_a_diverses():
+    """libjpeg guarda tota la imatge si la primera passada no porta tots els components, encara que sigui l'única."""
+    data = encoded(scene((640, 480)), 'JPEG', subsampling='4:4:4')
+    sos = data.index(b'\xff\xda')
+    partial = data[:sos] + b'\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00' + data[sos + 14:]
+    assert ips._first_scan_components(data) == 3 and ips._first_scan_components(partial) == 1
+    assert ips._bytes_per_pixel(decoded(data), 3) == 4
+    assert ips._bytes_per_pixel(decoded(partial), 1) == 6
+
+
+def test_les_fotos_de_mobil_mes_grans_hi_caben():
+    """50 MP (8192x6144) en HEIC i en JPEG; l'app envia WebP de 2048 px."""
+    for fmt, size in (('HEIF', (8192, 6144)), ('JPEG', (8192, 6144)), ('JPEG', (9248, 6936)), ('WEBP', (2048, 2048))):
+        img = SimpleNamespace(format=fmt, mode='RGB', info={'chroma': 420}, layers=3)
+        assert ips._bytes_per_pixel(img, 3) * size[0] * size[1] <= ips.IMAGE_MAX_DECODE_BYTES
+
+
+def test_una_imatge_d_una_sola_fila_massa_llarga_es_rebutja():
+    """Es redueix per files: una de 80 milions de píxels seria una còpia sencera."""
+    with pytest.raises(MediaRejected) as exc:
+        ips._open_image(make_png((65_536, 1)))
+    assert exc.value.reason == 'too_large'
+    assert ips._open_image(make_png((65_535, 1))).size == (65_535, 1)
 
 
 def test_imatge_d_un_pixel_d_amplada():
@@ -324,8 +411,10 @@ def test_les_passades_no_es_poden_amagar_darrere_d_un_marcador_reservat():
     """
     data = encoded(scene((640, 480)), 'JPEG', progressive=True, restart_marker_rows=1)
     last = b'\xff\x02' + data[data.rindex(b'\xff\xda'):-2]
-    assert ips._has_too_many_scans(data[:-2] + last * 40 + b'\xff\xd9')
-    assert not ips._has_too_many_scans(data)
+    with pytest.raises(MediaRejected) as exc:
+        ips._first_scan_components(data[:-2] + last * 40 + b'\xff\xd9')
+    assert exc.value.reason == 'too_large'
+    assert ips._first_scan_components(data) == 3
 
 
 # ---------- fitxers fets de trossos diminuts ----------
@@ -354,6 +443,12 @@ def test_una_imatge_amb_milers_de_segments_es_rebutja(make):
     with pytest.raises(MediaRejected) as exc:
         ips._open_image(make())
     assert exc.value.reason == 'too_large'
+
+
+def test_les_lletres_iccp_dins_dels_pixels_no_son_un_perfil():
+    """Els píxels comprimits poden repetir-les: es rebutjaven PNG correctes."""
+    data = png_with(png_chunk(b'prVt', b'\xf9\x40\x7d\x77iCCP' * 10))
+    assert image_processing_service.process(data, 'image/png').width == 64
 
 
 def test_un_png_amb_molts_blocs_petits_es_publica():
