@@ -18,6 +18,7 @@ pip install -r requirements.txt
 python manage.py runserver            # requereix env/ local + Postgres (DATABASE_URL_APP) + GDAL; R2_* només per als endpoints de media
 python manage.py migrate --database=migrator   # SEMPRE amb el rol migrator (app no té DDL)
 python manage.py check_neon --alias default    # (o migrator) comprova Postgres/PostGIS
+python manage.py seed [apps] / seed_cleanup [apps]   # dades de prova per app i neteja (només Postgres local o Neon dev; docs/guides/seeds.md); --list per veure-les
 python manage.py load_refuges [--dry-run]      # UNA sola vegada: càrrega del catàleg de refugis (1.542) amb el rol migrator; error si ja hi ha refugis (fet a Neon dev i production)
 PRODUCTION=true python manage.py migrate --database=migrator   # carrega env/.env.production (Neon production); la clau de Firebase també ve d'aquest fitxer (`FIREBASE_SERVICE_ACCOUNT_KEY`); a Windows, PYTHONUTF8=1 per a load_refuges
 pytest                                # tots els tests (apps/*/tests); els de BD volen TEST_DATABASE_URL_APP/MIGRATOR (scripts/dev/setup_local_postgres.sh); a Windows, en un contenidor Linux amb GDAL (docs/guides/testing.md)
@@ -88,7 +89,7 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 - `docs/flows/` — 00 auth · 01 perfil · 02 avatar · 03 fotos refugi · 04 cerca/detall · 05 propostes · 06 visites · 07 renovations · 08 experiències · 09 dubtes · 10 preferits/visitats · 11 health check · 12 denúncies/moderació/edat/auditoria.
 - `docs/integrations/` — firebase-auth · cloudflare-r2 · neon · render-deploy-ci (`firestore` i `redis-cache` eliminats: només història a `docs/migration/`).
 - `docs/recipes/` — add-endpoint · add-service · add-model (patró `apps/<feature>/`).
-- `docs/guides/` — passos per executar/configurar: local-setup · testing · firebase-credentials · r2-render-setup · admin-management · client-auth-usage · daily-visits-process · hash-blocklist (`load_hash_blocklist` + purgues) · cloudflare-domain-csam (futur: domini + CSAM).
+- `docs/guides/` — passos per executar/configurar: local-setup · testing · seeds · firebase-credentials · r2-render-setup · admin-management · client-auth-usage · daily-visits-process · hash-blocklist (`load_hash_blocklist` + purgues) · cloudflare-domain-csam (futur: domini + CSAM).
 - `docs/design/` — patterns (detall dels patrons) · decisions (ADR: APIView, auth DRF+middleware, custom claims) · postgres-schema (disseny físic de la BD PostgreSQL/Neon de la migració).
 - `docs/migration/` — PLAN · PROGRESS (estat dels chunks) · DECISIONS_AUTONOMES · EQUIP (rols dels agents) · documents d'arquitectura i UML de la migració Firestore → PostgreSQL.
 - `docs/deep-dives/` — condition-average · refuge-proposals-payload · user-deletion (enllaçats des dels fluxos pare).
