@@ -37,7 +37,7 @@ Variables (només noms): `FIREBASE_SERVICE_ACCOUNT_KEY`, `RENDER`, `PRODUCTION`,
   - el host de `FIREBASE_AUTH_EMULATOR_HOST` no és local: només `localhost`, `127.0.0.1`, `::1` o `host.docker.internal` (admet `host:port`, `[::1]:9099` i URLs amb esquema).
   `CI=true` **no** bloqueja l'emulador (els e2e poden córrer-hi) **[FET]**. Tests: `apps/auth/tests/unitaris/test_security_emulator_guard.py`. Tot i la guarda, no definiu mai `FIREBASE_AUTH_EMULATOR_HOST` a Render, Cloud Run ni Actions.
 - Els tests continuen sense inicialitzar Firebase (`TESTING`/`pytest`) encara que la variable existeixi.
-- Els e2e locals (`scripts/e2e/`, orquestrador) usen aquest emulador amb tokens d'usuari normal i d'admin (claim `role: 'admin'`); com es creen és responsabilitat d'aquells scripts **[NO VERIFICAT]**.
+- Els [tests e2e](../guides/e2e.md) i `python manage.py dev_token <usuari>` usen aquest emulador (`apps/core/e2e/tokens.py`): creen els comptes, amb el claim `role: 'admin'` si toca, i renoven els tokens sols **[FET]**.
 
 ## Custom claims
 - Admin ⇔ `decoded_token['role'] == 'admin'` **[FET]**. La regla és en un sol lloc, `apps/core/rls_hook.py: is_admin_claims` (igualtat exacta sobre el claim verificat): la fan servir `is_firebase_admin` i `app.is_admin` de la RLS **[FET]**.

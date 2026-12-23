@@ -1,4 +1,5 @@
 """Seed de `moderation`: una denúncia pendent, una de resolta amb el seu avís i una entrada de la llista de hashes."""
+import base64
 import hashlib
 
 from django.db.models.functions import Now
@@ -9,6 +10,11 @@ from apps.moderation.models import HashBlocklistEntry, MediaReport, ModerationNo
 REQUIRES = ('refuges',)
 
 HASH_SOURCE = 'seed'
+# PNG de 4x4 píxels: la pujada d'aquests bytes exactes queda bloquejada. A la llista no hi va el pHash, així no pot
+# coincidir amb cap altra imatge.
+BLOCKED_IMAGE = base64.b64decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAP0lEQVR4nAE0AMv/AXCq0qPcuCwnCZSbuABSKgyRSLPh1aUuHPcC'
+    'Wp/xzTPo33m61M4uAVyH9Au7N8y0UfIITZjwGbtFKMOdAAAAAElFTkSuQmCC')
 CLEANUP = [
     # L'auditoria d'una pujada bloquejada només porta l'id de la pujada, que surt a la clau de la seva denúncia: s'ha
     # d'esborrar abans que la denúncia.
@@ -38,5 +44,5 @@ def load(s):
     s.create(ModerationNotice, id=seed_id('avis-retirat'), user_id=seed_uid('biel'), type='content_removed',
              statement='Publicitat', refuge_id=seed_id('cim'), action='remove', reason='fraud_scam_spam',
              media_key=s.media_key('cim', 'foto-retirada'), report_id=seed_id('denuncia-resolta'))
-    s.create(HashBlocklistEntry, id=seed_id('hash'), sha256=hashlib.sha256(b'seed').hexdigest(), category='other',
-             source=HASH_SOURCE)
+    s.create(HashBlocklistEntry, id=seed_id('hash'), sha256=hashlib.sha256(BLOCKED_IMAGE).hexdigest(),
+             category='other', source=HASH_SOURCE)

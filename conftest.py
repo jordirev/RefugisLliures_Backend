@@ -17,6 +17,8 @@ os.environ['R2_BUCKET_NAME'] = 'test-bucket'
 import pytest  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
+pytest_plugins = ['apps.core.e2e.plugin']
+
 
 # ============= AÏLLAMENT (compartit per tots els tests d'apps/*/tests) =============
 # 1) Cap test pot inicialitzar Firebase real (env/ pot contenir credencials de producció).
