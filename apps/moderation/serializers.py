@@ -54,22 +54,6 @@ class MediaReportResolveSerializer(serializers.Serializer):
     statement = serializers.CharField(max_length=REPORT_STATEMENT_MAX_LENGTH, allow_blank=False, trim_whitespace=True)
 
 
-class ModerationNoticeSerializer(serializers.Serializer):
-    id = serializers.CharField()
-    uid = serializers.CharField()
-    type = serializers.CharField()
-    statement = serializers.CharField(allow_blank=True)
-    created_at = serializers.CharField(allow_blank=True)
-    refuge_id = serializers.CharField(allow_null=True, required=False)
-    media_key = serializers.CharField(allow_null=True, required=False)
-    reason = serializers.CharField(allow_null=True, required=False)
-    action = serializers.CharField(allow_null=True, required=False)
-    report_id = serializers.CharField(allow_null=True, required=False)
-    automated = serializers.BooleanField()
-    strikes = serializers.IntegerField(allow_null=True, required=False)
-    redress = serializers.CharField()
-
-
 # ---------- Sortida ----------
 
 def reporter_uid_of(source: str, reporter_uid):
@@ -80,7 +64,7 @@ def reporter_uid_of(source: str, reporter_uid):
 
 
 def report_to_dict(report) -> dict:
-    """Forma de l'API d'una denúncia (instància) sense `media`: `legal_hold` i `anonymized_at` són interns."""
+    """Forma de l'API d'una denúncia (instància o fila de `list_reports`), sense `media` ni els camps interns."""
     return {
         'id': str(report.pk), 'refuge_id': str(report.refuge_id) if report.refuge_id else None,
         'media_key': report.media_key, 'reporter_uid': reporter_uid_of(report.source, report.reporter_id),
@@ -91,31 +75,11 @@ def report_to_dict(report) -> dict:
     }
 
 
-def report_row_to_dict(row: dict, presign) -> dict:
-    """Fila de `selectors.list_reports` -> denúncia de l'API amb `media` (MediaItem + `status`) o `None`."""
-    media = row['media']
-    media_item = None
-    if media is not None:
-        media_item = media_to_dict(media, presign)
-        media_item['status'] = media.status
-    return {
-        'id': str(row['id']),
-        'refuge_id': str(row['refuge_id']) if row['refuge_id'] else None,
-        'media_key': row['media_key'],
-        'reporter_uid': reporter_uid_of(row['source'], row['reporter_uid']),
-        'reason': row['reason'],
-        'details': row['details'],
-        'media_creator_uid': row['media_creator_uid'],
-        'status': row['status'],
-        'priority': row['priority'],
-        'created_at': isoformat_madrid(row['created_at']),
-        'resolved_at': isoformat_madrid(row['resolved_at']),
-        'resolved_by': row['resolved_by'],
-        'action': row['action'],
-        'statement': row['statement'],
-        'source': row['source'],
-        'media': media_item,
-    }
+def report_row_to_dict(report, presign) -> dict:
+    """Element de `selectors.list_reports` -> denúncia de l'API amb `media` (MediaItem + `status`) o `None`."""
+    media = report.media
+    return {**report_to_dict(report),
+            'media': {**media_to_dict(media, presign), 'status': media.status} if media is not None else None}
 
 
 def notice_to_dict(notice) -> dict:

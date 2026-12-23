@@ -1,5 +1,5 @@
 """
-Llista de hashes prohibits (chunk 9; §2.22; decisió del PO 28/10): `fn_hash_match`, el selector, `ModerationService` i
+Llista de hashes prohibits (chunk 9; §2.22; decisió del PO 28/10): `fn_hash_match`, el selector i
 la comanda `load_hash_blocklist`.
 
 Contracte:
@@ -9,13 +9,11 @@ Contracte:
   `n >= 2**63`); `ValueError` si no és hexadecimal o supera els 64 bits.
 - `apps.moderation.selectors.hash_match(sha256=None, phash_hex=None) -> HashMatch | None` (`entry_id: str`, `category`,
   `match_type`), només via `fn_hash_match` (cap SELECT a la taula). Un `phash_hex` invàlid no coincideix (no llança).
-- `apps.moderation.moderation_service.ModerationService.check(ModerationInput)` continua sent el punt d'entrada de la
-  pujada; el seu `HashBlocklistProvider` ja no usa Firestore ni cache: `ModerationResult(True, 'hash_blocklist',
-  category, match_type, {'entry_id': str})`.
 - Comanda `python manage.py load_hash_blocklist <fitxer.csv> [--database migrator]`: CSV amb capçalera
   `sha256,phash,category,source`; `sha256` (64 hex) i/o `phash` (1–16 hex; es desa amb signe), `category` `csam`|`other`
   (buida = `csam`), `source` obligatori (≤ 100). Tot o res: qualsevol fila invàlida -> `CommandError` amb el número de
-  línia i no s'escriu res. Idempotent (no duplica). Sortida: «Entrades afegides: N» i «Ja existents: M».
+  línia i no s'escriu res. Idempotent (no duplica). Sortida: «Entrades afegides: N» i «Ja existents: M»;
+  un `sha256` que ja hi era sense `phash` es completa si ara en porta («Completades amb phash: K», només si K > 0).
 """
 import pytest
 from django.core.management import call_command, get_commands
@@ -166,35 +164,6 @@ def test_el_selector_no_llegeix_mai_la_taula(world, selectors):
     assert 'FROM "moderation"."moderation_hash_blocklist"' not in sqls[0]
 
 
-# =================================== ModerationService ===================================
-
-@pytest.mark.django_db
-def test_moderation_service_bloqueja_per_sha256_i_phash(world):
-    from apps.moderation.moderation_service import ModerationInput, ModerationService
-    entry = make_hash(sha256=SHA)
-    res = ModerationService().check(ModerationInput(sha256=SHA))
-    assert res.blocked and (res.provider, res.category, res.match_type) == ('hash_blocklist', 'csam', 'sha256')
-    assert res.details == {'entry_id': entry}
-    near = make_hash(phash=signed(0x1234567812345678))
-    res = ModerationService().check(ModerationInput(sha256='00' * 32, phash='1234567812345670'))
-    assert res.blocked and res.match_type == 'phash' and res.details == {'entry_id': near}
-
-
-@pytest.mark.django_db
-def test_moderation_service_no_bloqueja_si_no_coincideix_i_no_toca_firestore_ni_cache(world):
-    from apps.moderation.moderation_service import ModerationInput, ModerationService
-    make_hash(sha256=SHA)
-    res = ModerationService().check(ModerationInput(sha256='11' * 32, phash='ffffffffffffffff'))
-    assert res.blocked is False
-
-
-def test_moderation_service_ja_no_importa_firestore_ni_cache():
-    from pathlib import Path
-    import apps.moderation.moderation_service as mod
-    text = Path(mod.__file__).read_text(encoding='utf-8')
-    assert 'firestore' not in text.lower() and 'cache_service' not in text
-
-
 # =================================== comanda load_hash_blocklist ===================================
 
 @pytest.fixture
@@ -261,6 +230,24 @@ def test_files_repetides_dins_del_mateix_fitxer_no_es_dupliquen(blocklist, tmp_p
     out = load(csv_file(tmp_path, [f'{SHA},,csam,A', f'{SHA},,csam,A', ',0000000000000007,csam,A',
                                    ',0000000000000007,csam,A']))
     assert 'Entrades afegides: 2' in out and len(entries(blocklist)) == 2
+
+
+def test_un_sha256_ja_carregat_sense_phash_es_completa(blocklist, tmp_path):
+    load(csv_file(tmp_path, [f'{SHA},,csam,NCMEC']))
+    enriched = csv_file(tmp_path, [f'{SHA},00000000000000ff,csam,NCMEC'])
+    out = load(enriched)
+    assert 'Entrades afegides: 0' in out and 'Ja existents: 0' in out and 'Completades amb phash: 1' in out
+    assert entries(blocklist) == [(SHA, 0xff, 'csam', 'NCMEC')]
+    out = load(enriched)                                             # tornar-lo a carregar no canvia res
+    assert 'Ja existents: 1' in out and 'Completades' not in out
+    load(csv_file(tmp_path, [f'{SHA},0000000000000001,csam,NCMEC', f'{SHA},,csam,NCMEC']))
+    assert entries(blocklist) == [(SHA, 0xff, 'csam', 'NCMEC')]      # un phash ja desat no es trepitja ni es perd
+
+
+def test_es_completa_tambe_dins_del_mateix_fitxer(blocklist, tmp_path):
+    out = load(csv_file(tmp_path, [f'{SHA},,csam,A', f'{SHA},00000000000000ff,csam,A']))
+    assert 'Entrades afegides: 1' in out and 'Completades amb phash: 1' in out
+    assert entries(blocklist) == [(SHA, 0xff, 'csam', 'A')]
 
 
 def test_un_hash_carregat_es_detecta_amb_fn_hash_match_amb_el_rol_app(blocklist, tmp_path, app_db):

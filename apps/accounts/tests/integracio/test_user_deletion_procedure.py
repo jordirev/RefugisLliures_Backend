@@ -388,15 +388,25 @@ def test_mitja_ocult_de_la_propia_usuaria_s_esborra_i_no_genera_automatica(clien
     assert _auto_reports() == []
 
 
-def test_automatica_ja_existent_no_es_duplica_ni_falla(client, world):
-    """`UNIQUE (refuge, media_key) WHERE source = 'automatic'` + `ON CONFLICT DO NOTHING`, encara que estigui resolta."""
+def test_una_automatica_resolta_no_impedeix_que_el_mitja_torni_a_la_cua(client, world):
+    """Si la unicitat comptés les resoltes, el mitjà quedaria ocult per sempre sense cap denúncia pendent."""
     r = world[0]
     make_media(r, 'u3', key='k/h.webp', status=HIDDEN)
     make_report(r, 'k/h.webp', 'u1', 'hate_speech', creator='u3')
     old = make_report(r, 'k/h.webp', None, 'other', creator='u3', source='automatic', status='resolved',
                       action='dismiss', details='reporter_account_deleted', minutes=-5)
     assert delete(client, 'u1').status_code == 204
-    assert [x['id'] for x in _auto_reports()] == [old]
+    assert [(x['id'] == old, x['status']) for x in _auto_reports()] == [(True, 'resolved'), (False, 'pending')]
+
+
+def test_una_automatica_pendent_no_es_duplica(client, world):
+    r = world[0]
+    make_media(r, 'u3', key='k/h.webp', status=HIDDEN)
+    make_report(r, 'k/h.webp', 'u1', 'hate_speech', creator='u3')
+    pending = make_report(r, 'k/h.webp', None, 'other', creator='u3', source='automatic',
+                          details='reporter_account_deleted', minutes=-5)
+    assert delete(client, 'u1').status_code == 204
+    assert [x['id'] for x in _auto_reports()] == [pending]
 
 
 def test_diversos_mitjans_ocults_cada_un_amb_la_seva_automatica(client, world):

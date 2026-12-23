@@ -1,12 +1,11 @@
 """
 `apps.audit.services.AuditLogService.log` (chunk 9; D40 (3); §2.24): registre d'auditoria a PostgreSQL.
 
-Contracte (`apps/audit/services.py`; substitueix `api/services/audit_log_service.py`):
+Contracte (`apps/audit/services.py`):
 - Mateixes constants `ACTION_*` i mateixa signatura `audit_log_service.log(actor_uid, action, target_type=None,
   target_id=None, metadata=None) -> bool` (instància `audit_log_service` de la classe `AuditLogService`).
 - Escriu a `audit.audit_logs`. **Mai trenca el flux**: l'`INSERT` va dins un *savepoint* i qualsevol error (CHECK, FK, RLS,
-  BD caiguda) retorna `False` i no avorta la transacció del cridant (les FK són diferides: dins el *savepoint* es fa
-  `SET CONSTRAINTS ALL IMMEDIATE` perquè la violació surti allà i no al `COMMIT`).
+  BD caiguda) retorna `False` i no avorta la transacció del cridant.
 - Actor `'system'`/`None` -> `actor_uid` NULL escrit amb `system_context()` acotat (no deixa `app.is_system` actiu).
   Un actor que no és el del context de RLS no es pot falsificar (retorna `False`).
 - Un usuari afectat (`target_type == 'user'`) va a `subject_uid` i **no** a `target_id` (queda NULL) ni a `metadata`.
@@ -44,7 +43,7 @@ def test_constants_d_accio_amb_els_mateixos_valors_que_el_servei_legacy(audit):
         'ACTION_MEDIA_DELETE': 'media.delete', 'ACTION_MEDIA_LIST': 'media.list', 'ACTION_REPORT_CREATE': 'media.report',
         'ACTION_MODERATION_RESOLVE': 'moderation.resolve', 'ACTION_MODERATION_AUTO_HIDE': 'moderation.auto_hide',
         'ACTION_MODERATION_HASH_BLOCK': 'moderation.hash_block', 'ACTION_USER_BLOCKED': 'moderation.user_blocked',
-        'ACTION_REPORTS_LIST': 'moderation.reports_list', 'ACTION_AVATAR_UPLOAD': 'avatar.upload',
+        'ACTION_USER_UNBLOCKED': 'moderation.user_unblocked', 'ACTION_REPORTS_LIST': 'moderation.reports_list',
         'ACTION_AGE_CONFIRMED': 'user.age_confirmed'}
     for name, value in expected.items():
         assert getattr(audit, name) == value, name
@@ -251,8 +250,8 @@ def test_no_llanca_mai_sigui_quin_sigui_l_error(world, audit, exc):
         assert audit.audit_log_service.log('u1', 'media.list') is False
 
 
-def test_la_violacio_de_fk_diferida_no_surt_al_commit(world, audit):
-    """Actor inexistent: sense `SET CONSTRAINTS IMMEDIATE` dins el savepoint, l'error rebentaria al final."""
+def test_la_violacio_de_fk_no_surt_al_commit(world, audit):
+    """Actor inexistent: amb una FK diferida, l'error rebentaria al final de la petició."""
     with rls_context(uid='fantasma'):
         assert audit.audit_log_service.log('fantasma', 'media.list') is False
         with connection.cursor() as cur:
@@ -260,23 +259,12 @@ def test_la_violacio_de_fk_diferida_no_surt_al_commit(world, audit):
     assert audit_rows() == []
 
 
-def test_el_log_no_deixa_les_fk_immediates_per_a_la_resta_de_la_transaccio(world, audit):
-    """`SET CONSTRAINTS ... IMMEDIATE` sobreviu al savepoint: el `log` ha de tornar les FK a `DEFERRED`."""
-    from apps.core.rls import system_context
-    with rls_context(uid='u1'):
-        assert audit.audit_log_service.log('u1', 'media.list') is True
-        with system_context(), connection.cursor() as cur:
-            # FK diferida: un actor inexistent no peta fins al `COMMIT` (aquí s'esborra abans de comprovar-ho)
-            cur.execute("INSERT INTO audit.audit_logs (actor_uid, action) VALUES ('fantasma', 'media.list')")
-            cur.execute("DELETE FROM audit.audit_logs WHERE actor_uid = 'fantasma'")
-
-
 def test_cost_de_consultes_acotat(world, audit):
     from apps.moderation.tests.helpers import QueryCounter
     with rls_context(uid='u1'):
         with QueryCounter() as q:
             audit.audit_log_service.log('u1', 'media.list', 'refuge', 'r', {'count': 1})
-    assert q.count <= 3, q.queries                                    # (SET CONSTRAINTS) + INSERT
+    assert q.count == 1, q.queries                                    # només l'INSERT
 
 
 def test_no_toca_firestore(world, audit):

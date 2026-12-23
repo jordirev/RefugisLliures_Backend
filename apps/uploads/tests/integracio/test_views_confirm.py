@@ -25,7 +25,7 @@ from django.test import TestCase
 from PIL import Image
 
 from apps.uploads.media.image_processing_service import IMAGE_MAX_BYTES
-from apps.moderation.moderation_service import ModerationResult
+from apps.moderation.selectors import HashMatch
 from apps.experiences.tests.helpers import make_experience
 from apps.uploads.tests.helpers import (
     CONFIRM, GPS_IFD, INTENTS, MEDIA_ITEM_KEYS, VERIFY, admin_claims, api_get, api_post, at, avatar_row, file_spec,
@@ -348,7 +348,7 @@ def test_mixt_alguns_be_i_alguns_malament(client, world, r2store):
 # =================================== moderació ===================================
 
 def test_coincidencia_amb_la_blocklist_bloqueja_l_usuari_i_no_publica(client, world, r2store, moderation):
-    moderation.check.return_value = ModerationResult(True, provider='hash', category='csam', match_type='sha256')
+    moderation.check.return_value = HashMatch('id', 'csam', 'sha256')
     uid = create_intent(client, r2store, make_png(), 'refuge', world[0], content_type='image/png')
     assert_failed(confirm(client, [uid]), uid, 'moderation_blocked')
     row = intent_row(uid)
@@ -366,7 +366,7 @@ def test_coincidencia_amb_la_blocklist_bloqueja_l_usuari_i_no_publica(client, wo
 
 
 def test_despres_del_bloqueig_l_usuari_ja_no_pot_confirmar_ni_crear_intents(client, world, r2store, moderation):
-    moderation.check.return_value = ModerationResult(True, provider='hash', category='csam', match_type='sha256')
+    moderation.check.return_value = HashMatch('id', 'csam', 'sha256')
     uid = create_intent(client, r2store, make_png(), 'refuge', world[0], content_type='image/png')
     confirm(client, [uid])
     assert confirm(client, [uid]).status_code == 403
@@ -385,8 +385,8 @@ def test_si_la_moderacio_falla_es_fail_closed(client, world, r2store, moderation
 def test_la_moderacio_rep_el_hash_del_contingut_processat(client, world, r2store, moderation):
     uid = create_intent(client, r2store, make_png(), 'refuge', world[0], content_type='image/png')
     confirm(client, [uid])
-    inp = moderation.check.call_args.args[0]
-    assert inp.sha256 and len(inp.sha256) == 64 and inp.media_type == 'image'
+    hashes = moderation.check.call_args.kwargs
+    assert len(hashes['sha256']) == 64 and len(hashes['phash_hex']) == 16
 
 
 # =================================== rollbacks de R2 / BD ===================================

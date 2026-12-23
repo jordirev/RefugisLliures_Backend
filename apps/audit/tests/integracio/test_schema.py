@@ -120,11 +120,12 @@ def test_fk_reals_cascade(migrator_db):
     for column, row in rows.items():
         assert (row[1], row[4]) == ('c', 'users.users'), column
         assert row[0] == f'audit_logs_{column}_fk'
+        assert row[3] is False, column                # es comprova a l'`INSERT` d'`AuditLogService.log`
 
 
 def test_indexs(migrator_db):
     idx = {c: w for _, c, w in _indexes(migrator_db).values()}
-    assert 'expire_at' in idx and 'legal_hold' in idx['expire_at'], idx            # purga: WHERE NOT legal_hold
+    assert idx.get('expire_at') == '', idx                              # purga: totes les files, sense predicat
     assert 'actor_uid, created_at DESC' in idx, idx
     assert 'subject_uid' in idx and 'subject_uid IS NOT NULL' in idx['subject_uid']
 

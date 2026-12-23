@@ -151,7 +151,7 @@ sequenceDiagram
 - Una fallada de la BD en publicar (`INSERT`) no és un 500: desfà els fitxers d'R2 i l'intent queda `failed: processing_error`. Els errors inesperats són 500 `{error, error_id}` amb «Error en crear els intents de pujada» / «Error en confirmar les pujades».
 - R2: `generate_presigned_put_url`, `head_object`, `get_object_bytes`, `put_bytes`, `delete_best_effort`, `build_media_key` (`apps/uploads/media/r2_media_service.py`).
 - Les rutes `GET/DELETE /refuges/{id}/media/…` són a `apps/refuges/urls.py` (UUID de refugi; un id que no és UUID → 404). No hi ha cua d'R2 (`media_deletion_queue` no s'ha implementat, D40, TECH_DEBT R16): els services esborren el fitxer directament.
-- Llistat: `RefugeMediaListAPIView` (`apps/refuges/views.py`) — registra l'accés a `audit_logs` (`media.list`); esborrat: `audit_logs` `media.delete` des de `services.delete_media`. Auditoria de les pujades (`audit.audit_logs`, `apps/audit`): `media.upload_intent`, `media.upload_confirm`, `avatar.upload`.
+- Llistat: `RefugeMediaListAPIView` (`apps/refuges/views.py`) — registra l'accés a `audit_logs` (`media.list`); esborrat: `audit_logs` `media.delete` des de `services.delete_media`. Auditoria de les pujades (`audit.audit_logs`, `apps/audit`): `media.upload_intent`, `media.upload_confirm` (també l'avatar).
 
 ## Errors
 | Cas | HTTP |

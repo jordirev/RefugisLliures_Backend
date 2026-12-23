@@ -12,7 +12,7 @@ services (excepcions de domini, cap tupla; escriuen amb el context RLS de la pet
 - `add_favourite(uid, refuge_id)` / `add_visited(uid, refuge_id)`      idempotents; `RefugeNotFound` (inclos id mal format)
 - `remove_favourite(uid, refuge_id)` / `remove_visited(uid, refuge_id)`  idempotents; `RefugeNotFound`
 - `increment_moderation_strikes(uid) -> int | None`   (dins `system_context()`: D20)
-- `set_blocked(uid, blocked=True, reason=None, blocked_at=None) -> bool`   (dins `system_context()`: D20)
+- `set_blocked(uid, blocked=True, reason=None, *, reset_strikes=False) -> bool`   (dins `system_context()`: D20)
 - `update_avatar_metadata(uid, metadata: dict) -> bool`   DELETE + INSERT a `user_avatars` (D20); claus de `metadata`:
       `key, uploaded_at (ISO), width, height, blurhash, size, content_type[, thumb_key]` (forma que ja produeix
       `MediaUploadController._publish_avatar`)
@@ -205,6 +205,16 @@ def test_set_blocked_i_desbloquejar(services):
         assert services.set_blocked('u1', False) is True
     row = user_row('u1')
     assert (row['is_blocked'], row['blocked_reason'], row['blocked_at']) == (False, None, None)
+
+
+def test_set_blocked_per_strikes_no_trepitja_un_bloqueig_existent(services):
+    make_user('u1')
+    assert services.set_blocked('u1', True, reason='moderation_hash_match') is True
+    before = user_row('u1')
+    assert services.set_blocked('u1', True, reason='strikes') is False
+    assert user_row('u1') == before
+    assert services.set_blocked('u1', True, reason='csam_confirmed') is True
+    assert user_row('u1')['blocked_reason'] == 'csam_confirmed'
 
 
 def test_set_blocked_motiu_invalid_o_usuari_inexistent(services):

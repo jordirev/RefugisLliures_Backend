@@ -178,9 +178,11 @@ class MediaReport(models.Model):
             # Una denúncia per (refugi, mitjà, denunciant); el 409 `already_reported` surt d'aquesta restricció.
             models.UniqueConstraint(fields=['refuge', 'media_key', 'reporter'], condition=Q(reporter__isnull=False),
                                     name='media_reports_unique_reporter_uq'),
-            # Una automàtica per mitjà (també amb `refuge_id` NULL: avatars).
-            models.UniqueConstraint(fields=['refuge', 'media_key'], condition=Q(source=ReportSource.AUTOMATIC),
-                                    nulls_distinct=False, name='media_reports_unique_auto_uq'),
+            # Una automàtica pendent per mitjà (també amb `refuge_id` NULL: avatars). Una de resolta no compta: el
+            # mitjà pot tornar a la cua.
+            models.UniqueConstraint(
+                fields=['refuge', 'media_key'], condition=Q(source=ReportSource.AUTOMATIC, status=ReportStatus.PENDING),
+                nulls_distinct=False, name='media_reports_unique_auto_uq'),
         ]
         indexes = [
             models.Index(fields=['status', 'priority', 'created_at', 'id'], name='media_reports_list_idx'),
