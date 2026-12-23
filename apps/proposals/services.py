@@ -36,6 +36,7 @@ from apps.core.rls import system_context
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia
 from apps.refuges.serializers import RefugiSerializer, refuge_to_dict
+from apps.refuges.translations import BASE_LANGUAGE
 
 from .models import Action, RefugeProposal, Status
 
@@ -80,9 +81,12 @@ class MediaStorageError(Exception):
 
 # ---------- Crear ----------
 
-def _snapshot(refuge: Refuge) -> dict:
-    """El refugi en forma d'API (la del detall) sense `visitors` ni mitjans: foto històrica immutable."""
-    return dict(RefugiSerializer(refuge_to_dict(refuge)).data)   # sense `is_authenticated`: ni `visitors` ni mitjans
+def _snapshot(refuge: Refuge, language: str) -> dict:
+    """
+    El refugi en forma d'API (la del detall) sense `visitors` ni mitjans: foto històrica immutable. La descripció és
+    en l'idioma de qui proposa: el text que ha vist i editat.
+    """
+    return dict(RefugiSerializer(refuge_to_dict(refuge, language=language)).data)   # sense `is_authenticated`: ni `visitors` ni mitjans
 
 
 def find_possible_duplicates(payload: dict) -> list:
@@ -102,7 +106,7 @@ def find_possible_duplicates(payload: dict) -> list:
 
 
 def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: Optional[dict] = None,
-                    comment: Optional[str] = None) -> RefugeProposal:
+                    comment: Optional[str] = None, language: str = BASE_LANGUAGE) -> RefugeProposal:
     """
     Desa una proposta pendent. `update`/`delete` en fan una foto del refugi (`RefugeNotFound` si no existeix);
     `create` comprova els possibles duplicats (`PossibleDuplicates`; no es desa res).
@@ -117,7 +121,7 @@ def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: O
         refuge = refuge_selectors.get_refuge(refuge_id)
         if refuge is None:
             raise RefugeNotFound('Refuge does not exists')
-        refuge_id, snapshot = refuge.pk, _snapshot(refuge)
+        refuge_id, snapshot = refuge.pk, _snapshot(refuge, language)
         if action == Action.DELETE:
             payload = None
     try:
@@ -167,6 +171,7 @@ def _refuge_columns(payload: dict) -> dict:
         columns['coord'] = Point(payload['coord']['long'], payload['coord']['lat'], srid=4326)
     if 'description' in payload:
         columns['description'] = payload['description'] or ''                 # NOT NULL: `null` -> ''
+        columns['description_translations'] = {}                              # eren del text anterior
     for key in ('region', 'departement'):
         if key in payload:
             columns[key] = _blank_to_none(payload[key])                       # '' -> NULL

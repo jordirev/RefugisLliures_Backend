@@ -14,6 +14,8 @@ from apps.uploads.serializers import MediaItemSerializer
 from apps.core.timezone_utils import isoformat_madrid
 
 from .models import RefugeAmenities, RefugeType
+from .translations import BASE_LANGUAGE, description_in
+
 CONDITION_VALUES = (0, 1, 2, 3)
 
 
@@ -37,10 +39,11 @@ def media_to_dict(media, presign):
     }
 
 
-def refuge_to_dict(refuge, media=None, visitors=None):
+def refuge_to_dict(refuge, media=None, visitors=None, language=BASE_LANGUAGE):
     """
     Refugi del selector (amb `amenities` i `links_list` ja carregats) -> diccionari de la resposta.
-    `media`: llista de `MediaItem` o `None`; `visitors`: llista d'UIDs o `None`.
+    `media`: llista de `MediaItem` o `None`; `visitors`: llista d'UIDs o `None`; `language`: idioma
+    de la descripció.
     """
     try:
         amenities = refuge.amenities
@@ -53,7 +56,7 @@ def refuge_to_dict(refuge, media=None, visitors=None):
         'altitude': refuge.altitude,
         'places': refuge.places,
         'info_comp': {f: int(bool(getattr(amenities, f, False))) for f in RefugeAmenities.AMENITY_FIELDS},
-        'description': refuge.description,
+        'description': description_in(refuge, language),
         'links': list(getattr(refuge, 'links_list', None) or []),
         'type': refuge.type_id,
         'modified_at': refuge.modified_at.isoformat() if refuge.modified_at else None,

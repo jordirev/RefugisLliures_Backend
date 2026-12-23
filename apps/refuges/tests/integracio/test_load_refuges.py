@@ -116,16 +116,16 @@ def mig(full, migrator_db):
 
 
 def test_json_per_defecte_es_el_del_repo(full, mig):
-    assert JSON_PATH.exists() and counts(mig)['refuges'] == 1542
+    assert JSON_PATH.exists() and counts(mig)['refuges'] == 1497
 
 
-def test_recomptes_1542_1542_2075(full, mig):
+def test_recomptes(full, mig):
     c = counts(mig)
-    assert (c['refuges'], c['refuge_amenities'], c['refuge_links'], c['refuge_media']) == (1542, 1542, 2075, 0)
+    assert (c['refuges'], c['refuge_amenities'], c['refuge_links'], c['refuge_media']) == (1497, 1497, 2041, 0)
 
 
 def test_l_informe_conte_els_recomptes(full):
-    for needle in ('1542', '2075'):
+    for needle in ('1497', '2041'):
         assert needle in full, f"l'informe final ha de dir {needle}: {full!r}"
 
 
@@ -133,7 +133,7 @@ def test_condicio_inicial_amb_n_zero_i_distribucio_del_disseny(full, mig):
     rows = fetch_all(mig, "SELECT core.round_half_even(condition), count(*) FROM refuges.refuges "
                           "WHERE condition IS NOT NULL AND num_contributed_conditions = 0 "
                           "AND condition_reset_at IS NULL GROUP BY 1")
-    assert dict(rows) == {0: 605, 1: 565, 2: 332, 3: 40}
+    assert dict(rows) == {0: 462, 1: 496, 2: 434, 3: 105}
     assert fetch_one(mig, "SELECT count(*) FROM refuges.refuges WHERE condition IS NULL "
                           "OR num_contributed_conditions <> 0")[0] == 0
     # `condition` llavor = nota entera (0-3) desada com a double
@@ -146,13 +146,13 @@ def test_cada_refugi_es_correspon_amb_el_json(full, mig):
     cols = ', '.join(f'a.{f}' for f in AMENITY_FIELDS)
     rows = fetch_all(mig, f"""
         SELECT r.name, ST_Y(r.coord::geometry), ST_X(r.coord::geometry), r.surname, r.type, r.altitude, r.places,
-               NULL, r.description, r.region, r.departement, r.modified_at, r.condition,
+               r.description_translations, r.description, r.region, r.departement, r.modified_at, r.condition,
                ARRAY(SELECT l.url FROM refuges.refuge_links l WHERE l.refuge_id = r.id ORDER BY l.position),
                {cols}
           FROM refuges.refuges r JOIN refuges.refuge_amenities a ON a.refuge_id = r.id""")
     db = {(r[0], round(r[1], 6), round(r[2], 6)): r for r in rows}
     data = load_json()
-    assert len(db) == len(data) == 1542
+    assert len(db) == len(data) == 1497
     for rec in data:
         key = (rec['name'].strip(), round(rec['coord']['lat'], 6), round(rec['coord']['long'], 6))
         r = db[key]
@@ -161,7 +161,8 @@ def test_cada_refugi_es_correspon_amb_el_json(full, mig):
         assert r[4] == rec['type']
         assert r[5] == rec['altitude']
         assert r[6] == rec['places']                                    # null → NULL, mai 0
-        assert r[7] is None                                             # columna `remarque` eliminada (S-6)
+        translations = r[7] if isinstance(r[7], dict) else json.loads(r[7])
+        assert translations == rec['description_translations']
         assert r[8] == (rec['description'] or '')
         assert r[9] == ((rec.get('region') or '').strip() or None)
         assert r[10] == ((rec.get('departement') or '').strip() or None)
@@ -172,18 +173,23 @@ def test_cada_refugi_es_correspon_amb_el_json(full, mig):
             assert v is bool(rec['info_comp'].get(f, 0)), (rec['name'], f)
 
 
-def test_regions_buides_passen_a_null(full, mig):
-    assert fetch_one(mig, "SELECT count(*) FROM refuges.refuges WHERE region = '' OR departement = ''")[0] == 0
-    assert fetch_one(mig, "SELECT count(*) FROM refuges.refuges WHERE region IS NULL OR departement IS NULL")[0] > 0
+def test_tots_els_refugis_tenen_municipi_i_departament(full, mig):
+    assert fetch_one(mig, "SELECT count(*) FROM refuges.refuges "
+                          "WHERE coalesce(region, '') = '' OR coalesce(departement, '') = ''")[0] == 0
+
+
+def test_cada_descripcio_te_totes_les_traduccions(full, mig):
+    assert fetch_one(mig, "SELECT count(*) FROM refuges.refuges WHERE description <> '' "
+                          "AND NOT description_translations ?& array['ca', 'es', 'en']")[0] == 0
 
 
 def test_places_sense_dada_son_null_i_no_zero(full, mig):
-    assert fetch_one(mig, 'SELECT count(*) FROM refuges.refuges WHERE places IS NULL')[0] == 405
+    assert fetch_one(mig, 'SELECT count(*) FROM refuges.refuges WHERE places IS NULL')[0] == 349
 
 
 def test_hi_ha_noms_repetits_i_tots_carregats(full, mig):
     assert fetch_one(mig, "SELECT count(*) FROM (SELECT name FROM refuges.refuges GROUP BY name "
-                          "HAVING count(*) > 1) d")[0] == 8
+                          "HAVING count(*) > 1) d")[0] == 6
 
 
 def test_amenities_no_tenen_les_dades_ignorades(full, mig):
@@ -197,7 +203,7 @@ def test_geohash_dels_punts_del_mapa_coincideix_amb_generate_simple_geohash(full
     """§5.3 (recepta 5): `ST_GeoHash(coord::geometry, 5)` == `generate_simple_geohash` actual."""
     rows = fetch_all(mig, 'SELECT ST_Y(coord::geometry), ST_X(coord::geometry), ST_GeoHash(coord::geometry, 5) '
                           'FROM refuges.refuges')
-    assert len(rows) == 1542
+    assert len(rows) == 1497
     bad = [(lat, lng, g) for lat, lng, g in rows if g != generate_simple_geohash(lat, lng)]
     assert bad == [], f'{len(bad)} geohash difereixen, p. ex. {bad[:3]}'
 

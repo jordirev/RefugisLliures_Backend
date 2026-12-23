@@ -46,8 +46,13 @@ from .serializers import (
     media_to_dict,
     refuge_to_dict,
 )
+from .translations import LANGUAGES, request_language, vary_on_language
 
 logger = logging.getLogger(__name__)
+
+_language_param = openapi.Parameter(
+    'Accept-Language', openapi.IN_HEADER, required=False, type=openapi.TYPE_STRING,
+    description=f"Idioma de `description` ({', '.join(LANGUAGES)}); sense traducció, el text original")
 
 
 def _viewer(request):
@@ -83,6 +88,7 @@ class RefugeCollectionAPIView(APIView):
             "\n\n**Autenticació:** opcional. Amb token, la resposta inclou `images_metadata` (i `visitors` per als admins)."
         ),
         manual_parameters=[
+            _language_param,
             openapi.Parameter('name', openapi.IN_QUERY, description='Nom del refugi (cerca parcial)',
                               type=openapi.TYPE_STRING, required=False),
             openapi.Parameter('type', openapi.IN_QUERY, description='Tipus de refugi (separats per comes)',
@@ -135,18 +141,19 @@ class RefugeCollectionAPIView(APIView):
             visitors = selectors.get_visitor_uids_by_refuge([r.pk for r in refuges]) if admin else None
         except Exception as exc:
             return server_error(ERR_SEARCH, exc, logger=logger)
+        language = request_language(request)
         try:
             results = [
                 refuge_to_dict(
-                    r,
+                    r, language=language,
                     media=([media_to_dict(m, r2_media_service.presign) for m in selectors.media_of(r)]
                            if authenticated else None),
                     visitors=visitors.get(r.pk, []) if admin else None)
                 for r in refuges]
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
-        return Response(RefugiSearchResponseSerializer(
-            {'count': len(results), 'results': results}, context={'is_authenticated': authenticated}).data)
+        return vary_on_language(Response(RefugiSearchResponseSerializer(
+            {'count': len(results), 'results': results}, context={'is_authenticated': authenticated}).data))
 
 
 class RefugeDetailAPIView(APIView):
@@ -159,7 +166,8 @@ class RefugeDetailAPIView(APIView):
             "Obté els detalls complets d'un refugi per ID. "
             "\n\n**Autenticació:** opcional. Amb token, la resposta inclou `images_metadata` (i `visitors` per als admins)."
         ),
-        manual_parameters=[openapi.Parameter('id', openapi.IN_PATH, description='Identificador del refugi (UUID)',
+        manual_parameters=[_language_param,
+                           openapi.Parameter('id', openapi.IN_PATH, description='Identificador del refugi (UUID)',
                                              type=openapi.TYPE_STRING, required=True)],
         responses={
             200: openapi.Response(description='Detalls del refugi', schema=RefugiSerializer,
@@ -190,8 +198,8 @@ class RefugeDetailAPIView(APIView):
                 media = [media_to_dict(m, r2_media_service.presign) for m in rows]
             except Exception as exc:
                 return server_error(ERR_PRESIGN, exc, logger=logger)
-        data = refuge_to_dict(refuge, media=media, visitors=visitors)
-        return Response(RefugiSerializer(data, context={'is_authenticated': authenticated}).data)
+        data = refuge_to_dict(refuge, media=media, visitors=visitors, language=request_language(request))
+        return vary_on_language(Response(RefugiSerializer(data, context={'is_authenticated': authenticated}).data))
 
 
 class RefugeElevationAPIView(APIView):

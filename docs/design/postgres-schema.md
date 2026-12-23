@@ -43,7 +43,7 @@
 | 10 | **RLS activada a les 27 taules** (rol `app`, sense `FORCE`); context per **`set_config(..., true)`** (local a la transacció) dins una transacció per petició. Lectura pública (`USING (true)`) a refugis, perfils públics, experiències, dubtes i respostes; mitjans: `visible` per a tothom, la resta autor/admin. Les crides «de sistema» (jobs, efectes creuats de moderació) usen un `system_context()` explícit. **Perfil obligatori**: tot endpoint autenticat llevat de `POST /users/` retorna 403 `profile_required` si no hi ha fila a `users`. | §7 |
 | 11 | Esborrat d'usuari en **una transacció** amb `ON DELETE` (CASCADE / SET NULL segons el PLAN) + una **cua d'esborrat de R2** alimentada per triggers (`moderation.media_deletion_queue`). **Excepció CSAM**: les denúncies i les entrades d'auditoria marcades `legal_hold` es **conserven anonimitzades** (un *trigger* `BEFORE DELETE` les desvincula de l'usuari abans de la cascada); `moderation-hold/` a R2 es conserva. | §2.20, §2.23, §2.24, §8 |
 | 12 | `users` privada i minimitzada; dades públiques a `user_public_profiles`. Cap email ni data de naixement. `audit_logs` caduca a 365 dies, `upload_intents` a 1 dia (jobs de purga). | §2.1, §8 |
-| 13 | Càrrega **d'un sol ús** del JSON (`load_refuges`, sense `--overwrite`; si ja hi ha refugis a la BD, `CommandError` sense escriure res); 1.542 refugis, 1.542 `refuge_amenities`, 2.075 enllaços; `condition` inicial = `puntua_refugi(info_comp)` amb `n = 0`; la comanda i `puntua_refugi` viuen a `apps/refuges/management/commands/load_refuges.py`. | §9 |
+| 13 | Càrrega **d'un sol ús** del JSON (`load_refuges`, sense `--overwrite`; si ja hi ha refugis a la BD, `CommandError` sense escriure res); 1.497 refugis, 1.497 `refuge_amenities`, 2.041 enllaços; `condition` inicial = `puntua_refugi(info_comp)` amb `n = 0`; la comanda i `puntua_refugi` viuen a `apps/refuges/management/commands/load_refuges.py`. | §9 |
 | 14 | Una **app Django per domini**, amb ordre de migracions explícit per evitar dependències circulars (`users` abans de `refuges`; les FK cap a `experiences` i `proposals` s'afegeixen en migracions posteriors de `refuges`). | §6 |
 
 ---
@@ -399,8 +399,9 @@ Grants: `SELECT, INSERT, DELETE`.
 | `type` | `varchar(64)` → `ForeignKey(RefugeType, to_field='code', db_column='type')` | NO | `'non gardé'` | FK → `refuges.refuge_types(code)` `ON DELETE RESTRICT` (§2.5.1) |
 | `coord` | `geography(Point,4326)` → `PointField(geography=True, srid=4326, spatial_index=False)` | NO | — | **x = long, y = lat** |
 | `altitude` | `integer` | SÍ | — | m |
-| `places` | `integer` | SÍ | — | 405 refugis sense dada → `NULL` (no 0) |
-| `description` | `text` | NO | `''` | 39 buides al JSON |
+| `places` | `integer` | SÍ | — | 349 refugis sense dada → `NULL` (no 0) |
+| `description` | `text` | NO | `''` | text base; el del catàleg és en francès |
+| `description_translations` | `jsonb` | NO | `{}` | `{"ca": …, "es": …, "en": …}`; `refuges_translations_ck` exigeix un objecte. Es buida si una proposta canvia `description` (§9.4) |
 | `region` | `varchar(255)` | SÍ | — | `''` → `NULL` |
 | `departement` | `varchar(255)` | SÍ | — | `''` → `NULL` |
 | `modified_at` | `date` | SÍ | — | data de negoci (per a refugis nous = data de la proposta aprovada); 885 refugis del JSON sense dada |
@@ -411,12 +412,12 @@ Grants: `SELECT, INSERT, DELETE`.
 
 Restriccions:
 - `refuges_condition_ck`: `condition IS NULL OR condition BETWEEN 0 AND 3`; `refuges_condition_n_ck`: `num_contributed_conditions >= 0 AND (num_contributed_conditions = 0 OR condition IS NOT NULL)`
-- `refuges_name_ck`: `btrim(name) <> ''`; `refuges_surname_ck`: `surname IS NULL OR btrim(surname) <> ''`. **Sense columna `remarque`** (decisió del PO: cap dels 1.542 refugis en té i el frontend no la llegeix ni l'envia; també surt de l'API i de la llista blanca de propostes)
+- `refuges_name_ck`: `btrim(name) <> ''`; `refuges_surname_ck`: `surname IS NULL OR btrim(surname) <> ''`. **Sense columna `remarque`** (decisió del PO: cap dels 1.497 refugis en té i el frontend no la llegeix ni l'envia; també surt de l'API i de la llista blanca de propostes)
 - `refuges_type_fk`: `FOREIGN KEY (type) REFERENCES refuges.refuge_types(code) ON DELETE RESTRICT` (substitueix el `CHECK`; el filtre `type IN (...)` usa `refuges_type_idx`, que també serveix a la FK)
 - `refuges_altitude_ck`: `altitude IS NULL OR altitude BETWEEN 0 AND 8848`
 - `refuges_places_ck`: `places IS NULL OR places >= 0`
 - `refuges_coord_ck`: `NOT (ST_X(coord::geometry) = 0 AND ST_Y(coord::geometry) = 0)` (el tipus `geography` ja limita els rangs; això evita el punt 0,0 per defecte)
-- **Sense `UNIQUE(name)`**: el JSON té 8 noms repetits (p. ex. «Cabane de la Plagne» ×3) i una parella de coordenades compartida **[FET]**. El DAO antic (`_search_by_name`), que assumia «el nom és únic», era errònia (B2).
+- **Sense `UNIQUE(name)`**: el JSON té 6 noms repetits (p. ex. «Cabane de la Plagne» ×3) **[FET]**. El DAO antic (`_search_by_name`), que assumia «el nom és únic», era errònia (B2).
 
 Índexs:
 | Índex | Definició | Consulta que el justifica |
@@ -469,7 +470,7 @@ RLS: igual que `refuges` (`USING (true)` per a `SELECT`; `INSERT/UPDATE/DELETE` 
 
 | Columna | Tipus | Null | Notes |
 |---|---|---|---|
-| `url` | `text` | NO | **PK** (decisió del PO: un enllaç identifica un sol refugi); `CHECK (url ~* '^https?://' AND char_length(url) <= 2048)`; el JSON té màx. 171 car. i **cap URL repetida, ni dins d'un refugi ni entre refugis** (2.075 enllaços, 2.075 diferents) **[FET]** |
+| `url` | `text` | NO | **PK** (decisió del PO: un enllaç identifica un sol refugi); `CHECK (url ~* '^https?://' AND char_length(url) <= 2048)`; el JSON té màx. 151 car. i **cap URL repetida, ni dins d'un refugi ni entre refugis** (2.041 enllaços, 2.041 diferents) **[FET]** |
 | `refuge_id` | `uuid` | NO | FK → `refuges.refuges` `CASCADE` |
 | `position` | `smallint` | NO | ordre (0..n); `CHECK (position >= 0)` |
 
@@ -1288,7 +1289,7 @@ Aquests valors no es desen (l'única excepció és `condition`/`num_contributed_
 | `answers_count` (dubte) | `len()` de les `answers` precarregades (cap `Count` a la BD: feia llegir les respostes dues vegades) | `answers (doubt_id, created_at, id)` |
 | `total_visitors` (visita) | vista `activity.refuge_visit_totals` (a baix) | `UNIQUE (visit_id, user_uid)` |
 | `is_visitor`, `num_visitors` (visita, de l'usuari actual) | `EXISTS`/`SELECT num_visitors` a `refuge_visit_participants` amb `user_uid = :me` (la RLS ja filtra) | `UNIQUE (visit_id, user_uid)` |
-| `geohash` (llista de coordenades) | `ST_GeoHash(coord::geometry, 5)` com a anotació de la consulta directa a `refuges` (recepta 5) (mateixa base32 i precisió 5 que `generate_simple_geohash`) **[INFERÈNCIA: comprovar amb els 1.542 punts]** | — |
+| `geohash` (llista de coordenades) | `ST_GeoHash(coord::geometry, 5)` com a anotació de la consulta directa a `refuges` (recepta 5) (mateixa base32 i precisió 5 que `generate_simple_geohash`) **[INFERÈNCIA: comprovar amb els 1.497 punts]** | — |
 | `age_confirmed` (usuari) | `age_confirmed_at IS NOT NULL` | — |
 | `images_metadata` (refugi/experiència/preferits) | `refuge_media` filtrat per estat visible (o autor/admin) + URLs prefirmades generades a l'aplicació | `refuge_media (refuge_id, uploaded_at, key)`, `(experience_id)` |
 
@@ -1875,7 +1876,7 @@ Comanda de gestió **`load_refuges`** (`apps/refuges/management/commands/load_re
 
 ### 9.1 Algorisme
 1. **Precondicions**: `migrate` aplicat; `btree_gist`/`postgis`/`pg_trgm`/`unaccent` instal·lades; el JSON és una llista.
-2. **Parse + validació** (tot el JSON en memòria, 1.542 registres): cada registre ha de complir les regles de la BD (nom no buit; `lat∈[-90,90]`, `long∈[-180,180]`; `altitude` 0–8848 o `null`; `places ≥ 0` o `null`; `type` ∈ enum; links `http(s)://`; `info_comp` amb claus conegudes). Si hi ha registres invàlids, **s'informa de tots** i l'execució s'atura amb codi ≠ 0 (cap escriptura).
+2. **Parse + validació** (tot el JSON en memòria, 1.497 registres): cada registre ha de complir les regles de la BD (nom no buit; `lat∈[-90,90]`, `long∈[-180,180]`; `altitude` 0–8848 o `null`; `places ≥ 0` o `null`; `type` ∈ enum; links `http(s)://`; `info_comp` amb claus conegudes). Si hi ha registres invàlids, **s'informa de tots** i l'execució s'atura amb codi ≠ 0 (cap escriptura).
 3. **Càrrega d'un sol ús**: si `refuges.refuges` ja té alguna fila, `CommandError` i no s'escriu res (ni amb `--dry-run`). Ja no s'identifiquen refugis per clau natural; els IDs són UUIDv7 nous (`uuidv7()`).
 4. **Una transacció** (`transaction.atomic(using=db)`): 
    - `Refuge.objects.bulk_create(refugis, batch_size=500)`;
@@ -1904,33 +1905,40 @@ def puntua_refugi(info):
 5. **Verificació** dins la transacció (si falla, *rollback*): `count(refuges) = n_nous`, `count(refuge_amenities)` igual, `count(refuge_links)` = enllaços carregats, `count(refuges WHERE condition IS NOT NULL AND num_contributed_conditions = 0)` = nous, i tots els valors de `condition` ∈ {0,1,2,3}.
 6. **Postcàrrega**: `VACUUM (ANALYZE)` de les 4 taules (fora de la transacció de càrrega); informe final (llegits, nous, amenities, enllaços i distribució de la condició inicial). Una segona execució és rebutjada (`CommandError`: càrrega d'un sol ús). Segona execució ⇒ `0 nous` (idempotent).
 
-### 9.2 Mapatge del JSON (1.542 registres) **[FET: inspeccionat amb Python]**
+### 9.2 Mapatge del JSON (1.497 registres) **[FET: inspeccionat amb Python]**
 
 | Clau JSON | Presència / forma | Columna | Transformació |
 |---|---|---|---|
 | *(id)* | **absent** | `refuges.id` | UUIDv7 (`uuidv7()`) |
-| `name` | 1.542; màx. 61 car.; 8 noms repetits | `name` | `strip()`; no és únic |
-| `surname` | 487 | `surname` | `NULLIF(btrim(x), '')`; absent → `NULL`; **es desa però l'API no l'emet** |
-| `coord.long`, `coord.lat` | 1.542 `float`; lat 42,21–43,35, long −1,88–3,22 | `coord` | `Point(long, lat, srid=4326)` (**x = long**) |
-| `altitude` | 1.542 enters (30–3250) | `altitude` | directe (`CHECK 0–8848`) |
-| `places` | 1.137 enters (0–30), **405 `null`** | `places` | `null` → `NULL` (no 0) |
-| `type` | `non gardé` 1.143 · `fermée` 201 · `cabane ouverte mais ocupee par le berger l ete` 102 · `orri` 96 | `type` | directe (FK al catàleg `refuges.refuge_types`) |
-| `description` | 1.542 `str` (39 buides) | `description` | `''` es manté; `null` → `''` |
-| `remarque` | **absent** als 1.542 | — | no es carrega (columna eliminada, decisió del PO) |
-| `region`, `departement` | 1.369 `str` (38 `''`), 173 `null` | `region`, `departement` | `NULLIF(btrim(x), '')` ⇒ 211 `NULL` |
-| `modified_at` | 657 `'YYYY-MM-DD'`, **885 `null`** | `modified_at` | `date.fromisoformat`; `null` → `NULL` |
-| `info_comp` | 658 amb 12 claus, **884 amb només 8** (falten `couvertures`, `latrines`, `manque_un_mur`, `poele`); valors enters `0`/`1` | `refuge_amenities` (12 `boolean`) | `bool(v)`; clau absent → `false`; valor fora de {0,1} → registre invàlid |
-| `links` | 1.051×1, 449×2, 42×3 = **2.075** URLs (màx. 171 car., cap URL repetida enlloc) | `refuge_links` | `url` PK, `position = índex` |
-| `info_couchage` (485), `info_eau` (139) | text lliure | — | **s'ignoren** (decisió del PLAN) |
-| *(condició)* | no és al JSON | `refuges.condition`, `num_contributed_conditions = 0` | `puntua_refugi(info_comp)` → **0 → 605 · 1 → 565 · 2 → 332 · 3 → 40** refugis (recalculat sobre el JSON; total màxim possible 9,5) |
+| `name` | 1.497; màx. 61 car.; 6 noms repetits | `name` | `strip()`; no és únic |
+| `surname` | 310 (la resta, `null`) | `surname` | `NULLIF(btrim(x), '')`; absent → `NULL`; **es desa però l'API no l'emet** |
+| `coord.long`, `coord.lat` | 1.497 `float`; lat 42,21–43,35, long −1,88–3,22 | `coord` | `Point(long, lat, srid=4326)` (**x = long**) |
+| `altitude` | 1.497 enters (30–3250) | `altitude` | directe (`CHECK 0–8848`) |
+| `places` | 1.148 enters (0–30), **349 `null`** | `places` | `null` → `NULL` (no 0) |
+| `type` | `non gardé` 1.056 · `fermée` 222 · `cabane ouverte mais ocupee par le berger l ete` 115 · `orri` 104 | `type` | directe (FK al catàleg `refuges.refuge_types`) |
+| `description` | 1.497 `str` en francès (9 buides: cap font en diu res) | `description` | `''` es manté; `null` → `''` |
+| `description_translations` | objecte `{ca, es, en}` | `description_translations` | absent → `{}`; un idioma o un text no vàlid → registre invàlid |
+| `remarque` | **absent** als 1.497 | — | no es carrega (columna eliminada, decisió del PO) |
+| `region`, `departement` | 1.497 `str` | `region`, `departement` | `NULLIF(btrim(x), '')`; municipi en la llengua oficial i departament, comunitat autònoma o Andorra |
+| `modified_at` | 650 `'YYYY-MM-DD'`, **847 `null`** | `modified_at` | `date.fromisoformat`; `null` → `NULL` |
+| `info_comp` | 1.497 amb les 12 claus; valors enters `0`/`1` | `refuge_amenities` (12 `boolean`) | `bool(v)`; clau absent → `false`; valor fora de {0,1} → registre invàlid |
+| `links` | 992×1, 467×2, 37×3, 1×4 = **2.041** URLs (màx. 151 car., cap URL repetida enlloc) | `refuge_links` | `url` PK, `position = índex` |
+| `info_couchage` (405), `info_eau` (17) | text lliure | — | **s'ignoren** (decisió del PLAN) |
+| *(condició)* | no és al JSON | `refuges.condition`, `num_contributed_conditions = 0` | `puntua_refugi(info_comp)` → **0 → 462 · 1 → 496 · 2 → 434 · 3 → 105** refugis (recalculat sobre el JSON; total màxim possible 9,5) |
 
-**Resultat esperat**: `refuges` = 1.542 (tots amb `condition` 0–3 i `n = 0`); `refuge_amenities` = 1.542; `refuge_links` = 2.075. Cap dada d'usuari, visita, etc.: la BD queda buida de la resta de dominis.
+**Resultat esperat**: `refuges` = 1.497 (tots amb `condition` 0–3 i `n = 0`); `refuge_amenities` = 1.497; `refuge_links` = 2.041. Cap dada d'usuari, visita, etc.: la BD queda buida de la resta de dominis.
 
 ### 9.3 Altres càrregues
 - `load_hash_blocklist` (opcional, `neon_migrator`): importa `sha256`/`phash` (hex → `bigint` amb signe) a `moderation_hash_blocklist`.
 - Cap migració de dades des de Firestore: l'app encara no és a producció (arquitectura, capçalera); les dades de prova es descarten.
 
 ---
+
+### 9.4 Descripcions en l'idioma de l'app i catàleg de desembre de 2026
+- **Un text base i les seves traduccions a la mateixa fila.** Són textos del catàleg que sempre es llegeixen i s'esborren amb el refugi i no es filtren mai per idioma: una taula a part hi afegiria un `JOIN` i una política de RLS sense donar res a canvi.
+- `description` continua sent el text canònic i el que s'edita. `GET /api/refuges/…` tria l'idioma amb `Accept-Language` (`apps/refuges/translations.py`) i cau al text base si no hi ha traducció; el contracte JSON no canvia. La resposta porta `Vary: Accept-Language`.
+- Una proposta aprovada amb `description` posa `description_translations = {}`: les traduccions eren del text anterior. Fins que no se n'hi posin de noves, tothom veu el text nou.
+- **`refuges.0004_catalog_2026_12`** porta el catàleg nou a les BD ja carregades (`load_refuges` és d'un sol ús). Reconeix cada refugi pels enllaços, no trepitja el que ha canviat una proposta aprovada ni les condicions amb vots, i no esborra cap refugi del qual pengi contingut d'usuaris. El detall dels canvis és a [apps/refuges/data/README.md](../../apps/refuges/data/README.md).
 
 ## 10. UML físic (Mermaid)
 
