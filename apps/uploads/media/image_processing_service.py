@@ -47,6 +47,13 @@ except Exception:  # pragma: no cover - depèn de l'entorn
 
 # Límit de píxels (bombes de descompressió). 80 MP cobreix càmeres de 48-64 MP.
 Image.MAX_IMAGE_PIXELS = 80_000_000
+# Memòria per descodificar una imatge (vegeu `_decode_bytes`): la d'un PNG de 80 MP. Amb la resta del procés, el pic és
+# d'uns 400 MB. És el que limita els WebP a 20 MP i els HEIC de mòbil a 53 MP.
+IMAGE_MAX_DECODE_BYTES = 4 * Image.MAX_IMAGE_PIXELS
+# Costat màxim d'un JPEG. Un PNG pot ser més llarg, i una sola fila ja seria tota la imatge (`_resized` va per files)
+IMAGE_MAX_EDGE = 65_535
+# Píxels de cada franja en reduir
+BAND_PIXELS = 1_000_000
 # Passades d'un JPEG progressiu (el normal en són unes 10). Cada una recorre tota la imatge encara que ocupi 100 bytes:
 # a 80 MP, un fitxer de 300 kB amb 100 passades triga més d'11 s.
 JPEG_MAX_SCANS = 32
@@ -272,16 +279,33 @@ def _encode_webp(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+def _fit(size: Tuple[int, int], max_edge: int) -> Tuple[int, int]:
+    """Mida reduïda al costat llarg `max_edge` (mai amplia)."""
+    scale = min(1, max_edge / max(size))
+    return max(1, round(size[0] * scale)), max(1, round(size[1] * scale))
+
+
 def _resized(img: Image.Image, max_edge: int) -> Image.Image:
     """
-    Redueix al costat llarg `max_edge` (mai amplia). No s'usa `thumbnail()`: redueix *in situ* i un HEIF amb diverses
-    imatges torna a la mida original al següent `load()`.
+    RGB o RGBA reduïda al costat llarg `max_edge`. El canvi de mode i la reducció horitzontal es fan per franges: a mida
+    original només hi ha `img`. No s'usa `thumbnail()`: redueix *in situ* i un HEIF amb diverses imatges torna a la mida
+    original al següent `load()`.
     """
-    scale = max_edge / max(img.size)
-    if scale >= 1:
-        return img
-    size = tuple(max(1, round(side * scale)) for side in img.size)
-    return img.resize(size, Image.Resampling.LANCZOS, reducing_gap=2.0)
+    width, height = img.size
+    size = _fit(img.size, max_edge)
+    if size == img.size:
+        return _to_rgb(img)
+    rows, narrow = max(1, BAND_PIXELS // width), None
+    for top in range(0, height, rows):
+        band = _to_rgb(img.crop((0, top, width, min(top + rows, height))))
+        if band.mode == 'RGBA':
+            band = band.convert('RGBa')             # com fa `resize`, però una sola vegada per als dos eixos
+        band = band.resize((size[0], band.height), Image.Resampling.LANCZOS)
+        narrow = narrow or Image.new(band.mode, (size[0], height))
+        narrow.paste(band, (0, top))
+    narrow.info = img.info.copy()                   # l'orientació EXIF encara no s'ha aplicat
+    narrow = narrow.resize(size, Image.Resampling.LANCZOS)
+    return narrow.convert('RGBA') if narrow.mode == 'RGBa' else narrow
 
 
 def compute_blurhash(img: Image.Image) -> Optional[str]:
@@ -309,18 +333,38 @@ def compute_phash(img: Image.Image) -> str:
 _JPEG_MARKER_RE = re.compile(rb'\xff[\xc0-\xcf\xd9-\xfe]')
 
 
-def _has_too_many_scans(data: bytes) -> bool:
-    """JPEG amb més de `JPEG_MAX_SCANS` passades. Només mira la primera imatge (pot dur-ne més al darrere)."""
-    scans = position = 0
+def _first_scan_components(data: bytes) -> int:
+    """
+    Components de la primera passada d'un JPEG (0 si no n'hi ha). Amb més de `JPEG_MAX_SCANS` passades, `too_large`.
+    Només mira la primera imatge (pot dur-ne més al darrere).
+    """
+    scans = position = first = 0
     for _ in range(IMAGE_MAX_READS):
         marker = _JPEG_MARKER_RE.search(data, position)
         if not marker or marker.group() == b'\xff\xd9':
-            return False
-        scans += marker.group() == b'\xff\xda'
+            return first
+        body = marker.end() + 2
+        if marker.group() == b'\xff\xda':
+            scans += 1
+            first = first or int.from_bytes(data[body:body + 1])
         if scans > JPEG_MAX_SCANS:
-            return True
-        position = marker.end() + int.from_bytes(data[marker.end():marker.end() + 2], 'big')
-    return True
+            break
+        position = marker.end() + int.from_bytes(data[marker.end():body], 'big')
+    raise MediaRejected(REASON_TOO_LARGE, "JPEG amb massa passades")
+
+
+_PNG_ICC_RE = re.compile(rb'(?<=(.{4}))iCCP', re.DOTALL)
+
+
+def _has_too_many_icc_profiles(data: bytes) -> bool:
+    """
+    PNG amb més de `PNG_MAX_ICC_PROFILES` perfils. Les lletres «iCCP» també poden sortir, i repetides, dins dels píxels
+    comprimits: només compten si la longitud que porten al davant hi cap (si no, Pillow no arriba a llegir el perfil).
+    """
+    if data.count(b'iCCP') <= PNG_MAX_ICC_PROFILES:
+        return False
+    fitting = sum(int.from_bytes(match[1]) <= len(data) - match.end() for match in _PNG_ICC_RE.finditer(data))
+    return fitting > PNG_MAX_ICC_PROFILES
 
 
 class _LimitedReader(io.BytesIO):
@@ -337,18 +381,44 @@ class _LimitedReader(io.BytesIO):
         return super().read(size)
 
 
-def _open_image(data: bytes) -> Image.Image:
-    """Obre i descodifica completament una imatge, traduint errors a MediaRejected."""
-    if data[:3] == b'\xff\xd8\xff' and _has_too_many_scans(data):
-        raise MediaRejected(REASON_TOO_LARGE, "JPEG amb massa passades")
-    if data[:4] == b'\x89PNG' and data.count(b'iCCP') > PNG_MAX_ICC_PROFILES:
+def _decode_bytes(img: Image.Image, first_scan: int) -> float:
+    """Memòria que demana descodificar una imatge a mida original (bytes per píxel mesurats amb cada format)."""
+    per_pixel = 4                                   # la imatge de Pillow, sigui quin sigui el mode
+    if img.format == 'WEBP':
+        per_pixel = 16                              # dues imatges de libwebp, la còpia que en fa Pillow i la imatge
+    elif img.format == 'HEIF':
+        if 'A' in img.mode.upper():
+            per_pixel = 16
+        else:                                       # els mòbils fan 4:2:0; la resta pot passar per 16 bits
+            per_pixel = 6 if img.info.get('chroma') in (400, 420) else 12
+    elif img.format in ('JPEG', 'MPO') and (img.info.get('progressive') or first_scan < img.layers):
+        # En diverses passades, libjpeg guarda 2 bytes per coeficient de tota la imatge, encara que es redueixi
+        _, horizontal, vertical, _ = zip(*img.layer)
+        samples = sum(h * v for h, v in zip(horizontal, vertical))
+        per_pixel = 2 * samples / (max(horizontal) * max(vertical))
+    return per_pixel * img.width * img.height
+
+
+def _open_image(data: bytes, max_edge: int = MAIN_MAX_EDGE) -> Image.Image:
+    """
+    Obre i descodifica una imatge, traduint errors a MediaRejected. Un JPEG gran es descodifica ja a 1/2, 1/4 o 1/8
+    (com a mínim, 1,5 vegades la mida que tindrà).
+    """
+    first_scan = _first_scan_components(data) if data[:3] == b'\xff\xd8\xff' else 0
+    if data[:4] == b'\x89PNG' and _has_too_many_icc_profiles(data):
         raise MediaRejected(REASON_TOO_LARGE, "PNG amb massa perfils ICC")
     with warnings.catch_warnings():
         warnings.simplefilter('error', Image.DecompressionBombWarning)
         try:
             with Image.open(_LimitedReader(data), formats=PILLOW_FORMATS) as probe:
+                if _decode_bytes(probe, first_scan) > IMAGE_MAX_DECODE_BYTES or max(probe.size) > IMAGE_MAX_EDGE:
+                    raise MediaRejected(REASON_TOO_LARGE, "Imatge amb massa píxels")
                 probe.verify()
+            del probe                               # el descodificador WebP reté dues imatges senceres
             img = Image.open(_LimitedReader(data), formats=PILLOW_FORMATS)
+            if img.format in ('JPEG', 'MPO'):
+                width, height = _fit(img.size, max_edge)
+                img.draft(None, (width * 3 // 2, height * 3 // 2))
             img.load()
         except (Image.DecompressionBombError, Image.DecompressionBombWarning):
             raise MediaRejected(REASON_TOO_LARGE, "Imatge amb massa píxels")
@@ -376,11 +446,11 @@ def process_image(data: bytes, max_edge: int = MAIN_MAX_EDGE,
     if detected.fmt == 'heif' and not HEIF_SUPPORTED:  # pragma: no cover
         raise MediaRejected(REASON_INVALID_TYPE, "HEIC/HEIF no suportat al servidor")
 
-    img = _open_image(data)
+    img = _open_image(data, max_edge)
     try:
         taken_at = extract_taken_at(img)
         # Es redueix abans de res més: cada còpia a mida original d'una imatge de 80 MP són centenars de MB
-        img = _resized(_to_rgb(img), max_edge)
+        img = _resized(img, max_edge)
         try:
             img = ImageOps.exif_transpose(img) or img
         except Exception as e:

@@ -43,7 +43,7 @@ Variables (noms) a `env/.env.development` i `env/.env.production`: `SECRET_KEY, 
 `requirements.txt` és el que s'instal·la a producció (`build.sh`, `process-visits.yml`); les eines de test (`pytest`, `pytest-cov`, `pytest-django`, `coverage`, `tox`) són a `requirements-dev.txt`, que inclou l'anterior i és el que instal·la `tox.ini`.
 
 ### Mitjans (feature images)
-`requirements.txt` afegeix `Pillow`, `pillow-heif`, `imageio-ffmpeg` (porta el binari estàtic d'ffmpeg, ~70 MB; no cal apt), `ImageHash` (numpy/scipy/PyWavelets) i `blurhash` (pur Python). El build de Render les instal·la amb `build.sh`. El processament d'imatges/vídeos és síncron i usa ~50–100 MB de RAM per imatge **[INFERÈNCIA]**: vigila la memòria del pla de Render. CI executa també els tests reals amb ffmpeg.
+`requirements.txt` afegeix `Pillow`, `pillow-heif`, `imageio-ffmpeg` (porta el binari estàtic d'ffmpeg, ~70 MB; no cal apt), `ImageHash` (numpy/scipy/PyWavelets) i `blurhash` (pur Python). El build de Render les instal·la amb `build.sh`. El processament d'imatges/vídeos és síncron i usa uns 100 MB de RAM amb una foto de mòbil i **fins a uns 450 MB amb una imatge preparada** (mesurat a Windows; [flux 3](../flows/03-refuge-media-upload.md)), a més de la base del procés: amb una instància de 512 MB no n'hi ha prou, cal 1 GiB o baixar `IMAGE_MAX_DECODE_BYTES`. CI executa també els tests reals amb ffmpeg.
 
 ## Gotchas
 - `RENDER="1"` vs `RENDER=='true'` a `apps/auth/firebase_config.py:21,27` **[NO VERIFICAT]** si Render el sobreescriu.
