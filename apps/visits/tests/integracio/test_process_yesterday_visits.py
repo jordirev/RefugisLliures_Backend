@@ -10,6 +10,7 @@ Contracte:
 - «Ahir» es la data de Madrid (`get_madrid_today() - 1 dia`), mai la d'UTC ni `CURRENT_DATE`.
 - Per a cada participant de les visites d'ahir: `INSERT INTO users.user_visited_refuges … ON CONFLICT DO NOTHING`
   (idempotent: conserva el `created_at` original; equivalent a `apps.accounts.services.add_visited`). No toca Firestore.
+- `--date YYYY-MM-DD` processa un altre dia passat (recuperar un dia que va fallar); avui i el futur es rebutgen.
 - El job no esborra les visites que processa (decisio 13).
 - Purga (§8.3, decisio 13): visites amb `visit_date < avui − 12 mesos`, comptades per visita i no per
   participant; la data exactament de fa 12 mesos es conserva. `user_visited_refuges` no es purga mai. La fa la
@@ -153,6 +154,27 @@ def test_ahir_es_el_de_madrid_i_no_el_d_utc(scene):
     with mock.patch('django.utils.timezone.now', return_value=instant):
         run()
     assert visited_ids('u1') == [r1.pk] and visited_ids('u2') == []
+
+
+# ---------- Recuperar un dia que va fallar (`--date`) ----------
+
+def test_date_processa_nomes_aquell_dia(scene):
+    r1, r2, _ = scene
+    make_visit(r1, day(-5), {'u1': 3, 'u2': 1})
+    make_visit(r2, day(-1), {'u1': 1})
+    out = run('--date', day(-5).isoformat())
+    assert f'Visites del {day(-5)} processades correctament' in out and 'Total visitants afegits: 2' in out
+    assert visited_ids('u1') == visited_ids('u2') == [r1.pk]
+
+
+@pytest.mark.parametrize('bad', ['avui', 'futur', '', '2026-1-1', '2026-02-30', 'ahir'])
+def test_date_rebutja_avui_el_futur_i_el_que_no_es_una_data(scene, bad):
+    r1, _, _ = scene
+    make_visit(r1, day(0), {'u1': 1})
+    value = {'avui': day(0).isoformat(), 'futur': day(1).isoformat()}.get(bad, bad)
+    with pytest.raises(CommandError):
+        run('--date', value)
+    assert visited_ids('u1') == []
 
 
 # ---------- Purga de 12 mesos (§8.3) ----------
