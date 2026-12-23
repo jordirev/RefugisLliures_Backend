@@ -4,41 +4,41 @@ Job diari `python manage.py process_yesterday_visits` (chunk 4; recepta 9 i §8.
 Contracte:
 - Comanda a `apps/visits/management/commands/process_yesterday_visits.py` (la de `api/management/commands` desapareix);
   delega en `apps.visits.services`:
-    `process_yesterday_visits() -> dict` amb `processed_visits`, `updated_refuges`,
+    `process_yesterday_visits(day=None) -> dict` amb `processed_visits`, `updated_refuges`,
     `total_visitors_added` (mateixes claus que avui) i `purge_old_visits() -> int` (visites purgades).
   Tots dos s'executen amb `system_context()` propi: es poden cridar sense cap context de RLS (no hi ha usuari).
 - «Ahir» es la data de Madrid (`get_madrid_today() - 1 dia`), mai la d'UTC ni `CURRENT_DATE`.
 - Per a cada participant de les visites d'ahir: `INSERT INTO users.user_visited_refuges … ON CONFLICT DO NOTHING`
   (idempotent: conserva el `created_at` original; equivalent a `apps.accounts.services.add_visited`). No toca Firestore.
-- El job **ja no esborra** visites buides: ho fa un trigger de la BD en treure l'ultim participant (migracio
-  `visits.0002`); les visites amb participants no s'esborren tampoc (decisio 13).
-- Purga (§8.3, decisio 13): visites amb `visit_date < avui − 12 mesos` (els participants cauen en cascada); la data
-  exactament de fa 12 mesos es conserva. `user_visited_refuges` no es purga mai. La fa la mateixa comanda diaria.
+- El job no esborra les visites que processa (decisio 13).
+- Purga (§8.3, decisio 13): visites amb `visit_date < avui − 12 mesos`, comptades per visita i no per
+  participant; la data exactament de fa 12 mesos es conserva. `user_visited_refuges` no es purga mai. La fa la
+  mateixa comanda diaria.
 - Sortida de la comanda (mateixes linies que avui, mes la purga):
       Visites d'ahir processades correctament
       Visites processades: N / Refugis actualitzats: N / Total visitants afegits: N
       Visites antigues purgades: N
-  `updated_refuges` = visites d'ahir amb participants; `total_visitors_added` = nombre de participants d'aquestes visites.
+  `processed_visits` i `updated_refuges` = visites d'ahir; `total_visitors_added` = participants d'aquestes visites.
 """
 from datetime import datetime, timedelta, timezone as dt_tz
 from io import StringIO
 from unittest import mock
 
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import connection
 
 from apps.core.rls import rls_context
 from apps.visits.tests.helpers import (
-    PARTS, day, make_refuge, make_user, make_visit, months_ago, participant_rows, sql, today, visit_dates,
+    day, make_refuge, make_user, make_visit, months_ago, participant_rows, sql, today, visit_dates,
     visit_rows, visit_services, visited_ids)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integration, pytest.mark.real_permissions]
 
 
-def run():
+def run(*args):
     out = StringIO()
-    call_command('process_yesterday_visits', stdout=out)
+    call_command('process_yesterday_visits', *args, stdout=out)
     return out.getvalue()
 
 
@@ -83,34 +83,20 @@ def test_es_idempotent_i_conserva_el_created_at_original(scene):
     assert rows == [(datetime(2020, 1, 1, tzinfo=dt_tz.utc),)]
 
 
-def test_el_job_no_esborra_visites_ni_les_amb_participants_ni_les_buides(scene):
-    """Les buides les esborra un trigger en treure l'últim participant (test_empty_visit_trigger.py), no el job."""
-    r1, r2, _ = scene
-    full = make_visit(r1, day(-1), {'u1': 3})
-    empty = make_visit(r2, day(-1))                            # inserida a mà: el job ja no la toca
-    out = run()
-    assert {r[0] for r in visit_rows()} == {full, empty}
-    assert participant_rows(full) == {'u1': 3}
-    assert 'Visites processades: 2' in out and 'Visites buides' not in out
-
-
-def test_no_esborra_les_visites_buides_d_altres_dies(scene):
-    r1, r2, r3 = scene
-    make_visit(r1, day(0))
-    make_visit(r2, day(1))
-    make_visit(r3, day(-2))
-    run()
-    assert len(visit_rows()) == 3
+def test_el_job_no_esborra_les_visites_que_processa(scene):
+    r1, _, _ = scene
+    visit = make_visit(r1, day(-1), {'u1': 3})
+    assert 'Visites processades: 1' in run()
+    assert visit_rows() == [visit] and participant_rows(visit) == {'u1': 3}
 
 
 def test_estadistiques_del_servei(scene):
     r1, r2, r3 = scene
     make_visit(r1, day(-1), {'u1': 3, 'u2': 1})
     make_visit(r2, day(-1), {'u3': 2})
-    make_visit(r3, day(-1))
-    stats = visit_services().process_yesterday_visits()
-    assert stats['processed_visits'] == 3 and 'deleted_visits' not in stats
-    assert stats['updated_refuges'] == 2 and stats['total_visitors_added'] == 3
+    make_visit(r3, day(0), {'u3': 2})
+    assert visit_services().process_yesterday_visits() == {
+        'processed_visits': 2, 'updated_refuges': 2, 'total_visitors_added': 3}
 
 
 def test_sortida_de_la_comanda(scene):
@@ -171,15 +157,14 @@ def test_ahir_es_el_de_madrid_i_no_el_d_utc(scene):
 
 # ---------- Purga de 12 mesos (§8.3) ----------
 
-def test_purga_visites_de_mes_de_12_mesos_i_cascadeja_els_participants(scene):
+def test_purga_visites_de_mes_de_12_mesos_i_compta_visites(scene):
     r1, r2, r3 = scene
     limit = months_ago(today(), 12)
-    old = make_visit(r1, limit - timedelta(days=1), {'u1': 2})
+    old = make_visit(r1, limit - timedelta(days=1), {'u1': 2, 'u3': 1})
     edge = make_visit(r2, limit, {'u2': 1})
     recent = make_visit(r3, day(-30), {'u3': 1})
-    n = visit_services().purge_old_visits()
-    assert n == 1
-    assert sorted(r[0] for r in visit_rows()) == sorted([edge, recent])
+    assert visit_services().purge_old_visits() == 1
+    assert visit_rows() == [edge, recent]
     assert participant_rows(old) == {} and participant_rows(edge) == {'u2': 1}
 
 
@@ -220,7 +205,6 @@ def test_les_purgues_i_el_processament_no_depenen_de_l_ordre(scene):
 @pytest.mark.parametrize('target', ['process_yesterday_visits', 'purge_old_visits'])
 def test_la_comanda_surt_amb_error_si_falla(scene, target):
     """D28: `CommandError` (codi de sortida != 0) perque el job de GitHub Actions detecti la fallada."""
-    from django.core.management.base import CommandError
     with mock.patch(f'apps.visits.services.{target}', side_effect=RuntimeError('secret de bd')):
         with pytest.raises(CommandError) as err:
             run()

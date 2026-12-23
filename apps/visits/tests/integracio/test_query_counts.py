@@ -10,9 +10,10 @@ Pressupost (maxim) i constancia: el recompte **no pot dependre** del nombre de v
 """
 import pytest
 
+from apps.core.rls import rls_context
 from apps.visits.tests.helpers import (
     QueryCounter, api_delete, api_get, api_patch, api_post, day, make_refuge, make_user, make_visit, refuge_visits_url,
-    sql, user_claims, user_visits_url, visit_services, visit_url)
+    sql, user_claims, user_visits_url, visit_selectors, visit_services, visit_url)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
@@ -32,7 +33,6 @@ def populate(n_visits, n_users):
 
 def wipe():
     sql('DELETE FROM users.users')
-    sql('DELETE FROM activity.refuge_visits')
     from django.db import connection
     from apps.visits.tests.helpers import as_owner
     with as_owner():
@@ -66,6 +66,20 @@ def test_get_visites_de_l_usuari_constant_i_com_a_molt_2(client):
         counts.append(c)
         wipe()
     assert counts[0] == counts[1] <= 2, counts
+
+
+def test_el_total_mai_s_enllaca_amb_un_join_a_la_vista():
+    """
+    Un `JOIN` amb `refuge_visit_totals` (`GROUP BY`) obliga Postgres a agregar tots els participants (5 s amb 1 M de
+    files). Els filtres han d'arribar a la vista, directes o per una subconsulta correlacionada, i aixi usa la PK.
+    """
+    r = populate(1, 1)
+    for read in (lambda s: s.list_refuge_visits(r.pk, 'me'), lambda s: s.list_user_visits('me')):
+        with rls_context(uid='me'), QueryCounter() as q:
+            read(visit_selectors())
+        assert q.count == 1
+        query = str(q.queries)
+        assert 'refuge_visit_totals' in query and ' JOIN ' not in query
 
 
 def test_post_constant_i_com_a_molt_7(client):

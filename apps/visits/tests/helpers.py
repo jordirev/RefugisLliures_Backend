@@ -5,9 +5,9 @@ Reutilitza les dels chunks 2 i 3 (`apps.accounts.tests.helpers`: `make_user`, `m
 `api_get`/`api_post`/`api_patch`/`api_delete` sense crear el perfil de qui fa la peticio...). IMPORTANT: igual que a
 `apps/accounts`, els tests han de crear l'usuari amb `make_user` abans de fer una peticio com a ell.
 
-Els models de produccio (`apps.visits.models`) encara no existeixen quan s'escriuen els tests: s'importen de manera
-mandrosa (`visit_models()`) i les files de prova es creen amb SQL pla (rol `app` dins `system_context()`), perque
-els fixtures no depenguin del nom dels models. Nomes `test_models_constraints.py` fa servir els models.
+Les files de prova es creen amb SQL pla (rol `app` dins `system_context()`), perque els fixtures no depenguin del nom
+dels models: nomes `test_models_constraints.py` els fa servir. Una visita s'hi identifica per `(refuge_id, visit_date)`:
+no te taula ni `id` propis, existeix mentre hi ha algu apuntat.
 """
 import importlib
 import uuid
@@ -31,8 +31,7 @@ def make_user(uid='u1', username='', **fields):
 PROFILE_REQUIRED = 'profile_required'
 VISIT_KEYS = {'date', 'refuge_id', 'total_visitors', 'is_visitor', 'num_visitors'}
 
-VISITS = 'activity.refuge_visits'
-PARTS = 'activity.refuge_visit_participants'
+PARTS = 'activity.visit_participants'
 TOTALS = 'activity.refuge_visit_totals'
 
 
@@ -70,50 +69,44 @@ def months_ago(d, months):
 
 # ---------- Dades de prova (SQL pla, rol app + system_context) ----------
 
-def make_visit(refuge, visit_date, participants=None):
-    """Fila de `refuge_visits` + participants (`{uid: num_visitors}`); retorna l'`id` (UUID) de la visita."""
-    rid = getattr(refuge, 'pk', refuge)
-    visit_id = sql(f'INSERT INTO {VISITS} (refuge_id, visit_date) VALUES (%s, %s) RETURNING id', [rid, visit_date])[0][0]
-    for uid, num in (participants or {}).items():
-        add_participant(visit_id, uid, num)
-    return visit_id
+def make_visit(refuge, visit_date, participants):
+    """Apunta `participants` (`{uid: num_visitors}`) a la visita; en retorna la clau `(refuge_id, visit_date)`."""
+    visit = (getattr(refuge, 'pk', refuge), visit_date)
+    for uid, num in participants.items():
+        add_participant(visit, uid, num)
+    return visit
 
 
-def add_participant(visit_id, uid, num_visitors=1):
-    sql(f'INSERT INTO {PARTS} (visit_id, user_uid, num_visitors) VALUES (%s, %s, %s)', [visit_id, uid, num_visitors])
+def add_participant(visit, uid, num_visitors=1):
+    sql(f'INSERT INTO {PARTS} (refuge_id, visit_date, user_uid, num_visitors) VALUES (%s, %s, %s, %s)',
+        [*visit, uid, num_visitors])
 
 
 def visit_rows(refuge=None):
-    """`[(id, refuge_id, visit_date)]` ordenats per `(visit_date, refuge_id)`."""
+    """Claus `(refuge_id, visit_date)` de les visites que existeixen, ordenades per `(visit_date, refuge_id)`."""
     where, params = ('WHERE refuge_id = %s', [getattr(refuge, 'pk', refuge)]) if refuge is not None else ('', [])
-    return sql(f'SELECT id, refuge_id, visit_date FROM {VISITS} {where} ORDER BY visit_date, refuge_id', params)
+    return sql(f'SELECT DISTINCT refuge_id, visit_date FROM {PARTS} {where} ORDER BY visit_date, refuge_id', params)
 
 
 def visit_dates(refuge=None):
-    return [r[2] for r in visit_rows(refuge)]
+    return [visit_date for _, visit_date in visit_rows(refuge)]
 
 
-def participant_rows(visit_id=None):
+def participant_rows(visit=None):
     """`{uid: num_visitors}` (tots els participants o els d'una visita)."""
-    where, params = ('WHERE visit_id = %s', [visit_id]) if visit_id is not None else ('', [])
+    where, params = ('WHERE refuge_id = %s AND visit_date = %s', visit) if visit is not None else ('', [])
     return dict(sql(f'SELECT user_uid, num_visitors FROM {PARTS} {where}', params))
 
 
-def total_of(visit_id):
-    """Total de la vista `refuge_visit_totals` (0 si la visita no te participants)."""
-    rows = sql(f'SELECT total_visitors FROM {TOTALS} WHERE visit_id = %s', [visit_id])
+def total_of(visit):
+    """Total de la vista `refuge_visit_totals` (0 si no hi ha ningu apuntat)."""
+    rows = sql(f'SELECT total_visitors FROM {TOTALS} WHERE refuge_id = %s AND visit_date = %s', visit)
     return rows[0][0] if rows else 0
 
 
 def visited_ids(uid):
     return [r[0] for r in sql('SELECT refuge_id FROM users.user_visited_refuges WHERE user_uid = %s '
                               'ORDER BY created_at, refuge_id', [uid])]
-
-
-def visit_id_of(refuge, visit_date):
-    rows = sql(f'SELECT id FROM {VISITS} WHERE refuge_id = %s AND visit_date = %s',
-               [getattr(refuge, 'pk', refuge), visit_date])
-    return rows[0][0] if rows else None
 
 
 # ---------- URLs ----------
