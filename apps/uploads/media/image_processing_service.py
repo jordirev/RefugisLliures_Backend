@@ -34,6 +34,7 @@ from typing import Optional, Tuple
 from PIL import Image, ImageOps
 
 from apps.core.timezone_utils import make_madrid_aware
+from apps.uploads.media import heif_boxes
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +48,8 @@ except Exception:  # pragma: no cover - depèn de l'entorn
 
 # Límit de píxels (bombes de descompressió). 80 MP cobreix càmeres de 48-64 MP.
 Image.MAX_IMAGE_PIXELS = 80_000_000
-# Memòria per descodificar una imatge (vegeu `_decode_bytes`): la d'un PNG de 80 MP. Amb la resta del procés, el pic és
-# d'uns 400 MB. És el que limita els WebP a 20 MP i els HEIC de mòbil a 53 MP.
+# Memòria per descodificar una imatge (vegeu `_bytes_per_pixel`): la d'un PNG de 80 MP. Amb la resta del procés, el pic
+# és d'uns 400 MB. És el que limita els WebP a 20 MP i els HEIC de mòbil a 53 MP.
 IMAGE_MAX_DECODE_BYTES = 4 * Image.MAX_IMAGE_PIXELS
 # Costat màxim d'un JPEG. Un PNG pot ser més llarg, i una sola fila ja seria tota la imatge (`_resized` va per files)
 IMAGE_MAX_EDGE = 65_535
@@ -381,8 +382,8 @@ class _LimitedReader(io.BytesIO):
         return super().read(size)
 
 
-def _decode_bytes(img: Image.Image, first_scan: int) -> float:
-    """Memòria que demana descodificar una imatge a mida original (bytes per píxel mesurats amb cada format)."""
+def _bytes_per_pixel(img: Image.Image, first_scan: int) -> float:
+    """Memòria per píxel que demana descodificar una imatge a mida original (mesurada amb cada format)."""
     per_pixel = 4                                   # la imatge de Pillow, sigui quin sigui el mode
     if img.format == 'WEBP':
         per_pixel = 16                              # dues imatges de libwebp, la còpia que en fa Pillow i la imatge
@@ -390,13 +391,13 @@ def _decode_bytes(img: Image.Image, first_scan: int) -> float:
         if 'A' in img.mode.upper():
             per_pixel = 16
         else:                                       # els mòbils fan 4:2:0; la resta pot passar per 16 bits
-            per_pixel = 6 if img.info.get('chroma') in (400, 420) else 12
+            per_pixel = 6 if img.info.get('chroma', 420) == 420 else 12     # en gris no hi ha `chroma`
     elif img.format in ('JPEG', 'MPO') and (img.info.get('progressive') or first_scan < img.layers):
         # En diverses passades, libjpeg guarda 2 bytes per coeficient de tota la imatge, encara que es redueixi
         _, horizontal, vertical, _ = zip(*img.layer)
         samples = sum(h * v for h, v in zip(horizontal, vertical))
         per_pixel = 2 * samples / (max(horizontal) * max(vertical))
-    return per_pixel * img.width * img.height
+    return per_pixel
 
 
 def _open_image(data: bytes, max_edge: int = MAIN_MAX_EDGE) -> Image.Image:
@@ -411,7 +412,9 @@ def _open_image(data: bytes, max_edge: int = MAIN_MAX_EDGE) -> Image.Image:
         warnings.simplefilter('error', Image.DecompressionBombWarning)
         try:
             with Image.open(_LimitedReader(data), formats=PILLOW_FORMATS) as probe:
-                if _decode_bytes(probe, first_scan) > IMAGE_MAX_DECODE_BYTES or max(probe.size) > IMAGE_MAX_EDGE:
+                pixels = heif_boxes.decoded_pixels(data) if probe.format == 'HEIF' else probe.width * probe.height
+                if (_bytes_per_pixel(probe, first_scan) * pixels > IMAGE_MAX_DECODE_BYTES
+                        or max(probe.size) > IMAGE_MAX_EDGE):
                     raise MediaRejected(REASON_TOO_LARGE, "Imatge amb massa píxels")
                 probe.verify()
             del probe                               # el descodificador WebP reté dues imatges senceres

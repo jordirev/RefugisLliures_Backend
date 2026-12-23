@@ -102,13 +102,13 @@ sequenceDiagram
 ## Processament (`apps/uploads/media/image_processing_service.py`) [FET]
 1. **Tipus real** per magic bytes (`detect_media_type`): JPEG `FFD8FF` (també els que porten una segona imatge incrustada, que Pillow anomena MPO: només es fa servir la primera), PNG, `RIFF…WEBP`, caixa `ftyp` (brands heic/heif/mif1 → imatge; isom/mp4x/avc1 → mp4; `qt  ` → quicktime), EBML amb `webm`. Qualsevol altra cosa (PDF, ZIP, EXE, GIF, AVIF, MKV…) → `invalid_type`. El tipus declarat ha de coincidir amb el detectat (imatge vs vídeo).
 2. **Obertura real**: Pillow (`verify()` + `load()`, `pillow-heif` per a HEIC) o `ffmpeg -i` (imageio-ffmpeg; no porta `ffprobe`, així que `probe_video` parseja la sortida d'`ffmpeg -i`). Bomba de descompressió (> 80 MP) o JPEG progressiu amb més de 32 passades (`JPEG_MAX_SCANS`; el normal en són unes 10, i cada una recorre tota la imatge encara que ocupi 100 bytes) → `too_large`. També ho és una imatge feta de segments diminuts (més de 200.000 lectures de Pillow, `IMAGE_MAX_READS`: 15 MB de segments buits hi estaven més de 30 s) i un PNG amb més de 4 perfils ICC (cada un pot descomprimir 1 MB).
-   **Límit de memòria** (`IMAGE_MAX_DECODE_BYTES`, 320 MB = un PNG de 80 MP; `_decode_bytes`): es mira amb la mida de la capçalera, abans de descodificar, i si no hi cap és `too_large`. Cada format en demana una quantitat diferent per píxel, així que el màxim de píxels és:
+   **Límit de memòria** (`IMAGE_MAX_DECODE_BYTES`, 320 MB = un PNG de 80 MP; `_bytes_per_pixel`): es mira amb la mida de la capçalera, abans de descodificar, i si no hi cap és `too_large`. En un HEIC, la mida que dona Pillow és la del resultat i es pot falsejar (un retall, una graella o un canal alfa de 80 MP en una foto de 640x480): es fa servir la imatge més gran que cal descodificar, llegida de les caixes del fitxer (`heif_boxes.decoded_pixels`); si la principal, les rajoles o les auxiliars no són HEVC o una graella, o no diuen la mida, és `invalid_type`. Cada format en demana una quantitat diferent per píxel, així que el màxim de píxels és:
 
    | Format | Bytes per píxel | Màxim |
    |---|---|---|
    | JPEG normal (una passada), PNG | 4 | 80 MP |
    | JPEG en diverses passades (progressiu) | 3 (4:2:0), 6 (4:4:4), 8 (CMYK) | 80, 53 i 40 MP |
-   | HEIC 4:2:0 sense transparència (el dels mòbils) | 6 | 53 MP |
+   | HEIC 4:2:0 (el dels mòbils) o en gris, sense transparència | 6 | 53 MP |
    | HEIC 4:2:2 o 4:4:4 · amb transparència | 12 · 16 | 26 · 20 MP |
    | WebP | 16 | 20 MP |
 

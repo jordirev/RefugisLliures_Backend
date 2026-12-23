@@ -145,7 +145,7 @@ def test_l_orientacio_exif_s_aplica_a_tots_els_formats(fmt, orientation):
     ('RGB', 'PNG', {}, 4), ('LA', 'PNG', {}, 4), ('RGB', 'JPEG', {}, 4), ('CMYK', 'JPEG', {}, 4),
     ('RGB', 'JPEG', {'progressive': True, 'subsampling': '4:2:0'}, 3),
     ('RGB', 'JPEG', {'progressive': True, 'subsampling': '4:4:4'}, 6), ('CMYK', 'JPEG', {'progressive': True}, 8),
-    ('RGB', 'WEBP', {}, 16), ('RGB', 'HEIF', {}, 6), ('RGB', 'HEIF', {'chroma': 444}, 12), ('RGBA', 'HEIF', {}, 16)])
+    ('RGB', 'WEBP', {}, 16), ('RGB', 'HEIF', {}, 6), ('L', 'HEIF', {}, 6), ('RGB', 'HEIF', {'chroma': 444}, 12), ('RGBA', 'HEIF', {}, 16)])
 def test_el_limit_de_pixels_depen_de_la_memoria_que_demana_el_format(monkeypatch, mode, fmt, options, expected):
     data = encoded(scene((640, 480)).convert(mode), fmt, **options)
     monkeypatch.setattr(ips, 'IMAGE_MAX_DECODE_BYTES', expected * 640 * 480)
@@ -163,15 +163,15 @@ def test_un_jpeg_amb_una_sola_passada_d_un_sol_component_compta_com_a_diverses()
     sos = data.index(b'\xff\xda')
     partial = data[:sos] + b'\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00' + data[sos + 14:]
     assert ips._first_scan_components(data) == 3 and ips._first_scan_components(partial) == 1
-    assert ips._decode_bytes(decoded(data), 3) == 4 * 640 * 480
-    assert ips._decode_bytes(decoded(partial), 1) == 6 * 640 * 480
+    assert ips._bytes_per_pixel(decoded(data), 3) == 4
+    assert ips._bytes_per_pixel(decoded(partial), 1) == 6
 
 
 def test_les_fotos_de_mobil_mes_grans_hi_caben():
     """50 MP (8192x6144) en HEIC i en JPEG; l'app envia WebP de 2048 px."""
     for fmt, size in (('HEIF', (8192, 6144)), ('JPEG', (8192, 6144)), ('JPEG', (9248, 6936)), ('WEBP', (2048, 2048))):
-        img = SimpleNamespace(format=fmt, mode='RGB', width=size[0], height=size[1], info={'chroma': 420}, layers=3)
-        assert ips._decode_bytes(img, 3) <= ips.IMAGE_MAX_DECODE_BYTES
+        img = SimpleNamespace(format=fmt, mode='RGB', info={'chroma': 420}, layers=3)
+        assert ips._bytes_per_pixel(img, 3) * size[0] * size[1] <= ips.IMAGE_MAX_DECODE_BYTES
 
 
 def test_una_imatge_d_una_sola_fila_massa_llarga_es_rebutja():
