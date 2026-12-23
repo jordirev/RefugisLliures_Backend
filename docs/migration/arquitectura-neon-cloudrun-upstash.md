@@ -143,7 +143,7 @@ El roadmap del Trello demana el mateix: comprovar si ja hi ha un refugi a prop o
 - [ ] L'admin de Django (que ara té models de veritat) només per a usuaris `is_staff` i protegit; valorar posar-lo en un servei o ruta restringida.
 
 ### 4.4 Base de dades
-- [ ] Connexió amb `sslmode=require` (millor `verify-full`).
+- [ ] Connexió amb `sslmode=require` (millor `verify-full` amb `sslrootcert=system`).
 - [ ] **Dos rols de Postgres**: `app` (només DML a les taules del domini) i `migrator` (DDL, només s'utilitza al pas de migració del desplegament).
 - [ ] Contrasenyes llargues i rotades a Secret Manager. Amb el pla Launch no hi ha regles d'IP; si cal, passar a **Scale** i donar a Cloud Run una IP de sortida fixa (Cloud NAT, cost addicional no inclòs a la secció 7).
 - [ ] **Còpia de seguretat independent**: un Cloud Run Job setmanal que fa `pg_dump` xifrat cap a R2, a més del PITR de Neon. Protegeix davant d'un error del proveïdor o d'un compte compromès.

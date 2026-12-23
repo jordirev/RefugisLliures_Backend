@@ -168,11 +168,15 @@ def _postgres_database(url_vars, pooled, atomic_requests):
         # health check): libpq no té cap timeout de connexió per defecte.
         'connect_timeout': 10,
     }
-    sslmode = (parse_qs(parsed.query).get('sslmode') or [None])[0]
+    query = parse_qs(parsed.query)
+    sslmode = (query.get('sslmode') or [None])[0]
     if not sslmode and host not in _LOCAL_DB_HOSTS and not host.endswith('.localhost'):
         sslmode = 'require'
     if sslmode:
         options['sslmode'] = sslmode
+    for name in ('sslrootcert', 'channel_binding'):        # si es perdessin, la connexió seria menys segura sense avís
+        if name in query:
+            options[name] = query[name][0]
     return {
         'ENGINE': 'django.contrib.gis.db.backends.postgis',
         'NAME': db_name,
