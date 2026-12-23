@@ -7,6 +7,8 @@ Model de `experiences` (schema `activity`), docs/design/postgres-schema.md §2.1
   `RunSQL`. Els mitjans d'una experiència són `refuges.refuge_media.experience_id` (FK de `refuges.0002`).
 - `condition` (0-3) és obligatòria i alimenta la mitjana del refugi pels *triggers* `SECURITY DEFINER` de la migració
   (§2.9): l'aplicació no calcula mai la mitjana. `condition_counted_at` també el posa el *trigger*.
+- `visited_on` és el dia que s'hi va anar, si l'autor el diu. Que no sigui futur ho valida el serializer: un `CHECK` no
+  pot dependre del dia d'avui.
 """
 from django.db import models
 from django.db.models import Q
@@ -33,6 +35,7 @@ class Experience(models.Model):
     created_at = models.DateTimeField(db_default=TransactionNow())
     modified_at = models.DateTimeField(db_default=TransactionNow())
     condition = models.SmallIntegerField()
+    visited_on = models.DateField(null=True, blank=True)
     condition_counted_at = models.DateTimeField(db_default=TransactionNow())      # el reescriu el trigger (§2.9)
 
     class Meta:

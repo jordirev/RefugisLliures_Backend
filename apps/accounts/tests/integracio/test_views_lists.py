@@ -3,20 +3,27 @@ Contracte HTTP de `GET/POST /users/{uid}/favorite-refuges/` i `visited-refuges/`
 
 Forma d'una llista (§5.2): `{count, results: [{id, name, region, places, coord: {lat, long}, images_metadata}]}` amb
 `images_metadata` = `[primera foto visible]` o `null`, `places` `null` si no hi ha dada. Ordre: `created_at` (afegit).
-Idempotencia: `INSERT ... ON CONFLICT DO NOTHING`. Nomes el propi usuari (IsSameUser, sense bypass d'admin).
+Idempotencia: `INSERT ... ON CONFLICT` (els visitats conserven la data mes recent). Nomes el propi usuari
+(IsSameUser, sense bypass d'admin).
 """
 import uuid
+from datetime import timedelta
 
 import pytest
 
 from apps.accounts.tests.helpers import (
     FAV, LIST_ITEM_KEYS, MEDIA_ITEM_KEYS, VIS, add_list_row, admin_claims, api_delete, api_get, api_post, list_rows,
     list_refuge_ids, ensure_profile, make_media, make_refuge, make_user, url, user_claims)
+from apps.core.timezone_utils import get_madrid_today
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
 
 KINDS = [FAV, VIS]
+
+
+def item_keys(kind):
+    return LIST_ITEM_KEYS | ({'visited_on'} if kind == VIS else set())
 
 
 @pytest.fixture
@@ -42,7 +49,7 @@ def test_forma_de_cada_element(client, two, kind):
     body = resp.json()
     assert body['count'] == 1 and len(body['results']) == 1
     item = body['results'][0]
-    assert set(item) == LIST_ITEM_KEYS
+    assert set(item) == item_keys(kind)
     assert item['id'] == str(r.pk) and item['name'] == 'Colomers'
     assert (item['region'], item['places']) == ('Pirineus', 12)
     assert item['coord'] == pytest.approx({'lat': 42.6, 'long': 1.0})
@@ -147,7 +154,7 @@ def test_post_afegeix_i_retorna_la_info_del_refugi(client, two, kind):
     resp = api_post(client, url('u1', kind), user_claims('u1'), {'refuge_id': str(r.pk)})
     assert resp.status_code == 200, resp.content
     item = resp.json()
-    assert set(item) == LIST_ITEM_KEYS
+    assert set(item) == item_keys(kind)
     assert item['id'] == str(r.pk) and item['name'] == 'Colomers' and item['places'] == 8
     assert item['images_metadata'][0]['key'] == 'k/p.webp'
     assert list_refuge_ids(kind, 'u1') == [r.pk]
@@ -252,3 +259,41 @@ def test_esborrar_i_tornar_a_afegir_posa_la_data_nova_al_principi(client, two, k
     api_post(client, url('u1', kind), user_claims('u1'), {'refuge_id': str(a.pk)})
     ids = [i['id'] for i in api_get(client, url('u1', kind), user_claims('u1')).json()['results']]
     assert ids == [str(a.pk), str(b.pk)]
+
+
+# =================================== Data de la visita ===================================
+
+def _visit(client, refuge, **body):
+    r = api_post(client, url('u1', VIS), user_claims('u1'), {'refuge_id': str(refuge.pk), **body})
+    assert r.status_code == 200, r.content
+    listed = api_get(client, url('u1', VIS), user_claims('u1')).json()['results']
+    assert [i['visited_on'] for i in listed if i['id'] == str(refuge.pk)] == [r.json()['visited_on']]
+    return r.json()['visited_on']
+
+
+def test_tornar_a_marcar_conserva_la_data_mes_recent(client, two):
+    r = make_refuge()
+    assert _visit(client, r) is None
+    created = list_rows(VIS, 'u1')
+    assert _visit(client, r, visited_on='2024-05-01') == '2024-05-01'
+    assert _visit(client, r, visited_on='2023-12-31') == '2024-05-01'      # una d'anterior no la fa enrere
+    assert _visit(client, r) == _visit(client, r, visited_on=None) == '2024-05-01'
+    assert _visit(client, r, visited_on='2025-01-02') == '2025-01-02'
+    assert list_rows(VIS, 'u1') == created                                 # `created_at` no es mou
+
+
+def test_data_de_la_visita_d_avui_si_i_de_dema_no(client, two):
+    r = make_refuge()
+    today = get_madrid_today()
+    assert _visit(client, r, visited_on=today.isoformat()) == today.isoformat()
+    other = make_refuge(name='B', lat=43)
+    resp = api_post(client, url('u1', VIS), user_claims('u1'),
+                    {'refuge_id': str(other.pk), 'visited_on': (today + timedelta(days=1)).isoformat()})
+    assert resp.status_code == 400 and list(resp.json()['details']) == ['visited_on']
+    assert list_refuge_ids(VIS, 'u1') == [r.pk]
+
+
+def test_els_preferits_ignoren_la_data(client, two):
+    resp = api_post(client, url('u1', FAV), user_claims('u1'),
+                    {'refuge_id': str(make_refuge().pk), 'visited_on': 'no és una data'})
+    assert resp.status_code == 200 and 'visited_on' not in resp.json()

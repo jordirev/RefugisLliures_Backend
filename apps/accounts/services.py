@@ -180,8 +180,18 @@ def remove_favourite(uid: str, refuge_id) -> None:
     _remove(FavouriteRefuge, uid, refuge_id)
 
 
-def add_visited(uid: str, refuge_id) -> uuid.UUID:
-    return _add(VisitedRefuge, uid, refuge_id)
+def add_visited(uid: str, refuge_id, visited_on: Optional[date] = None) -> VisitedRefuge:
+    """
+    Afegeix el refugi als visitats i en retorna la fila. Si ja hi era, es queda la data més recent de les dues
+    (`greatest` ignora els `NULL`: sense data no es perd la que hi havia) i conserva el `created_at` original.
+    """
+    pk = _refuge_pk(refuge_id)
+    with connection.cursor() as cur:
+        cur.execute(
+            'INSERT INTO users.user_visited_refuges AS v (user_uid, refuge_id, visited_on) VALUES (%s, %s, %s) '
+            'ON CONFLICT (user_uid, refuge_id) DO UPDATE SET visited_on = greatest(v.visited_on, EXCLUDED.visited_on) '
+            'RETURNING visited_on', [uid, pk, visited_on])
+        return VisitedRefuge(user_id=uid, refuge_id=pk, visited_on=cur.fetchone()[0])
 
 
 def remove_visited(uid: str, refuge_id) -> None:

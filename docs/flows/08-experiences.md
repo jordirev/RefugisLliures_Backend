@@ -8,14 +8,14 @@
 | Mètode | URL | Vista | Permisos efectius | Body |
 |---|---|---|---|---|
 | GET | `/api/experiences/?refuge_id=X` | `ExperienceListAPIView.get` | IsAuthenticated + HasProfile | — |
-| POST | `/api/experiences/` | `.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed | **JSON** `{refuge_id, comment, condition}` → 201 `{experience}` |
-| PATCH | `/api/experiences/{experience_id}/` | `ExperienceDetailAPIView.patch` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed; **propietat al service** (creador o admin; si no, 403 `not_owner`) | JSON `{comment?, condition?}` → 200 `{experience}` |
+| POST | `/api/experiences/` | `.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed | **JSON** `{refuge_id, comment, condition, visited_on?}` → 201 `{experience}` |
+| PATCH | `/api/experiences/{experience_id}/` | `ExperienceDetailAPIView.patch` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed; **propietat al service** (creador o admin; si no, 403 `not_owner`) | JSON `{comment?, condition?, visited_on?}` → 200 `{experience}` |
 | DELETE | `/api/experiences/{experience_id}/` | `.delete` | IsAuthenticated + HasProfile (**sense** IsNotBlocked/IsAgeConfirmed, D38); propietat al service | — → 200 `{success, message}` |
 
 Els permisos es trien per mètode (`ContentWritePermissionsMixin`, `apps/auth/permissions.py`: `POST`/`PATCH` hi afegeixen `IsNotBlocked` i `IsAgeConfirmed`). Un usuari bloquejat pot llegir i esborrar el que és seu (RGPD), però no crear ni editar **[FET]**. Les vistes només accepten JSON (`parser_classes = [JSONParser]`).
 
 ## Model de dades [FET]
-- `activity.experiences` (`apps/experiences/models.py: Experience`): `id` (uuid v7, `DEFAULT uuidv7()`), `refuge_id` → `refuges.refuges`, `creator_uid` → `users.users`, `comment`, `created_at`, `modified_at`, `condition` (smallint 0–3, **obligatòria**), `condition_counted_at` (el reescriu el trigger). Índexs `experiences_refuge_idx (refuge_id, modified_at DESC, id DESC)` i `experiences_creator_idx (creator_uid, modified_at DESC)`.
+- `activity.experiences` (`apps/experiences/models.py: Experience`): `id` (uuid v7, `DEFAULT uuidv7()`), `refuge_id` → `refuges.refuges`, `creator_uid` → `users.users`, `comment`, `created_at`, `modified_at`, `condition` (smallint 0–3, **obligatòria**), `condition_counted_at` (el reescriu el trigger), `visited_on` (`date`, `NULL` si no se sap). Índexs `experiences_refuge_idx (refuge_id, modified_at DESC, id DESC)` i `experiences_creator_idx (creator_uid, modified_at DESC)`.
 - FK reals (migració `RunSQL`): `experiences_refuge_id_fk` i `experiences_creator_uid_fk`, `ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED`.
 - `CHECK`s (mateixes regles que el serializer): `experiences_comment_ck` = `btrim(comment, ' \t\n\r\f\v') <> '' AND char_length(comment) <= 2000` (D31/D34/D38) i `experiences_condition_ck` = `condition BETWEEN 0 AND 3`.
 - RLS: `exp_select` pública (`true`); `exp_insert` només a nom propi (ni l'admin crea en nom d'un altre); `exp_update` i `exp_delete` pel creador, admin o sistema. Grants `SELECT, INSERT, UPDATE, DELETE` al rol `app`.
@@ -23,9 +23,9 @@ Els permisos es trien per mètode (`ContentWritePermissionsMixin`, `apps/auth/pe
 - **Mitjana de condició del refugi**: la manté el *trigger* `activity.fn_experience_condition()` (vegeu [condition-average](../deep-dives/condition-average.md)). L'aplicació no la calcula mai.
 
 ## JSON de l'experiència
-`experience_to_dict` (`apps/experiences/serializers.py`): `{id, refuge_id, creator_uid, modified_at, comment, condition, images_metadata[]}`. `id`/`refuge_id` són strings UUID; `modified_at` ISO amb el desplaçament de Madrid; `images_metadata` són **MediaItems** (`apps.refuges.serializers.media_to_dict`, URLs prefirmades d'1 h). Respostes: `{"experience": {...}}` (POST 201, PATCH 200) o `{"experiences": [...]}` (GET). El POST retorna `images_metadata: []`.
+`experience_to_dict` (`apps/experiences/serializers.py`): `{id, refuge_id, creator_uid, modified_at, comment, condition, visited_on, images_metadata[]}`. `id`/`refuge_id` són strings UUID; `modified_at` ISO amb el desplaçament de Madrid; `images_metadata` són **MediaItems** (`apps.refuges.serializers.media_to_dict`, URLs prefirmades d'1 h). Respostes: `{"experience": {...}}` (POST 201, PATCH 200) o `{"experiences": [...]}` (GET). El POST retorna `images_metadata: []`.
 
-Validació d'entrada (`ExperienceCreateSerializer`/`ExperienceUpdateSerializer`): `comment` retallat, no buit, ≤ 2000 caràcters, sense NUL; `condition` enter 0–3 (**obligatori a la creació**; a l'update, `0` és un valor vàlid i `None` vol dir «no tocar»); cap camp de l'update té `default=`. `refuge_id` del POST (`RefugeIdField`) no aplica la prohibició de NUL: un valor que no és UUID és un refugi inexistent (404), no una dada invàlida. Un PATCH `{}` és vàlid i només actualitza `modified_at` **[FET]**.
+Validació d'entrada (`ExperienceCreateSerializer`/`ExperienceUpdateSerializer`): `comment` retallat, no buit, ≤ 2000 caràcters, sense NUL; `condition` enter 0–3 (**obligatori a la creació**; a l'update, `0` és un valor vàlid i `None` vol dir «no tocar»); cap camp de l'update té `default=`. `visited_on` (`PastDateField`): `YYYY-MM-DD`, no futura (avui de Madrid); `null` vol dir «no ho sé» i al PATCH esborra la data, i per això el service distingeix «absent» amb `UNCHANGED`. `refuge_id` del POST (`RefugeIdField`) no aplica la prohibició de NUL: un valor que no és UUID és un refugi inexistent (404), no una dada invàlida. Un PATCH `{}` és vàlid i només actualitza `modified_at` **[FET]**.
 
 ## Diagrama — crear l'experiència (JSON) i pujar les fotos per separat
 
@@ -39,9 +39,9 @@ sequenceDiagram
     participant M as apps/uploads (flux 3)
     participant R2 as R2
 
-    C->>V: POST JSON {refuge_id, comment, condition}
+    C->>V: POST JSON {refuge_id, comment, condition, visited_on?}
     V->>V: permisos (IsNotBlocked, IsAgeConfirmed) · serializer (400)
-    V->>SV: create_experience(refuge_id, uid, comment, condition)
+    V->>SV: create_experience(refuge_id, uid, comment, condition, visited_on)
     SV->>DB: refuge_exists (404 «Refuge not found»)
     SV->>DB: savepoint · INSERT experiences · SET CONSTRAINTS … IMMEDIATE
     Note over DB: trigger BEFORE INSERT: vota a la mitjana del refugi (FOR NO KEY UPDATE)
@@ -62,7 +62,7 @@ sequenceDiagram
 ## Passos
 - **Llistar** (`selectors.list_experiences`): **2 consultes** amb qualsevol nombre de files (experiències + `Prefetch('media', to_attr='media_list')`). Ordre `(modified_at, id)` descendent; mitjans de més recent a menys, per `(uploaded_at DESC, key DESC)`. Els mitjans amb `status ≠ visible` només els veuen el seu autor i els admins (`refuges.selectors.media_visible_to` + la RLS de `refuge_media`). La vista comprova abans l'existència del refugi (`refuge_selectors.refuge_exists`; un id no UUID també és 404). Sense cache.
 - **Crear** (`services.create_experience`): existència del refugi → `INSERT` dins de `fk_checked_now` (`apps/core/db_errors.py`: *savepoint* + `SET CONSTRAINTS … IMMEDIATE` de les FK del refugi i del creador) perquè una FK diferida que falla (refugi esborrat entre la lectura i l'`INSERT`) surti com a `IntegrityError` d'aquí (`constraint_name == 'experiences_refuge_id_fk'` → `RefugeNotFound` → 404) i no al `COMMIT` com a 500. Qualsevol altra violació es propaga (500).
-- **Editar** (`services.update_experience`): `get_experience` (404 si no existeix o id no UUID) → `_check_owner` (403 `not_owner`) → `UPDATE` de `comment`/`condition` i sempre `modified_at = TransactionNow()`. Si canvia la `condition`, el trigger `BEFORE UPDATE OF condition` ajusta la mitjana del refugi. La resposta recarrega `modified_at` i torna a llegir els mitjans visibles.
+- **Editar** (`services.update_experience`): `get_experience` (404 si no existeix o id no UUID) → `_check_owner` (403 `not_owner`) → `UPDATE` de `comment`/`condition`/`visited_on` (només els que arriben; `visited_on: null` la buida) i sempre `modified_at = TransactionNow()`. Si canvia la `condition`, el trigger `BEFORE UPDATE OF condition` ajusta la mitjana del refugi. La resposta recarrega els camps canviats i torna a llegir els mitjans visibles.
 - **Esborrar** (`services.delete_experience`): `get_experience` → `_check_owner` → dins `transaction.atomic()`: bloqueja l'experiència (`SELECT … FOR UPDATE`; una confirmació concurrent que hi insereixi un mitjà necessita `KEY SHARE` de la fila i s'espera, així no pot colar-s'hi un mitjà que la cascada esborri sense esborrar-ne el fitxer) → llegeix `key`/`thumb_key` dels mitjans de l'experiència amb `system_context()` (un mitjà amagat d'un altre no és visible per al creador, però la cascada l'esborra igualment i el fitxer no pot quedar orfe) → `DELETE` de l'experiència (la BD cascadeja `refuge_media` i `moderation.upload_intents`; abans se'n llegeixen les claus de `quarantine/`, perquè sense la fila la purga ja no les trobaria) i `delete_files(keys)` a R2. Si R2 llança o informa de `failed` → `MediaStorageError` → es desfà el `DELETE` (500 `{error, error_id}`, es conserven fila i mitjans, D38). Les miniatures i els fitxers de `quarantine/` (menys el d'un intent `moderation_blocked`, que pot ser l'única còpia de l'evidència) s'esborren després amb `delete_best_effort`: si fallen només queda un warning (`Fitxers orfes a R2`). **No toca la mitjana del refugi** (esborrar un vot no el retira). Retorna 200, no 204. En acabar escriu una entrada `media.delete` a l'auditoria per cada mitjà esborrat **[FET]**.
 
 ## Errors

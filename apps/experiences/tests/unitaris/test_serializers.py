@@ -6,7 +6,12 @@ desapareix); regles d'avui + `condition` (§2.15: POST l'exigeix 0-3; PATCH l'ac
 Les regles són les mateixes que els `CHECK` de la BD (CLAUDE.md gotcha 5): comentari no buit i <= 2000, condició 0-3.
 Cap `default=` als serializers d'actualització (gotcha 6).
 """
+from datetime import date, datetime, timedelta, timezone
+from unittest import mock
+
 import pytest
+
+from apps.core.timezone_utils import get_madrid_today
 
 pytestmark = [pytest.mark.serializers, pytest.mark.unit]
 
@@ -105,3 +110,26 @@ def test_update_ignora_camps_que_no_es_poden_editar(S):
     ok, s = valid(S.ExperienceUpdateSerializer, {'comment': 'x', 'refuge_id': 'altre', 'creator_uid': 'h',
                                                 'media_keys': ['k']})
     assert ok and s.validated_data == {'comment': 'x'}
+
+
+# ---------- data de la visita ----------
+
+@pytest.mark.parametrize('name', ['ExperienceCreateSerializer', 'ExperienceUpdateSerializer'])
+def test_visited_on(S, name):
+    cls = getattr(S, name)
+    today = get_madrid_today()
+    for value, expected in (('2025-08-15', date(2025, 8, 15)), (today.isoformat(), today), (None, None)):
+        ok, s = valid(cls, {**OK, 'visited_on': value})
+        assert ok and s.validated_data['visited_on'] == expected
+    assert 'visited_on' not in valid(cls, OK)[1].validated_data
+    for value in ((today + timedelta(days=1)).isoformat(), '2025-02-30', '20250815', '2025-8-5', '2025-08-15T10:00:00',
+                  '15/08/2025', '', 20250815, True, ['2025-08-15'], '٢٠٢٥-٠٨-١٥', '2025-08-15\n'):
+        ok, s = valid(cls, {**OK, 'visited_on': value})
+        assert not ok and set(s.errors) == {'visited_on'}, value
+
+
+def test_avui_es_el_dia_de_madrid(S):
+    """A les 22:30 UTC de l'estiu, a Madrid ja és l'endemà."""
+    with mock.patch('django.utils.timezone.now', return_value=datetime(2026, 7, 1, 22, 30, tzinfo=timezone.utc)):
+        assert valid(S.ExperienceCreateSerializer, {**OK, 'visited_on': '2026-07-02'})[0]
+        assert not valid(S.ExperienceCreateSerializer, {**OK, 'visited_on': '2026-07-03'})[0]

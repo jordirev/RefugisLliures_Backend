@@ -77,7 +77,7 @@ sequenceDiagram
 
     GH->>CMD: python manage.py process_yesterday_visits (PRODUCTION=true)
     CMD->>S: process_yesterday_visits()
-    S->>DB: INSERT users.user_visited_refuges SELECT ... ON CONFLICT DO NOTHING (visites d'ahir)
+    S->>DB: INSERT users.user_visited_refuges SELECT ... ON CONFLICT DO UPDATE visited_on (visites d'ahir)
     CMD->>S: purge_old_visits()
     S->>DB: DELETE visites amb data < avui - 12 mesos
     CMD-->>GH: estadístiques (o CommandError, codi != 0)
@@ -89,7 +89,7 @@ sequenceDiagram
 - **Sortir** (`remove_visitor`): esborra la fila pròpia (200 `Visitant eliminat correctament`). Si era l'última, una crida posterior sobre aquella data dona 404 `Visita no trobada` **[FET]**.
 - **404 o 400** (editar i sortir): si no s'ha tocat cap fila, `selectors.visit_exists` mira a la vista si hi ha algú més apuntat: si n'hi ha, 400 `No estàs registrat a aquesta visita`; si no, 404. A la taula no es pot mirar: la RLS amaga les files dels altres **[FET]**.
 - **Data estricta**: la URL ha de ser exactament `YYYY-MM-DD` (regex + `date.fromisoformat`); altres formats que Python podria acceptar (`20261026`, amb hora...) es rebutgen **[FET]**.
-- **Procés diari** (`process_yesterday_visits`, `apps/visits/management/commands/`): «ahir» sempre amb `get_madrid_today()`, mai al SQL (GOTCHAS #60). Set-based i amb un nombre constant de consultes: una `INSERT ... SELECT ... ON CONFLICT (user_uid, refuge_id) DO NOTHING` a `users.user_visited_refuges` (idempotent, conserva el `created_at`). Amb `--date YYYY-MM-DD` processa un altre dia passat. Les visites **no** s'esborren: les purga `purge_old_visits` quan tenen més de 12 mesos (§8.3, decisió 13; el dia es retalla a l'últim del mes, 29/02 → 28/02). Va tot dins `system_context()` **[FET]**.
+- **Procés diari** (`process_yesterday_visits`, `apps/visits/management/commands/`): «ahir» sempre amb `get_madrid_today()`, mai al SQL (GOTCHAS #60). Set-based i amb un nombre constant de consultes: una `INSERT ... SELECT ... ON CONFLICT (user_uid, refuge_id) DO UPDATE` a `users.user_visited_refuges` (idempotent, conserva el `created_at` i deixa a `visited_on` el dia més recent). Amb `--date YYYY-MM-DD` processa un altre dia passat. Les visites **no** s'esborren: les purga `purge_old_visits` quan tenen més de 12 mesos (§8.3, decisió 13; el dia es retalla a l'últim del mes, 29/02 → 28/02). Va tot dins `system_context()` **[FET]**.
 - **Estadístiques impreses**: `Visites processades` i `Refugis actualitzats` (visites d'ahir: sempre el mateix nombre), `Total visitants afegits` (participants d'aquestes visites) i `Visites antigues purgades` **[FET]**.
 - **Errors del job (D28)**: si el procés o la purga fallen, la comanda fa `raise CommandError(...)` amb un missatge fix (la traça va al log) i surt amb **codi ≠ 0**; abans imprimia l'error i sortia amb 0, i el job de GitHub Actions quedava en verd **[FET]**.
 - Com executar-lo (Actions, manual): [guides/daily-visits-process.md](../guides/daily-visits-process.md).

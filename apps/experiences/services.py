@@ -8,6 +8,7 @@ migració (mai es calcula aquí): `INSERT` vota, un `UPDATE` de `condition` ajus
 mitjans d'una experiència cauen per la FK `ON DELETE CASCADE`; els seus fitxers d'R2 s'esborren dins la mateixa
 transacció (si R2 falla es desfà l'esborrat, com `apps.refuges.services.delete_media`).
 """
+from datetime import date
 from typing import Optional
 
 from django.db import transaction
@@ -24,6 +25,10 @@ from apps.refuges.models import RefugeMedia
 
 from . import selectors
 from .models import Experience
+
+
+# `None` és un valor vàlid de `visited_on` (esborra la data): «no tocar» necessita un valor propi.
+UNCHANGED = object()
 
 
 class RefugeNotFound(Exception):
@@ -50,13 +55,15 @@ _FK_CHECKS = {
 }
 
 
-def create_experience(*, refuge_id, creator_uid: str, comment: str, condition: int) -> Experience:
+def create_experience(*, refuge_id, creator_uid: str, comment: str, condition: int,
+                      visited_on: Optional[date] = None) -> Experience:
     """Crea l'experiència (existència del refugi + `INSERT … RETURNING`); el *trigger* vota a la mitjana del refugi."""
     pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound('Refuge not found')
     with fk_checked_now(_FK_CHECKS):
-        return Experience.objects.create(refuge_id=pk, creator_id=creator_uid, comment=comment, condition=condition)
+        return Experience.objects.create(refuge_id=pk, creator_id=creator_uid, comment=comment, condition=condition,
+                                         visited_on=visited_on)
 
 
 def _check_owner(experience: Experience, actor_uid: Optional[str], is_admin: bool) -> None:
@@ -65,10 +72,12 @@ def _check_owner(experience: Experience, actor_uid: Optional[str], is_admin: boo
 
 
 def update_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool = False,
-                      comment: Optional[str] = None, condition: Optional[int] = None) -> Experience:
+                      comment: Optional[str] = None, condition: Optional[int] = None,
+                      visited_on=UNCHANGED) -> Experience:
     """
-    Edita el comentari i/o la condició (`None` = no tocar; `0` és un valor vàlid). Sempre actualitza `modified_at`
-    (rellotge de la BD). Si canvia la condició, el *trigger* ajusta la mitjana del refugi.
+    Edita el comentari, la condició (`None` = no tocar; `0` és un valor vàlid) i/o `visited_on` (`None` = esborrar la
+    data). Sempre actualitza `modified_at` (rellotge de la BD). Si canvia la condició, el *trigger* ajusta la mitjana
+    del refugi.
     """
     experience = selectors.get_experience(experience_id)
     if experience is None:
@@ -79,13 +88,11 @@ def update_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
         changes['comment'] = comment
     if condition is not None:
         changes['condition'] = condition
+    if visited_on is not UNCHANGED:
+        changes['visited_on'] = visited_on
     if not Experience.objects.filter(pk=experience.pk).update(**changes):       # esborrada alhora
         raise ExperienceNotFound('Experience not found')
-    if comment is not None:
-        experience.comment = comment
-    if condition is not None:
-        experience.condition = condition
-    experience.refresh_from_db(fields=['modified_at'])
+    experience.refresh_from_db(fields=list(changes))
     return experience
 
 

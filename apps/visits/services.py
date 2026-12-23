@@ -170,8 +170,9 @@ def process_yesterday_visits(day: Optional[date] = None) -> dict:
     """
     Passa els participants de les visites de `day` (per defecte ahir, Madrid) a `user_visited_refuges`.
 
-    Set-based: una `INSERT ... SELECT ... ON CONFLICT DO NOTHING` (idempotent, conserva el `created_at` original); el
-    nombre de consultes no depèn del volum. No esborra cap visita (ho fa `purge_old_visits` als 12 mesos).
+    Set-based: una `INSERT ... SELECT ... ON CONFLICT` (idempotent, conserva el `created_at` original i deixa a
+    `visited_on` el dia més recent, com `accounts.services.add_visited`); el nombre de consultes no depèn del volum.
+    No esborra cap visita (ho fa `purge_old_visits` als 12 mesos).
     `processed_visits` i `updated_refuges` = visites del dia; `total_visitors_added` = els seus participants.
     """
     day = day or get_madrid_today() - timedelta(days=1)      # sempre de Madrid, mai calculat al SQL (GOTCHAS #60)
@@ -180,9 +181,10 @@ def process_yesterday_visits(day: Optional[date] = None) -> dict:
                     'WHERE visit_date = %s', [day])
         visits, participants = cur.fetchone()
         cur.execute(
-            'INSERT INTO users.user_visited_refuges (user_uid, refuge_id) '
-            'SELECT user_uid, refuge_id FROM activity.visit_participants WHERE visit_date = %s '
-            'ON CONFLICT (user_uid, refuge_id) DO NOTHING', [day])
+            'INSERT INTO users.user_visited_refuges AS v (user_uid, refuge_id, visited_on) '
+            'SELECT user_uid, refuge_id, visit_date FROM activity.visit_participants WHERE visit_date = %s '
+            'ON CONFLICT (user_uid, refuge_id) DO UPDATE SET visited_on = greatest(v.visited_on, EXCLUDED.visited_on)',
+            [day])
     return {'processed_visits': visits, 'updated_refuges': visits, 'total_visitors_added': participants}
 
 
