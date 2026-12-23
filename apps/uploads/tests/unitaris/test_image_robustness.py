@@ -1,7 +1,10 @@
 """Processament de mitjans: formats i metadades reals que abans es rebutjaven, memòria i moderació fail-closed."""
 import io
+import struct
 import subprocess
+import sys
 import time
+import zlib
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -148,40 +151,88 @@ def test_video_amb_massa_pixels_per_fotograma_no_arriba_a_descodificar_se(monkey
 
 @pytest.fixture
 def ffmpeg_calls(monkeypatch):
-    """`(args, kwargs)` de cada execució d'ffmpeg, que es fa de debò."""
-    calls, run = [], subprocess.run
-    monkeypatch.setattr(ips.subprocess, 'run', lambda args, **kw: calls.append((args, kw)) or run(args, **kw))
+    """`(args, termini)` de cada execució d'ffmpeg, que es fa de debò."""
+    calls, run = [], ips._run
+    monkeypatch.setattr(ips, '_run', lambda args, deadline: calls.append((args, deadline)) or run(args, deadline))
     return calls
 
 
 @pytest.mark.slow
 def test_les_tres_crides_a_ffmpeg_tenen_limit_de_pixels_i_un_sol_termini(ffmpeg_calls):
-    data = make_mp4()
-    ffmpeg_calls.clear()
-    image_processing_service.process(data, 'video/mp4')
-    assert len(ffmpeg_calls) == 3
-    for args, _ in ffmpeg_calls:
-        assert args.index('-max_pixels') < args.index('-i')         # opció d'entrada: abans de descodificar
-        assert args[args.index('-max_pixels') + 1] == '80000000'
-    timeouts = [kwargs['timeout'] for _, kwargs in ffmpeg_calls]
-    assert 10 >= timeouts[0] > timeouts[1] > timeouts[2]            # el que gasta una crida no el té la següent
+    image_processing_service.process(make_mp4(), 'video/mp4')
+    assert len(ffmpeg_calls) == 3 and len({deadline for _, deadline in ffmpeg_calls}) == 1
+    for args, _ in ffmpeg_calls:                                    # opcions d'entrada: abans de descodificar
+        before = args[:args.index('-i')]
+        assert before[before.index('-max_pixels') + 1] == '80000000' and before[before.index('-threads') + 1] == '1'
 
 
-def test_un_ffmpeg_que_supera_el_termini_es_un_error_de_processament():
-    with patch.object(ips.subprocess, 'run', side_effect=subprocess.TimeoutExpired('ffmpeg', 1)):
-        with pytest.raises(MediaRejected) as exc:
-            ips.process_video(b'\x00\x00\x00\x18ftypisom' + b'\x00' * 40)
-    assert exc.value.reason == 'processing_error'
+def python(code):
+    """Ordre que executa `code` en lloc d'ffmpeg."""
+    return [sys.executable, '-I', '-S', '-c', code]
+
+
+def test_un_ffmpeg_que_supera_el_termini_s_atura_i_es_un_error_de_processament():
+    start = time.monotonic()
+    with pytest.raises(MediaRejected) as exc:
+        ips._run(python('import time; time.sleep(60)'), start + 0.2)
+    assert exc.value.reason == 'processing_error' and time.monotonic() - start < 30
+
+
+def test_ffmpeg_no_hereta_els_secrets_del_servei(monkeypatch):
+    monkeypatch.setenv('R2_SECRET_ACCESS_KEY', 'secret')
+    result = ips._run(python('import os; print(*os.environ)'), time.monotonic() + 60)
+    names = {name.upper() for name in result.stdout.decode().split()}
+    assert result.returncode == 0 and 'PATH' in names and not {'R2_SECRET_ACCESS_KEY', 'DATABASE_URL_APP'} & names
+
+
+def test_del_text_d_ffmpeg_nomes_se_n_guarda_el_principi(monkeypatch):
+    """Un error per paquet poden ser centenars de MB: es llegeix tot (si no, el procés s'aturaria) però no es guarda."""
+    monkeypatch.setattr(ips, 'FFMPEG_LOG_MAX_BYTES', 100_000)
+    code = "import sys; sys.stderr.write('a' * 100_000 + 'b' * 900_000); sys.stdout.write('fet')"
+    result = ips._run(python(code), time.monotonic() + 60)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b'fet', b'a' * 100_000)
+
+
+def with_repeated_samples(data, count, size):
+    """MP4 petit amb `count` fotogrames que apunten tots als mateixos `size` bytes."""
+    def box(kind, body):
+        return struct.pack('>I', len(body) + 8) + kind + body
+
+    def rebuild(boxes, offset):
+        out, position = b'', 0
+        tables = {b'stts': struct.pack('>4I', 0, 1, count, 512), b'stsz': struct.pack('>3I', 0, size, count),
+                  b'stsc': struct.pack('>5I', 0, 1, 1, 1, 1),
+                  b'stco': struct.pack('>2I', 0, count) + struct.pack('>I', offset) * count}
+        while position < len(boxes):
+            length, kind = struct.unpack('>I4s', boxes[position:position + 8])
+            body = boxes[position + 8:position + length]
+            if kind in (b'moov', b'trak', b'mdia', b'minf', b'stbl'):
+                body = rebuild(body, offset)
+            if kind not in (b'stss', b'ctts', b'edts'):
+                out += box(kind, tables.get(kind, body))
+            position += length
+        return out
+
+    def find(kind):
+        start = data.index(kind) - 4
+        return data[start:start + int.from_bytes(data[start:start + 4], 'big')]
+
+    ftyp, moov, frame = find(b'ftyp'), find(b'moov'), find(b'mdat')[8:]
+    offset = len(ftyp) + len(rebuild(moov, 0)) + 8
+    return ftyp + rebuild(moov, offset) + box(b'mdat', frame[:size].ljust(size, b'\0'))
 
 
 @pytest.mark.slow
-def test_ffmpeg_no_hereta_els_secrets_del_servei(ffmpeg_calls, monkeypatch):
-    monkeypatch.setenv('R2_SECRET_ACCESS_KEY', 'secret')
-    data = make_mp4()
-    ffmpeg_calls.clear()
-    image_processing_service.process(data, 'video/mp4')
-    assert len(ffmpeg_calls) == 3
-    assert all(set(kwargs['env']) <= {'PATH', 'SYSTEMROOT'} for _, kwargs in ffmpeg_calls)
+def test_un_video_que_creix_en_refer_lo_es_rebutja():
+    """200 kB que apunten 500 vegades als mateixos bytes serien 100 MB publicats (i en memòria)."""
+    data = make_mp4(with_metadata=False)
+    ok = image_processing_service.process(with_repeated_samples(data, 5, 200_000), 'video/mp4')
+    assert ok.size > 1_000_000                                      # el fitxer fabricat és un vídeo vàlid
+    evil = with_repeated_samples(data, 500, 200_000)
+    assert len(evil) < 250_000
+    with pytest.raises(MediaRejected) as exc:
+        image_processing_service.process(evil, 'video/mp4')
+    assert exc.value.reason == 'too_large'
 
 
 # ---------- pòster ----------
@@ -240,12 +291,6 @@ def test_llegir_la_sortida_d_ffmpeg_te_cost_lineal():
     assert time.monotonic() - start < 5                             # triga mil·lisegons
 
 
-def test_la_sortida_d_ffmpeg_es_llegeix_fins_a_un_limit():
-    stderr = b'x' * ips.FFMPEG_LOG_MAX_BYTES + b'\n  Stream #0:0: Video: h264'
-    with patch.object(ips, '_run', return_value=SimpleNamespace(stderr=stderr)):
-        assert ips.probe_video('ffmpeg', 'v.mp4', 0) == (False, None)
-
-
 @pytest.mark.parametrize('line, expected', [
     ('  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p, 1920x1080', True),
     ('  Stream #0:1(eng): Video: vp9 (Profile 0), yuv420p(tv), 640x480', True),
@@ -270,6 +315,56 @@ def test_un_jpeg_amb_massa_passades_es_rebutja_sense_descodificar_lo():
         image_processing_service.process(data, 'image/jpeg')
     assert exc.value.reason == 'too_large'
     opened.assert_not_called()
+
+
+def test_les_passades_no_es_poden_amagar_darrere_d_un_marcador_reservat():
+    """
+    libjpeg se salta un marcador reservat (`FF 02`) entre dues passades, sense longitud. Si se li'n suposés una, els dos
+    bytes següents (`FF DA`) amagarien les passades dels 64 kB que venen després.
+    """
+    data = encoded(scene((640, 480)), 'JPEG', progressive=True, restart_marker_rows=1)
+    last = b'\xff\x02' + data[data.rindex(b'\xff\xda'):-2]
+    assert ips._has_too_many_scans(data[:-2] + last * 40 + b'\xff\xd9')
+    assert not ips._has_too_many_scans(data)
+
+
+# ---------- fitxers fets de trossos diminuts ----------
+
+def png_chunk(kind, body=b''):
+    return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
+
+
+def png_with(chunks, before=b'IDAT'):
+    data = encoded(scene((64, 64)), 'PNG')
+    position = data.index(before) - 4
+    return data[:position] + chunks + data[position:]
+
+
+def many_jpeg_segments():
+    data = encoded(scene((64, 64)), 'JPEG')
+    return data[:2] + b'\xff\xfe\x00\x02' * ips.IMAGE_MAX_READS + data[2:]
+
+
+@pytest.mark.parametrize('make', [
+    many_jpeg_segments, lambda: png_with(png_chunk(b'prVt') * ips.IMAGE_MAX_READS),
+    lambda: png_with(png_chunk(b'prVt') * ips.IMAGE_MAX_READS, before=b'IEND'),
+    lambda: png_with(png_chunk(b'iCCP', b'a\0\0' + zlib.compress(b'\0' * 1_000_000)) * 5)])
+def test_una_imatge_amb_milers_de_segments_es_rebutja(make):
+    """15 MB de segments buits, o de perfils ICC que es descomprimeixen a 1 MB, ocupaven el worker uns 30 s."""
+    with pytest.raises(MediaRejected) as exc:
+        ips._open_image(make())
+    assert exc.value.reason == 'too_large'
+
+
+def test_un_png_amb_molts_blocs_petits_es_publica():
+    """Alguns codificadors escriuen blocs `IDAT` d'uns pocs kB: 5.000 són una imatge gran normal."""
+    data = encoded(scene((640, 480)), 'PNG')
+    start = data.index(b'IDAT') - 4
+    length = int.from_bytes(data[start:start + 4], 'big')
+    body, step = data[start + 8:start + 8 + length], max(1, length // 5000)
+    chunks = b''.join(png_chunk(b'IDAT', body[i:i + step]) for i in range(0, length, step))
+    result = image_processing_service.process(data[:start] + chunks + data[start + 12 + length:], 'image/png')
+    assert (result.width, result.height) == (640, 480)
 
 
 def test_un_jpeg_progressiu_normal_es_publica():
