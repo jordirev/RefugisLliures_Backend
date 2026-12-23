@@ -27,7 +27,7 @@ from apps.core.swagger.error_responses import (
     ERROR_400_INVALID_DATA, ERROR_401_UNAUTHORIZED, ERROR_403_ADMIN_ONLY, ERROR_403_FORBIDDEN,
     ERROR_403_REPORT_FORBIDDEN, ERROR_403_TEXT_REPORT_FORBIDDEN, ERROR_404_MEDIA_NOT_FOUND,
     ERROR_404_REPORT_NOT_FOUND, ERROR_404_TEXT_NOT_FOUND, ERROR_409_ALREADY_REPORTED, ERROR_409_ALREADY_RESOLVED,
-    ERROR_500_INTERNAL_ERROR)
+    ERROR_409_TEXT_RESOLVE, ERROR_500_INTERNAL_ERROR)
 from apps.core.swagger.examples import (
     EXAMPLE_ADMIN_MEDIA_REPORT_RESOLVE_REQUEST, EXAMPLE_ADMIN_MEDIA_REPORT_RESOLVE_RESPONSE,
     EXAMPLE_ADMIN_MEDIA_REPORTS_LIST, EXAMPLE_ADMIN_TEXT_REPORT_RESOLVE_RESPONSE, EXAMPLE_ADMIN_TEXT_REPORTS_LIST,
@@ -50,6 +50,7 @@ ERR_RESOLVE = 'Error de base de dades en resoldre la denúncia'
 ERR_HOLD = "Error en conservar l'evidència a R2"
 ALREADY_REPORTED_MESSAGE = 'Ja has denunciat aquest contingut'
 OWN_MESSAGE = 'No pots denunciar un contingut que has publicat tu'
+MEDIA_REVIEW_MESSAGE = "Abans cal resoldre la denúncia d'abús de menors d'una foto d'aquesta experiència"
 ERR_NOTICES = 'Error de base de dades en obtenir els avisos de moderació'
 
 
@@ -123,8 +124,8 @@ class TextReportsAPIView(APIView):
             "Denuncia el text d'una experiència, un dubte o una resposta (`content_type` + `content_id`), amb els "
             "mateixos motius que un mitjà. `details` és obligatori si `reason` = other (≤ 1000 caràcters). La denúncia "
             "no oculta el text: el revisa un moderador.\n\n"
-            "403 own_content si és un text teu · 409 already_reported si ja l'havies denunciat · 404 not_found si no "
-            "existeix.\n\n"
+            "403 own_content si és un text teu · 409 already_reported si ja l'havies denunciat i no ha canviat · 404 "
+            "not_found si no existeix.\n\n"
             f"Exemple de petició: `{json.dumps(EXAMPLE_TEXT_REPORT_REQUEST, ensure_ascii=False)}`"
         ),
         request_body=TextReportCreateSerializer,
@@ -223,8 +224,8 @@ class AdminTextReportsAPIView(_AdminReportsAPIView):
         tags=['Media Moderation'],
         operation_description=(
             "Llista les denúncies de textos (prioritat alta primer, després per data). `text` és el que es va "
-            "denunciar i `current_text`, el d'ara (`null` si ja no existeix). `reporter_uid` és `unknown` si el "
-            "denunciant ha esborrat el compte.\n\n"
+            "denunciar; `current_text`, el d'ara (`null` si ja no existeix), i `removed_text`, el que es va retirar. "
+            "`reporter_uid` és `unknown` si el denunciant ha esborrat el compte.\n\n"
             "Requereix ser administrador."
         ),
         manual_parameters=[
@@ -262,6 +263,8 @@ class _AdminReportDetailAPIView(APIView):
         except services.AlreadyResolved:
             return Response(coded_error('already_resolved', 'La denúncia ja està resolta'),
                             status=status.HTTP_409_CONFLICT)
+        except services.MediaReviewPending:
+            return Response(coded_error('media_review_pending', MEDIA_REVIEW_MESSAGE), status=status.HTTP_409_CONFLICT)
         except services.EvidenceHoldError as exc:
             return server_error(ERR_HOLD, exc, logger=logger)
         except Exception as exc:
@@ -314,6 +317,8 @@ class AdminTextReportDetailAPIView(_AdminReportDetailAPIView):
             "experiència, les fotos\n"
             "- remove_and_strike: el mateix + 1 strike; amb 3 strikes o child_sexual_abuse → user.is_blocked = true\n\n"
             "`statement` és la declaració de motius que rep l'autor (art. 17 DSA).\n\n"
+            "409 media_review_pending: una foto de l'experiència té una denúncia child_sexual_abuse pendent, que s'ha "
+            "de resoldre abans.\n\n"
             "Requereix ser administrador.\n\n"
             f"Exemple de petició: `{json.dumps(EXAMPLE_ADMIN_MEDIA_REPORT_RESOLVE_REQUEST, ensure_ascii=False)}`"
         ),
@@ -325,7 +330,7 @@ class AdminTextReportDetailAPIView(_AdminReportDetailAPIView):
             401: ERROR_401_UNAUTHORIZED,
             403: ERROR_403_ADMIN_ONLY,
             404: ERROR_404_REPORT_NOT_FOUND,
-            409: ERROR_409_ALREADY_RESOLVED,
+            409: ERROR_409_TEXT_RESOLVE,
             500: ERROR_500_INTERNAL_ERROR,
         },
     )

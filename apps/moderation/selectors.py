@@ -60,7 +60,7 @@ def list_reports(status: str) -> List[SimpleNamespace]:
 _LIST_TEXT_SQL = """
 SELECT r.id, r.content_type, r.content_id, r.content_text, r.refuge_id, r.reporter_uid, r.reason, r.details,
        r.media_creator_uid, r.status, r.priority, r.created_at, r.resolved_at, r.resolved_by, r.action, r.statement,
-       r.source, f.name, coalesce(e.comment, d.message, a.message)
+       r.source, r.removed_text, f.name, coalesce(e.comment, d.message, a.message)
   FROM moderation.media_reports r
   LEFT JOIN refuges.refuges f ON f.id = r.refuge_id
   LEFT JOIN activity.experiences e ON r.content_type = 'experience' AND e.id = r.content_id
@@ -70,7 +70,7 @@ SELECT r.id, r.content_type, r.content_id, r.content_text, r.refuge_id, r.report
  ORDER BY r.priority, r.created_at, r.id"""
 _TEXT_COLUMNS = ('pk', 'content_type', 'content_id', 'content_text', 'refuge_id', 'reporter_id', 'reason', 'details',
                  'media_creator_id', 'status', 'priority', 'created_at', 'resolved_at', 'resolved_by_id', 'action',
-                 'statement', 'source', 'refuge_name', 'current_text')
+                 'statement', 'source', 'removed_text', 'refuge_name', 'current_text')
 
 
 def list_text_reports(status: str) -> List[SimpleNamespace]:

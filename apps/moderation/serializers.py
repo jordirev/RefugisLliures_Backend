@@ -106,10 +106,11 @@ def report_row_to_dict(report, presign) -> dict:
 
 
 def text_report_to_dict(report) -> dict:
-    """Forma de l'API de la denúncia d'un text (instància o fila de `list_text_reports`); `text`, el denunciat."""
+    """Forma de l'API de la denúncia d'un text (instància o fila de `list_text_reports`)."""
     return {
         'id': str(report.pk), 'content_type': report.content_type, 'content_id': str(report.content_id),
-        'text': report.content_text, 'refuge_id': str(report.refuge_id) if report.refuge_id else None,
+        'text': report.content_text, 'removed_text': report.removed_text,
+        'refuge_id': str(report.refuge_id) if report.refuge_id else None,
         'reporter_uid': reporter_uid_of(report.source, report.reporter_id), 'reason': report.reason,
         'details': report.details, 'content_creator_uid': report.media_creator_id, 'status': report.status,
         'priority': report.priority, 'created_at': isoformat_madrid(report.created_at),

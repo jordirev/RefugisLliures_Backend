@@ -265,6 +265,8 @@ CREATE FUNCTION users.fn_users_detach_legal_hold() RETURNS trigger
 BEGIN
   DELETE FROM moderation.media_reports                                    -- textos denunciats (moderation.0003)
    WHERE media_creator_uid = OLD.uid AND content_type <> 'media' AND NOT legal_hold;
+  UPDATE moderation.media_reports SET content_text = ''
+   WHERE media_creator_uid = OLD.uid AND content_type <> 'media' AND action = 'dismiss';
   UPDATE moderation.media_reports SET reporter_uid = NULL, anonymized_at = now()
    WHERE reporter_uid = OLD.uid AND legal_hold;
   UPDATE audit.audit_logs SET actor_uid = NULL   WHERE actor_uid = OLD.uid   AND legal_hold;
@@ -1019,6 +1021,7 @@ Denúncies de mitjans i de textos (DSA art. 16; els textos, a la migració `mode
 | `media_key` | `varchar(500)` | SÍ | — | només als mitjans; **sense FK** (pot ser `moderation-hold/...` o un mitjà ja esborrat) |
 | `content_id` | `uuid` | SÍ | — | només als textos; **sense FK** (retirar un text és esborrar-lo) |
 | `content_text` | `text` | SÍ | — | només als textos: còpia del moment de la denúncia |
+| `removed_text` | `text` | SÍ | — | només als textos: còpia del moment de retirar-lo |
 | `reporter_uid` | `varchar(128)` | SÍ | — | FK → `users.users` **`CASCADE`**. `NULL` ⇔ `source='automatic'` (abans `'system'`) **o** denúncia amb `legal_hold` anonimitzada en esborrar el denunciant (`anonymized_at`) |
 | `reason` | `varchar(32)` | NO | — | 16 motius (§3) |
 | `details` | `text` | SÍ | — | ≤ 1000 |
@@ -1036,7 +1039,7 @@ Denúncies de mitjans i de textos (DSA art. 16; els textos, a la migració `mode
 
 Restriccions (nom `media_reports_*`):
 - **Unicitat**: `media_reports_unique_reporter_uq` — `UNIQUE (refuge_id, media_key, reporter_uid) WHERE reporter_uid IS NOT NULL` (**una denúncia per (refugi, mitjà, denunciant)**; el 409 «already_reported» és un `IntegrityError` d'aquesta restricció) i `media_reports_unique_auto_uq` — `UNIQUE NULLS NOT DISTINCT (refuge_id, media_key) WHERE source = 'automatic' AND status = 'pending'` (una automàtica **pendent** per mitjà: una de resolta no impedeix que el mitjà torni a la cua, §8.4; `moderation.0002`; `UniqueConstraint(..., condition=Q(...), nulls_distinct=False)`, PG ≥ 15). Les denúncies desvinculades (`reporter_uid IS NULL`, `source='user'`) queden **fora** d'ambdues perquè dues d'anonimitzades sobre el mateix mitjà no col·lisionin.
-- `media_reports_unique_text_uq`: `UNIQUE (content_type, content_id, reporter_uid) WHERE content_id IS NOT NULL AND reporter_uid IS NOT NULL` (el mateix 409 per als textos).
+- `media_reports_unique_text_uq`: `UNIQUE (content_type, content_id, reporter_uid) WHERE content_id IS NOT NULL AND reporter_uid IS NOT NULL AND status = 'pending'` (el mateix 409 per als textos; si el text no ha canviat des d'una de resolta, el 409 el dona el servei).
 - `media_reports_content_ck`: `media` té `media_key` i cap camp de text; un text, `content_id` i `content_text` i cap `media_key`.
 - `reason IN (…16…)`; `status`, `priority`, `action`, `source` amb els seus `IN`.
 - `media_reports_other_details_ck`: `reason <> 'other' OR (details IS NOT NULL AND btrim(details) <> '')`; `details IS NULL OR char_length(details) <= 1000`.
@@ -2167,6 +2170,7 @@ classDiagram
             varchar500 media_key
             uuid content_id
             text content_text
+            text removed_text
             varchar128 reporter_uid FK
             varchar32 reason NN
             text details

@@ -39,13 +39,13 @@ PATCH /api/admin/media-reports/{id}/  {action: dismiss|remove|remove_and_strike,
 POST /api/text-reports/  {content_type: experience|doubt|answer, content_id, reason, details?}
   → 201 {id, content_type, content_id, refuge_id, reason, details, status, priority, created_at}
   · 400 dades invàlides · 403 own_content · 403 age_not_confirmed / user_blocked / profile_required
-  · 404 not_found (inexistent, id no UUID o d'un altre tipus) · 409 already_reported
+  · 404 not_found (inexistent, id no UUID o d'un altre tipus) · 409 already_reported (pendent, o ja resolta i el text no ha canviat)
 GET   /api/admin/text-reports/?status=pending|resolved
-  → 200 {count, reports:[{id, content_type, content_id, text, current_text, refuge_id, refuge_name, reporter_uid,
+  → 200 {count, reports:[{id, content_type, content_id, text, current_text, removed_text, refuge_id, refuge_name, reporter_uid,
         content_creator_uid, reason, details, status, priority, created_at, resolved_at, resolved_by, action, statement}]}
 PATCH /api/admin/text-reports/{id}/  {action: dismiss|remove|remove_and_strike, statement}
   → 200 {report (sense current_text ni refuge_name), resolved_report_ids, content_removed, strikes, user_blocked}
-  · 404 `Report not found` (també si és la d'un mitjà) · 409 already_resolved · 500 si R2 falla
+  · 404 `Report not found` (també si és la d'un mitjà) · 409 already_resolved · 409 media_review_pending · 500 si R2 falla
 GET   /api/users/{uid}/moderation-notices/  → 200 {notices:[{id, uid, type, statement, created_at, refuge_id,
         content_type, content_id, media_key, reason, action, report_id, automated, strikes, redress}]}   (més recents primer; 403 si uid ≠ propi)
 POST  /api/users/  + birth_date (YYYY-MM-DD, opcional) → 403 underage si < 16
@@ -58,10 +58,12 @@ Errors amb codi: `{"error": "<codi>", "code": "<codi>", "message": "<text>"}`. E
 ### Textos (experiències, dubtes i respostes)
 - Comparteixen taula, motius, decisions, *strikes* i avisos amb els mitjans, però tenen rutes i cua pròpies: la dels mitjans no canvia. A l'avís, `content_type` (`media`, `experience`, `doubt` o `answer`) diu de què parla; `content_id` és `null` als mitjans i `media_key`, als textos.
 - **Una denúncia no oculta mai el text**: ni pel motiu ni pel nombre de denunciants (els textos no tenen estat). Els motius greus només donen `priority=high`, que els posa primer a la cua.
-- `text` és una còpia del moment de la denúncia: l'autor pot editar l'experiència o esborrar-la, i el moderador ha de veure què es va denunciar. `current_text` és el d'ara, o `null` si ja no existeix.
+- `text` és una còpia del moment de la denúncia: l'autor pot editar l'experiència o esborrar-la, i el moderador ha de veure què es va denunciar. `current_text` és el d'ara, o `null` si ja no existeix, i `removed_text`, el que es va retirar (`null` si es va descartar o ja no existia).
 - `dismiss` no canvia res i no avisa l'autor. `remove` i `remove_and_strike` **esborren** el text: amb un dubte o una resposta cauen també les respostes que en pengen, encara que siguin d'altres persones (sense avís per a elles), i amb una experiència, les fotos. El vot de l'experiència a la condició del refugi no canvia, com quan l'esborra l'autor.
-- Amb `child_sexual_abuse` en alguna denúncia, retirar el text bloqueja l'autor (`csam_confirmed`), la denúncia passa a `legal_hold` amb el text i les fotos de l'experiència es copien a `moderation-hold/` abans d'esborrar-les. Una foto amb una denúncia pendent d'aquest motiu també s'hi copia, sigui quin sigui el motiu de la del text.
-- En esborrar l'autor, les denúncies dels seus textos s'esborren (porten una còpia del text), tret de les `legal_hold`.
+- Amb `child_sexual_abuse` en alguna denúncia, retirar el text bloqueja l'autor (`csam_confirmed`), la denúncia passa a `legal_hold` amb el text i les fotos de l'experiència es copien a `moderation-hold/` abans d'esborrar-les. Si una foto de l'experiència té una denúncia pendent d'aquest motiu, el text no es pot retirar fins que es resolgui (409 `media_review_pending`): sense la foto, ningú la podria revisar.
+- En esborrar l'autor, les denúncies dels seus textos s'esborren (porten una còpia del text), tret de les `legal_hold`; d'aquestes, les descartades es queden sense el text.
+- Un mateix usuari no pot tenir dues denúncies pendents del mateix text. Si la primera es va descartar, només el pot tornar a denunciar quan l'autor l'ha canviat.
+- **Concurrència**: denunciar i resoldre un text comparteixen un *advisory lock* (`app` no pot bloquejar la fila d'un dubte o una resposta). En retirar una experiència es bloquegen, per aquest ordre, l'experiència, les fotos, les denúncies i l'usuari, com a `resolve_report`.
 
 ### Motius (`REPORT_REASONS`, `apps/moderation/models.py`)
 `child_sexual_abuse`, `child_endangerment`, `sexual_nonconsensual`, `violence_gore`, `terrorism_extremism`, `hate_speech`, `harassment_bullying`, `animal_cruelty`, `self_harm`, `illegal_goods`, `my_image`, `privacy_personal_data`, `intellectual_property`, `fraud_scam_spam`, `misleading_irrelevant`, `other`.

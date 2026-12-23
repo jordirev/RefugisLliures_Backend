@@ -392,6 +392,12 @@ ERROR_409_ALREADY_REPORTED = openapi.Response(
     examples={"application/json": _coded('already_reported', "Ja has denunciat aquest contingut")}
 )
 
+ERROR_409_TEXT_RESOLVE = openapi.Response(
+    description="already_resolved | media_review_pending (abans cal resoldre la denúncia d'una foto de l'experiència)",
+    schema=ERROR_SCHEMA_CODED,
+    examples={"application/json": _coded('already_resolved', "La denúncia ja està resolta")}
+)
+
 ERROR_409_ALREADY_RESOLVED = openapi.Response(
     description="La denúncia ja està resolta",
     schema=ERROR_SCHEMA_CODED,

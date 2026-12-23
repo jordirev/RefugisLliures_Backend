@@ -28,7 +28,8 @@ CLEANUP = [
     # `media_key`: una denúncia `legal_hold` sobreviu a l'esborrat de l'usuari i del refugi, que queden a NULL.
     ('moderation.media_reports',
      f'starts_with(id::text, %(id)s) OR {OF_SEED_REFUGE} OR starts_with(reporter_uid, %(uid)s) '
-     f'OR starts_with(media_creator_uid, %(uid)s) OR {mentions_seed_refuge("media_key")}'),
+     f'OR starts_with(media_creator_uid, %(uid)s) OR {mentions_seed_refuge("media_key")} '
+     'OR starts_with(content_id::text, %(id)s)'),
     ('moderation.moderation_hash_blocklist', f"source = '{HASH_SOURCE}'"),
 ]
 

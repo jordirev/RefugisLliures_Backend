@@ -18,7 +18,7 @@ import logging
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Count
 from django.db.models.functions import Now
 
@@ -32,6 +32,7 @@ from apps.core.rls import system_context
 from apps.core.timezone_utils import isoformat_madrid
 from apps.doubts.models import Answer, Doubt
 from apps.experiences import services as experience_services
+from apps.experiences.models import Experience
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import MediaStatus, RefugeMedia
 
@@ -77,6 +78,10 @@ class OwnText(Exception):
 
 class AlreadyReported(Exception):
     """El denunciant ja havia denunciat aquest contingut."""
+
+
+class MediaReviewPending(Exception):
+    """Una foto de l'experiència té una denúncia CSAM pendent: s'ha de resoldre abans d'esborrar l'experiència."""
 
 
 class ReportNotFound(Exception):
@@ -174,19 +179,37 @@ _TEXT_FK_CHECKS = {
 }
 
 
+def _lock_text(content_type: str, content_id) -> None:
+    """
+    Serialitza denunciar i resoldre un mateix text fins al `COMMIT`: una denúncia en curs entra a la decisió o ja no
+    troba el text. No es bloqueja la fila perquè `app` no té `UPDATE` sobre els dubtes ni les respostes.
+    """
+    with connection.cursor() as cur:
+        cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
+                    [f'text-report:{content_type}:{content_id}'])
+
+
 def create_text_report(*, reporter_uid: str, content_type: str, content_id, reason: str,
                        details: Optional[str] = None) -> Dict[str, Any]:
     """
     Crea la denúncia d'un text (`content_type` de `TEXT_TYPES`) i en guarda una còpia. No l'oculta. Retorna el
-    diccionari de la resposta de l'API.
+    diccionari de la resposta de l'API. Si ja se n'ha resolt una del mateix denunciant, només se n'accepta una altra
+    quan l'autor ha canviat el text.
 
     Raises: `TextNotFound`, `OwnText`, `AlreadyReported`.
     """
-    text = selectors.get_text(content_type, content_id)
+    text_pk = parse_uuid(content_id)
+    if text_pk is None:
+        raise TextNotFound()
+    _lock_text(content_type, text_pk)
+    text = selectors.get_text(content_type, text_pk)
     if text is None:
         raise TextNotFound()
     if text.creator_uid == reporter_uid:
         raise OwnText()
+    if MediaReport.objects.filter(content_type=content_type, content_id=text.id, reporter_id=reporter_uid,
+                                  content_text=text.text).exists():
+        raise AlreadyReported()
     with fk_checked_now(_TEXT_FK_CHECKS):
         report = _insert_report(
             content_type=content_type, content_id=text.id, content_text=text.text, refuge_id=text.refuge_id,
@@ -269,12 +292,16 @@ def _sanction(report: MediaReport, *, action: str, statement: str, is_csam: bool
 
 
 def _close_reports(report: MediaReport, related: List[MediaReport], *, action: str, statement: str, is_csam: bool,
-                   admin_uid: str) -> MediaReport:
+                   admin_uid: str, removed_text: Optional[str] = None) -> MediaReport:
     """Tanca totes les denúncies `related` amb la mateixa decisió, ho audita i retorna `report` rellegida."""
     changes = dict(status=ReportStatus.RESOLVED, resolved_at=Now(), resolved_by_id=admin_uid, action=action,
                    statement=statement)
-    if is_csam and action != ReportAction.DISMISS:      # descartada: les germanes corrents no es retenen 5 anys
-        changes['legal_hold'] = True
+    if action != ReportAction.DISMISS:
+        changes['removed_text'] = removed_text
+        if is_csam:                                     # descartada: les germanes corrents no es retenen 5 anys
+            changes['legal_hold'] = True
+    elif report.content_type != ContentType.MEDIA and not report.media_creator_id:
+        changes['content_text'] = ''                    # l'autor ha esborrat el compte: com fa el *trigger*
     MediaReport.objects.filter(pk__in=[r.pk for r in related]).update(**changes)
     audit.audit_log_service.log(admin_uid, audit.ACTION_MODERATION_RESOLVE, report.content_type,
                                 report.media_key or str(report.content_id),
@@ -287,12 +314,14 @@ def _hold_media(media_key: str, thumb_key: Optional[str]) -> List[str]:
     """
     Retenció CSAM: copia el fitxer i la miniatura a `moderation-hold/`. Retorna les claus originals, que s'esborren d'R2
     (`_delete_originals`) a l'ÚLTIM pas de la transacció: si la BD falla després, els originals encara hi són.
-    Si una còpia falla, `EvidenceHoldError`.
+    Si una còpia falla, `EvidenceHoldError`, tret que ja hi sigui d'un intent anterior que es va desfer després
+    d'esborrar l'original (les claus són úniques i els fitxers no canvien mai).
     """
     keys = [k for k in (media_key, thumb_key) if k]
     service = r2_media_service.get_refugi_media_service()
     for key in keys:
-        if not service.copy_object(key, r2_media_service.moderation_hold_key(key)):
+        hold_key = r2_media_service.moderation_hold_key(key)
+        if not service.copy_object(key, hold_key) and service.head_object(hold_key) is None:
             raise EvidenceHoldError()
     return keys
 
@@ -358,20 +387,27 @@ def resolve_report(*, report_id, action: str, statement: str, admin_uid: str) ->
     }
 
 
-def _remove_text(report: MediaReport, *, is_csam: bool, admin_uid: str) -> bool:
+def _lock_photos(report: MediaReport) -> List[Tuple[str, Optional[str]]]:
+    """
+    Bloqueja l'experiència i les seves fotos, i en retorna `(key, thumb_key)`. Va abans que les denúncies i l'usuari,
+    el mateix ordre que `resolve_report` (cap interbloqueig), i fins al `COMMIT` no s'hi pot afegir ni denunciar cap
+    foto: la que caigués amb l'experiència sense còpia seria evidència perduda.
+    """
+    if report.content_type != ContentType.EXPERIENCE:
+        return []
+    list(Experience.objects.select_for_update().filter(pk=report.content_id).values_list('pk'))
+    return list(RefugeMedia.objects.select_for_update().filter(experience_id=report.content_id).order_by('key')
+                .values_list('key', 'thumb_key'))
+
+
+def _remove_text(report: MediaReport, *, admin_uid: str) -> bool:
     """
     Esborra el text denunciat; `False` si ja no existia. Amb un dubte o una resposta en cauen també les respostes, i amb
-    una experiència, les fotos: les que són o poden ser evidència de CSAM es copien abans a `moderation-hold/`.
+    una experiència, les fotos.
     """
     if report.content_type != ContentType.EXPERIENCE:
         model = Doubt if report.content_type == ContentType.DOUBT else Answer
         return bool(model.objects.filter(pk=report.content_id).delete()[0])
-    photos = RefugeMedia.objects.filter(experience_id=report.content_id)
-    if not is_csam:
-        photos = photos.filter(key__in=MediaReport.objects.filter(
-            reason=CSAM_REASON, status=ReportStatus.PENDING, media_key__isnull=False).values('media_key'))
-    for key, thumb_key in photos.values_list('key', 'thumb_key'):
-        _hold_media(key, thumb_key)
     try:
         experience_services.delete_experience(experience_id=report.content_id, actor_uid=admin_uid, is_admin=True)
     except experience_services.ExperienceNotFound:
@@ -382,23 +418,36 @@ def _remove_text(report: MediaReport, *, is_csam: bool, admin_uid: str) -> bool:
 def resolve_text_report(*, report_id, action: str, statement: str, admin_uid: str) -> Dict[str, Any]:
     """
     Com `resolve_report`, per a la denúncia d'un text i TOTES les pendents del mateix text. `dismiss` no canvia res ni
-    avisa l'autor (el text no s'havia ocultat); `remove` i `remove_and_strike` l'esborren, i si alguna denúncia és
-    `child_sexual_abuse` l'usuari es bloqueja i la denúncia, amb el text, passa a `legal_hold`.
+    avisa l'autor (el text no s'havia ocultat); `remove` i `remove_and_strike` l'esborren, i les denúncies en conserven
+    la versió retirada (`removed_text`). Si alguna denúncia és `child_sexual_abuse`, l'usuari es bloqueja, les denúncies
+    passen a `legal_hold` i les fotos de l'experiència es copien abans a `moderation-hold/`.
 
-    Raises: `ReportNotFound`, `AlreadyResolved`, `EvidenceHoldError`, `experiences.services.MediaStorageError`.
+    Raises: `ReportNotFound`, `AlreadyResolved`, `MediaReviewPending`, `EvidenceHoldError`,
+    `experiences.services.MediaStorageError`.
     """
     report = _open_report(report_id, TEXT_TYPES)
+    remove = action != ReportAction.DISMISS
     with transaction.atomic():
+        _lock_text(report.content_type, report.content_id)
+        photos = _lock_photos(report) if remove else []
         related = _lock_related(report)
         is_csam = any(r.reason == CSAM_REASON for r in related)
+        # Sense la foto, qui l'ha de revisar ja no la podria veure.
+        if photos and MediaReport.objects.filter(reason=CSAM_REASON, status=ReportStatus.PENDING,
+                                                 media_key__in=[key for key, _ in photos]).exists():
+            raise MediaReviewPending()
+        text = selectors.get_text(report.content_type, report.content_id) if remove else None
         removed, strikes, user_blocked = False, None, False
-        if action != ReportAction.DISMISS:
+        if remove:
             strikes, user_blocked = _sanction(report, action=action, statement=statement, is_csam=is_csam,
                                               admin_uid=admin_uid)
         resolved = _close_reports(report, related, action=action, statement=statement, is_csam=is_csam,
-                                  admin_uid=admin_uid)
-        if action != ReportAction.DISMISS:              # l'últim: esborra fitxers d'R2, que no es poden desfer
-            removed = _remove_text(report, is_csam=is_csam, admin_uid=admin_uid)
+                                  admin_uid=admin_uid, removed_text=text.text if text else None)
+        if remove:                                      # l'últim: esborra fitxers d'R2, que no es poden desfer
+            if is_csam:
+                for key, thumb_key in photos:
+                    _hold_media(key, thumb_key)
+            removed = _remove_text(report, admin_uid=admin_uid)
     return {
         'report': text_report_to_dict(resolved),
         'resolved_report_ids': [str(r.pk) for r in related],

@@ -445,6 +445,7 @@ EXAMPLE_ADMIN_TEXT_REPORTS_LIST = {
             'content_type': 'doubt',
             'content_id': '019b1c2d-3e4f-7a5b-8c6d-7e8f9a0b1c2d',
             'text': 'Text denunciat',
+            'removed_text': None,
             'current_text': 'Text denunciat',
             'refuge_id': '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000',
             'refuge_name': 'Refugi de Colomers',
@@ -467,7 +468,7 @@ EXAMPLE_ADMIN_TEXT_REPORT_RESOLVE_RESPONSE = {
     'report': dict({k: v for k, v in EXAMPLE_ADMIN_TEXT_REPORTS_LIST['reports'][0].items()
                     if k not in ('current_text', 'refuge_name')},
                    status='resolved', resolved_at='2026-12-10T12:00:00+01:00', resolved_by='uid_admin', action='remove',
-                   statement='El text insulta una altra persona.'),
+                   removed_text='Text denunciat', statement='El text insulta una altra persona.'),
     'resolved_report_ids': ['019b1c30-0a1b-7c2d-9e3f-4a5b6c7d8e9f'],
     'content_removed': True,
     'strikes': None,

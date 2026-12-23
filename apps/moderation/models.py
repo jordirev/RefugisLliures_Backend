@@ -4,7 +4,8 @@ Models de `moderation` (schema `moderation`), docs/design/postgres-schema.md §2
 - `MediaReport` (`media_reports`): denúncia d'un mitjà o d'un text (DSA art. 16). L'`id` és un UUID v7 opac; la unicitat
   «una denúncia per (contingut, denunciant)» és una restricció (`UNIQUE`), no un id determinista. El contingut és
   `media_key` si `content_type` és `media`; si és un text (experiència, dubte o resposta), `content_id` i
-  `content_text`, el text tal com era en denunciar-lo: l'autor el pot editar i, si es retira, s'esborra de la taula.
+  `content_text`, el text tal com era en denunciar-lo, i `removed_text`, tal com era en retirar-lo: l'autor el pot
+  editar i, si es retira, s'esborra de la taula.
 - `ModerationNotice` (`moderation_notices`): declaració de motius adreçada a un usuari (DSA art. 17). Immutable.
 - `HashBlocklistEntry` (`moderation_hash_blocklist`): hashes prohibits (CSAM). **L'aplicació no la llegeix ni l'escriu**
   (el rol `app` no hi té cap privilegi): només `moderation.fn_hash_match`; s'alimenta amb `load_hash_blocklist`.
@@ -121,6 +122,7 @@ class MediaReport(models.Model):
     media_key = models.CharField(max_length=500, null=True, blank=True)     # sense FK: pot ser `moderation-hold/...`
     content_id = models.UUIDField(null=True, blank=True)                    # sense FK: el text pot ja no existir
     content_text = models.TextField(null=True, blank=True)
+    removed_text = models.TextField(null=True, blank=True)
     # `NULL` ⇔ automàtica o `legal_hold` anonimitzada en esborrar el denunciant (`anonymized_at`).
     reporter = models.ForeignKey(
         UserAccount, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
@@ -150,7 +152,7 @@ class MediaReport(models.Model):
             models.CheckConstraint(condition=Q(reason__in=ReportReason.values), name='media_reports_reason_ck'),
             models.CheckConstraint(
                 condition=Q(content_type=ContentType.MEDIA, media_key__isnull=False, content_id__isnull=True,
-                            content_text__isnull=True)
+                            content_text__isnull=True, removed_text__isnull=True)
                 | Q(content_type__in=TEXT_TYPES, media_key__isnull=True, content_id__isnull=False,
                     content_text__isnull=False),
                 name='media_reports_content_ck'),
@@ -189,9 +191,10 @@ class MediaReport(models.Model):
             # Una denúncia per (refugi, mitjà, denunciant); el 409 `already_reported` surt d'aquesta restricció.
             models.UniqueConstraint(fields=['refuge', 'media_key', 'reporter'], condition=Q(reporter__isnull=False),
                                     name='media_reports_unique_reporter_uq'),
-            # El mateix per als textos: amb `media_key` NULL, la restricció d'abans no en compara cap.
+            # Als textos, una de pendent: si l'autor el canvia després de la decisió, es pot tornar a denunciar.
             models.UniqueConstraint(fields=['content_type', 'content_id', 'reporter'],
-                                    condition=Q(content_id__isnull=False, reporter__isnull=False),
+                                    condition=Q(content_id__isnull=False, reporter__isnull=False,
+                                                status=ReportStatus.PENDING),
                                     name='media_reports_unique_text_uq'),
             # Una automàtica pendent per mitjà (també amb `refuge_id` NULL: avatars). Una de resolta no compta: el
             # mitjà pot tornar a la cua.

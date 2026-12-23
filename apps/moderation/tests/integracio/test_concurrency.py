@@ -6,6 +6,7 @@ Concurrència de la moderació (chunk 9, revisió SQL):
 - Tres denunciants diferents denuncien alhora un mitjà visible: el mitjà queda ocult i l'autor rep **un** sol avís
   (el recompte de denunciants i l'ocultació es serialitzen amb un bloqueig de la fila del mitjà).
 - Resoldre bloqueja el mateix mitjà abans de llegir les denúncies: una denúncia en curs entra a la decisió.
+- Els textos igual, i una foto i el text de la mateixa experiència es resolen alhora sense interbloqueig.
 
 Cada fil té la seva connexió `app` (`rls_context` de l'usuari); les dades es comprometen de debò amb `migrator`
 (fixture `commit_world`, que les esborra abans i després). Marcats `slow`.
@@ -181,4 +182,108 @@ def test_una_denuncia_en_curs_no_queda_pendent_sobre_un_mitja_ja_resolt(
     results = run_parallel(django_db_blocker, [report_job, admin_job])
     assert [kind for kind, _ in results] == ['ok', 'ok'], results
     assert len(results[1][1]['resolved_report_ids']) == 2
+    assert commit_world.one("SELECT count(*) FROM moderation.media_reports WHERE status = 'pending'") == (0,)
+
+
+# =================================== textos ===================================
+
+@pytest.fixture
+def experience(commit_world, r2store):
+    """Una experiència de `author` amb la foto `KEY`; en retorna l'id."""
+    [experience] = commit_world.one("INSERT INTO activity.experiences (refuge_id, creator_uid, comment, condition) "
+                                    "VALUES (%s, 'author', 'Text', 2) RETURNING id::text", [commit_world.refuge])
+    commit_world.one('UPDATE refuges.refuge_media SET experience_id = %s WHERE key = %s RETURNING key',
+                     [experience, KEY])
+    r2store.store[KEY] = b'imatge'
+    return experience
+
+
+def text_report(world, experience):
+    return world.one("INSERT INTO moderation.media_reports (refuge_id, content_type, content_id, content_text, "
+                     "reporter_uid, reason, media_creator_uid) VALUES (%s, 'experience', %s, 'Text', 'rep1', "
+                     "'hate_speech', 'author') RETURNING id::text", [world.refuge, experience])[0]
+
+
+def text_resolve_job(services, report_id, admin):
+    def job():
+        with rls_context(uid=admin, is_admin=True):
+            return services.resolve_text_report(report_id=report_id, action='remove_and_strike', statement='motiu',
+                                                admin_uid=admin)
+    return job
+
+
+def wait_until_blocking(who):
+    """Espera que una altra connexió esperi un bloqueig d'aquesta."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        with connection.cursor() as cur:
+            cur.execute('SELECT count(*) FROM pg_locks '
+                        'WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))')
+            if cur.fetchone()[0]:
+                return
+        time.sleep(0.05)
+    raise AssertionError(f'{who} no ha esperat')
+
+
+def test_la_foto_i_el_text_d_una_experiencia_es_resolen_alhora(commit_world, experience, django_db_blocker, services):
+    """El de la foto ja la té bloquejada quan arriba el del text: si aquest tingués l'usuari, s'interbloquejarien."""
+    photo, text = commit_world.report('rep1'), text_report(commit_world, experience)
+    holding = threading.Event()
+
+    def photo_job():
+        with rls_context(uid='adm', is_admin=True):
+            with connection.cursor() as cur:
+                cur.execute('SELECT 1 FROM refuges.refuge_media WHERE key = %s FOR UPDATE', [KEY])
+            holding.set()
+            wait_until_blocking('el del text')
+            return services.resolve_report(report_id=photo, action='remove_and_strike', statement='motiu',
+                                           admin_uid='adm')
+
+    def text_job():
+        assert holding.wait(timeout=10)
+        return text_resolve_job(services, text, 'adm2')()
+
+    results = run_parallel(django_db_blocker, [photo_job, text_job])
+    assert [kind for kind, _ in results] == ['ok', 'ok'], results
+    assert commit_world.one('SELECT moderation_strikes FROM users.users WHERE uid = %s', ['author']) == (2,)
+
+
+def test_una_denuncia_de_text_en_curs_entra_a_la_decisio(commit_world, experience, django_db_blocker, services):
+    first = text_report(commit_world, experience)
+    reported = threading.Event()
+
+    def report_job():
+        with rls_context(uid='rep2'):
+            services.create_text_report(reporter_uid='rep2', content_type='experience', content_id=experience,
+                                        reason='hate_speech')
+            reported.set()
+            wait_until_blocking("l'admin")
+
+    def admin_job():
+        assert reported.wait(timeout=10)
+        return text_resolve_job(services, first, 'adm')()
+
+    results = run_parallel(django_db_blocker, [report_job, admin_job])
+    assert [kind for kind, _ in results] == ['ok', 'ok'], results
+    assert len(results[1][1]['resolved_report_ids']) == 2
+
+
+def test_denunciar_un_text_que_s_esta_retirant_es_404(commit_world, experience, django_db_blocker, services):
+    first = text_report(commit_world, experience)
+    resolved = threading.Event()
+
+    def admin_job():
+        with rls_context(uid='adm', is_admin=True):
+            services.resolve_text_report(report_id=first, action='remove', statement='motiu', admin_uid='adm')
+            resolved.set()
+            wait_until_blocking('el denunciant')
+
+    def report_job():
+        assert resolved.wait(timeout=10)
+        with rls_context(uid='rep2'):
+            services.create_text_report(reporter_uid='rep2', content_type='experience', content_id=experience,
+                                        reason='hate_speech')
+
+    results = run_parallel(django_db_blocker, [admin_job, report_job])
+    assert results[0][0] == 'ok' and isinstance(results[1][1], services.TextNotFound), results
     assert commit_world.one("SELECT count(*) FROM moderation.media_reports WHERE status = 'pending'") == (0,)
