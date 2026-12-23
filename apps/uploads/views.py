@@ -120,8 +120,10 @@ class UploadIntentsConfirmAPIView(APIView):
             "Processa els fitxers pujats: comprova mida i tipus real (magic bytes + obertura), "
             "recodifica (WebP 2048 px + miniatura 400 px; vídeo sense metadades + pòster), elimina "
             "EXIF/GPS, passa la moderació per hash i publica amb clau UUID.\n\n"
-            "`failed[].reason` ∈ missing_object | too_large | invalid_type | processing_error | moderation_blocked. "
-            "Idempotent: confirmar dues vegades el mateix upload_id retorna el mateix MediaItem.\n\n"
+            "`failed[].reason` ∈ missing_object | too_large | invalid_type | processing_error | moderation_blocked | "
+            "retry_later. Idempotent: confirmar dues vegades el mateix upload_id retorna el mateix MediaItem.\n\n"
+            "`retry_later`: el fitxer no ha tingut temps de processar-se en aquesta petició i segueix pendent; cal "
+            "tornar a confirmar aquests upload_id (sense repetir el PUT).\n\n"
             f"Exemple de petició: `{json.dumps(EXAMPLE_UPLOAD_CONFIRM_REQUEST)}`"
         ),
         request_body=UploadConfirmSerializer,

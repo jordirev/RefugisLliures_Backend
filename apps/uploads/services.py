@@ -17,6 +17,7 @@ l'evidència i registra la denúncia automàtica i l'avís. El que el client ha 
 `on_commit`: si la petició no arriba al COMMIT, no s'ha perdut res i es pot tornar a confirmar.
 """
 import logging
+import time
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,8 +28,8 @@ from django.db.models import BooleanField, ExpressionWrapper, Q
 from apps.audit import services as audit
 from apps.uploads.media import r2_media_service
 from apps.uploads.media.image_processing_service import (
-    REASON_MISSING_OBJECT, REASON_MODERATION_BLOCKED, REASON_PROCESSING_ERROR, REASON_TOO_LARGE,
-    VIDEO_MAX_BYTES, MediaRejected, ProcessedMedia, image_processing_service, kind_for_content_type,
+    REASON_MISSING_OBJECT, REASON_MODERATION_BLOCKED, REASON_PROCESSING_ERROR, REASON_RETRY_LATER,
+    REASON_TOO_LARGE, VIDEO_MAX_BYTES, MediaRejected, ProcessedMedia, image_processing_service, kind_for_content_type,
     max_bytes_for_kind, normalize_content_type)
 from apps.core.timezone_utils import get_madrid_timezone
 from apps.accounts import selectors as account_selectors
@@ -52,6 +53,9 @@ INTENT_EXPIRES_IN = 600         # segons de validesa de la URL PUT
 # Decisió del PO (27/10): un usuari pot tenir com a molt 40 intents `pending` sense caducar (un per fitxer). Els
 # `confirmed`/`failed` no compten; els abandonats deixen de comptar quan caduquen (1 dia). No és un *rate limit*.
 MAX_PENDING_INTENTS = 40
+# Una confirmació ha d'acabar abans dels 30 s de gunicorn: passats aquests segons no es comença a processar cap més
+# fitxer (`retry_later`). El que ja ha començat té límit propi: ~10 s d'ffmpeg, o una imatge de 80 MP.
+CONFIRM_START_SECONDS = 10
 
 
 class RefugeNotFound(Exception):
@@ -160,7 +164,11 @@ def confirm_upload_intents(*, uid: str, upload_ids: List[str]) -> Dict[str, Any]
 
     Si un fitxer coincideix amb la llista de hashes, l'usuari ha quedat bloquejat: la resta no es processa
     (`processing_error`) i els seus intents es queden `pending`.
+
+    Passats `CONFIRM_START_SECONDS`, els fitxers que no s'han començat també es queden `pending` (`retry_later`): el
+    client els pot tornar a confirmar. Els ja publicats es desen igualment.
     """
+    start_before = time.monotonic() + CONFIRM_START_SECONDS
     uploaded, failed = [], []
     intents = _lock_intents(uid, upload_ids)
     seen = set()
@@ -174,7 +182,7 @@ def confirm_upload_intents(*, uid: str, upload_ids: List[str]) -> Dict[str, Any]
             continue
         seen.add(canonical)
         intent = intents.get(pk)
-        item, reason = (None, REASON_PROCESSING_ERROR) if blocked else _confirm_one(uid, intent)
+        item, reason = (None, REASON_PROCESSING_ERROR) if blocked else _confirm_one(uid, intent, start_before)
         # Només una coincidència nova: un intent que ja havia fallat per això no atura la resta (si l'han desbloquejat)
         if reason == REASON_MODERATION_BLOCKED and intent.status == UploadStatus.PENDING:
             blocked = True
@@ -214,7 +222,8 @@ def _fail(service, intent: UploadIntent, reason: str) -> Tuple[None, str]:
     return None, reason
 
 
-def _confirm_one(uid: str, intent: Optional[UploadIntent]) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+def _confirm_one(uid: str, intent: Optional[UploadIntent],
+                 start_before: float) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     if intent is None:
         return None, REASON_MISSING_OBJECT
 
@@ -226,6 +235,8 @@ def _confirm_one(uid: str, intent: Optional[UploadIntent]) -> Tuple[Optional[Dic
         return None, intent.failure_reason or REASON_PROCESSING_ERROR
     if intent.is_expired:
         return None, REASON_MISSING_OBJECT
+    if time.monotonic() > start_before:
+        return None, REASON_RETRY_LATER
 
     service = r2_media_service.get_refugi_media_service()
     q_key = intent.quarantine_key
@@ -243,6 +254,8 @@ def _confirm_one(uid: str, intent: Optional[UploadIntent]) -> Tuple[Optional[Dic
         return None, REASON_MISSING_OBJECT
     if len(data) > limit:
         return _fail(service, intent, REASON_TOO_LARGE)
+    if time.monotonic() > start_before:          # la baixada d'R2 ha estat lenta
+        return None, REASON_RETRY_LATER
 
     item, reason = process_and_publish(
         data=data, declared_content_type=intent.content_type, target=intent.target, uid=uid,
@@ -430,21 +443,30 @@ def _handle_moderation_block(uid: str, data: bytes, declared_content_type: Optio
 # `= ANY(ARRAY(...))` i no `IN (...)`: amb un *nested loop*, l'`IN` reavalua la subconsulta i se salta el `LIMIT`.
 PURGE_SQL = ('DELETE FROM moderation.upload_intents WHERE id = ANY(ARRAY('
              'SELECT id FROM moderation.upload_intents WHERE expire_at < now() ORDER BY expire_at LIMIT %s '
-             'FOR UPDATE SKIP LOCKED))')
+             'FOR UPDATE SKIP LOCKED)) RETURNING quarantine_key')
+
+
+class QuarantinePurgeError(Exception):
+    """R2 no ha esborrat tots els fitxers d'un lot: les files es conserven per a la propera execució."""
 
 
 def purge_expired_intents(batch_size: int = 1000) -> int:
     """
     Esborra els intents caducats (`expire_at < now()`, qualsevol estat) en lots de `batch_size` fins que no en queden
-    (§8.3), cada lot a la seva transacció amb `system_context()` (no hi ha usuari: és un job). No toca R2: el lifecycle de
-    `quarantine/` ja l'esborra al cap d'1 dia. Retorna el nombre d'intents esborrats.
+    (§8.3), cada lot a la seva transacció amb `system_context()` (no hi ha usuari: és un job). Retorna el nombre
+    d'intents esborrats.
+
+    El fitxer de `quarantine/` de cada intent s'esborra d'R2 abans del COMMIT del seu lot (esborrar una clau que no
+    existeix no és cap error). Si R2 falla, `QuarantinePurgeError`: el lot es desfà i la propera execució el repeteix.
     """
     total = 0
     while True:
         with system_context():
             with connection.cursor() as cursor:
                 cursor.execute(PURGE_SQL, [batch_size])
-                deleted = cursor.rowcount
-        total += deleted
-        if deleted < batch_size:
+                keys = [row[0] for row in cursor.fetchall()]
+            if keys and r2_media_service.get_refugi_media_service().delete_files(keys)['failed']:
+                raise QuarantinePurgeError("R2 no ha esborrat tots els fitxers de quarantine/ del lot")
+        total += len(keys)
+        if len(keys) < batch_size:
             return total

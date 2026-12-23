@@ -1259,7 +1259,7 @@ Els **catàlegs oberts** (idiomes i tipus de refugi) són **taules amb FK** (§2
 | `ProposalStatus` | `refuge_proposals.status` | `pending`, `approved`, `rejected` | `RefugeProposalController.list_proposals` |
 | `UploadTarget` | `upload_intents.target` | `refuge`, `experience`, `avatar` | `UPLOAD_TARGETS` |
 | `UploadStatus` | `upload_intents.status` | `pending`, `confirmed`, `failed` | `INTENT_STATUSES` |
-| `UploadFailureReason` | `upload_intents.failure_reason` | `missing_object`, `too_large`, `invalid_type`, `processing_error`, `moderation_blocked` | `FAILURE_REASONS` |
+| `UploadFailureReason` | `upload_intents.failure_reason` | `missing_object`, `too_large`, `invalid_type`, `processing_error`, `moderation_blocked` | `FAILURE_REASONS` (menys `retry_later`, que no es desa: l'intent segueix `pending`) |
 | `ReportReason` | `media_reports.reason`, `moderation_notices.reason` | `child_sexual_abuse`, `child_endangerment`, `sexual_nonconsensual`, `violence_gore`, `terrorism_extremism`, `hate_speech`, `harassment_bullying`, `animal_cruelty`, `self_harm`, `illegal_goods`, `my_image`, `privacy_personal_data`, `intellectual_property`, `fraud_scam_spam`, `misleading_irrelevant`, `other` | `REPORT_REASONS` (alta prioritat/auto-ocultació: `child_sexual_abuse`, `child_endangerment`, `sexual_nonconsensual`, `terrorism_extremism`, `my_image`) |
 | `ReportStatus` | `media_reports.status` | `pending`, `resolved` | `REPORT_STATUSES` |
 | `ReportPriority` | `media_reports.priority` | `high`, `normal` | |

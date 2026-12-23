@@ -1,7 +1,8 @@
 """
 Confirmació de pujades quan alguna cosa falla a mig camí: R2 sense xarxa, petició que no arriba al COMMIT, coincidència
-amb la llista de hashes dins d'un lot, error de SQL a la moderació i dos avatars alhora.
+amb la llista de hashes dins d'un lot, error de SQL a la moderació, lot que no hi cap en el temps i dos avatars alhora.
 """
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -156,6 +157,63 @@ def test_una_data_exif_impossible_no_impedeix_publicar(client, world, r2store):
     upload_id = create_intent(client, r2store, data, 'refuge', world[0])
     body = confirm(client, [upload_id]).json()
     assert body['failed'] == [] and body['uploaded'][0]['taken_at'] is None
+
+
+# ---------- temps màxim d'una confirmació ----------
+
+@pytest.fixture
+def clock(monkeypatch, services):
+    """Rellotge de la confirmació: `clock.now` només avança si el test ho diu."""
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(services, 'time', SimpleNamespace(monotonic=lambda: clock.now))
+    return clock
+
+
+def test_els_fitxers_que_no_hi_caben_queden_pendents_i_es_poden_tornar_a_confirmar(
+        client, world, r2store, moderation, clock, services):
+    ids = [new_png(client, r2store, world, (80 + i, 60)) for i in range(4)]
+
+    def slow(**_hashes):
+        clock.now += services.CONFIRM_START_SECONDS * 0.6           # el segon fitxer ja se'n passa
+        return PASS
+
+    moderation.check.side_effect = slow
+    first = confirm(client, ids)
+    assert first.status_code == 200, first.content
+    assert first.json()['failed'] == [{'upload_id': pk, 'reason': 'retry_later'} for pk in ids[2:]]
+    assert len(first.json()['uploaded']) == len(refuge_media_rows()) == 2
+    assert [intent_row(pk)['status'] for pk in ids] == ['confirmed', 'confirmed', 'pending', 'pending']
+    assert r2store.keys('quarantine/') == sorted(f'quarantine/{pk}' for pk in ids[2:])
+
+    second = confirm(client, ids).json()                            # els ja confirmats no gasten temps
+    assert second['failed'] == [] and len(second['uploaded']) == 4 and len(refuge_media_rows()) == 4
+
+
+def test_una_baixada_lenta_no_comenca_el_processament(client, world, r2store, moderation, clock, services):
+    upload_id = new_png(client, r2store, world)
+    get_object = r2store.client.get_object.side_effect
+
+    def slow(**kwargs):
+        clock.now += services.CONFIRM_START_SECONDS + 1
+        return get_object(**kwargs)
+
+    r2store.client.get_object.side_effect = slow
+    assert confirm(client, [upload_id]).json()['failed'] == [{'upload_id': upload_id, 'reason': 'retry_later'}]
+    assert intent_row(upload_id)['status'] == 'pending' and not moderation.check.called
+
+
+def test_sense_temps_un_intent_ja_resolt_respon_igual(client, world, r2store, clock, services, monkeypatch):
+    done = new_png(client, r2store, world)
+    confirm(client, [done])
+    old = make_intent('u1', 'refuge', refuge=world[0], status='failed', failure_reason='too_large')
+    monkeypatch.setattr(services, 'CONFIRM_START_SECONDS', -1)
+    body = confirm(client, [done, old]).json()
+    assert len(body['uploaded']) == 1 and body['failed'] == [{'upload_id': old, 'reason': 'too_large'}]
+
+
+def test_un_fitxer_i_el_limit_d_inici_caben_als_30_s_de_gunicorn(services):
+    from apps.uploads.media.image_processing_service import FFMPEG_TIMEOUT_SECONDS
+    assert services.CONFIRM_START_SECONDS + FFMPEG_TIMEOUT_SECONDS <= 20
 
 
 # ---------- dos avatars alhora ----------

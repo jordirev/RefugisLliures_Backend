@@ -13,6 +13,8 @@ publicar-se:
      i pòster WebP com a miniatura.
 
 Errors: es llança MediaRejected amb reason ∈ {invalid_type, too_large, processing_error}.
+
+Es processa dins la petició: cada fitxer té un límit de feina (píxels, passades d'un JPEG i temps total d'ffmpeg).
 """
 import hashlib
 import io
@@ -21,6 +23,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import warnings
 from dataclasses import dataclass
 from datetime import datetime
@@ -42,6 +45,9 @@ except Exception:  # pragma: no cover - depèn de l'entorn
 
 # Límit de píxels (bombes de descompressió). 80 MP cobreix càmeres de 48-64 MP.
 Image.MAX_IMAGE_PIXELS = 80_000_000
+# Passades d'un JPEG progressiu (el normal en són unes 10). Cada una recorre tota la imatge encara que ocupi 100 bytes:
+# a 80 MP, un fitxer de 300 kB amb 100 passades triga més d'11 s.
+JPEG_MAX_SCANS = 32
 
 # ---------------------------------------------------------------------------
 # Límits i llistes blanques (contracte d'API)
@@ -69,11 +75,16 @@ REASON_TOO_LARGE = 'too_large'
 REASON_INVALID_TYPE = 'invalid_type'
 REASON_PROCESSING_ERROR = 'processing_error'
 REASON_MODERATION_BLOCKED = 'moderation_blocked'
+REASON_RETRY_LATER = 'retry_later'      # no s'ha arribat a processar: l'intent segueix `pending` (mai es desa a la BD)
 FAILURE_REASONS = (REASON_MISSING_OBJECT, REASON_TOO_LARGE, REASON_INVALID_TYPE,
-                   REASON_PROCESSING_ERROR, REASON_MODERATION_BLOCKED)
+                   REASON_PROCESSING_ERROR, REASON_MODERATION_BLOCKED, REASON_RETRY_LATER)
 
-# Per crida; un vídeo en fa tres (comprovació, remux i pòster) i juntes no poden arribar als 30 s de gunicorn i de la BD
-FFMPEG_TIMEOUT_SECONDS = 8
+# Per vídeo: el comparteixen les tres crides (comprovació, remux i pòster)
+FFMPEG_TIMEOUT_SECONDS = 10
+# La sortida d'ffmpeg porta les metadades de qui puja el fitxer (poden ser MB): només se'n llegeix el principi
+FFMPEG_LOG_MAX_BYTES = MB
+# ffmpeg llegeix fitxers de l'usuari: no hereta l'entorn del servei, que porta els secrets. Windows vol SYSTEMROOT.
+FFMPEG_ENV_VARS = ('PATH', 'SYSTEMROOT')
 
 # Brands ISO-BMFF (caixa ftyp)
 _HEIF_BRANDS = {b'heic', b'heix', b'hevc', b'hevx', b'heim', b'heis', b'hevm', b'hevs', b'mif1', b'msf1'}
@@ -282,8 +293,24 @@ def compute_phash(img: Image.Image) -> str:
     return str(imagehash.phash(img.convert('RGB')))
 
 
+# Marcador JPEG amb segment: ni bytes de farciment ni els que no porten longitud (TEM, RSTn, SOI)
+_JPEG_MARKER_RE = re.compile(rb'\xff[^\x00\x01\xd0-\xd8\xff]')
+
+
+def _has_too_many_scans(data: bytes) -> bool:
+    """JPEG amb més de `JPEG_MAX_SCANS` passades. Només mira la primera imatge (pot dur-ne més al darrere)."""
+    scans, marker = 0, _JPEG_MARKER_RE.search(data)
+    while marker and marker.group() != b'\xff\xd9' and scans <= JPEG_MAX_SCANS:
+        scans += marker.group() == b'\xff\xda'
+        length = int.from_bytes(data[marker.end():marker.end() + 2], 'big')
+        marker = _JPEG_MARKER_RE.search(data, marker.end() + length)
+    return scans > JPEG_MAX_SCANS
+
+
 def _open_image(data: bytes) -> Image.Image:
     """Obre i descodifica completament una imatge, traduint errors a MediaRejected."""
+    if data[:3] == b'\xff\xd8\xff' and _has_too_many_scans(data):
+        raise MediaRejected(REASON_TOO_LARGE, "JPEG amb massa passades")
     with warnings.catch_warnings():
         warnings.simplefilter('error', Image.DecompressionBombWarning)
         try:
@@ -355,7 +382,14 @@ def process_image(data: bytes, max_edge: int = MAIN_MAX_EDGE,
 # Vídeos
 # ---------------------------------------------------------------------------
 
-_CREATION_TIME_RE = re.compile(r'creation_time\s*:\s*(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})')
+# Ancorades a l'inici de línia i amb longitud fitada: el text porta metadades de l'usuari (cost lineal)
+_VIDEO_STREAM_RE = re.compile(r'^ *Stream #\d+:\d+[^\n]{0,200}?: Video:', re.MULTILINE)
+_CREATION_TIME_RE = re.compile(r'^ *creation_time *: (\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})', re.MULTILINE)
+_FRAME_SIZE_RE = re.compile(r'^\[Parsed_showinfo_0 @ \w+\] n:[^\n]{0,300}? s:(\d+)x(\d+) ', re.MULTILINE)
+
+# El pòster surt d'ffmpeg ja reduït; `showinfo` n'escriu abans la mida original (amb la rotació aplicada)
+_POSTER_FILTER = (f"showinfo,scale=w='min(iw,{MAIN_MAX_EDGE})':h='min(ih,{MAIN_MAX_EDGE})'"
+                  ":force_original_aspect_ratio=decrease")
 
 
 def _ffmpeg_exe() -> str:
@@ -366,22 +400,32 @@ def _ffmpeg_exe() -> str:
         raise MediaRejected(REASON_PROCESSING_ERROR, f"ffmpeg no disponible: {e}")
 
 
-def _run(args, timeout=FFMPEG_TIMEOUT_SECONDS) -> subprocess.CompletedProcess:
+def _run(args, deadline: float) -> subprocess.CompletedProcess:
+    """Executa ffmpeg fins a l'instant `deadline` (`time.monotonic()`)."""
+    env = {name: os.environ[name] for name in FFMPEG_ENV_VARS if name in os.environ}
     try:
-        return subprocess.run(args, capture_output=True, timeout=timeout, check=False)
+        return subprocess.run(args, capture_output=True, timeout=deadline - time.monotonic(), check=False, env=env)
     except subprocess.TimeoutExpired:
         raise MediaRejected(REASON_PROCESSING_ERROR, "ffmpeg ha superat el temps màxim")
 
 
-def probe_video(ffmpeg: str, path: str) -> Tuple[bool, Optional[str]]:
+def _log_text(result: subprocess.CompletedProcess) -> str:
+    return result.stderr[:FFMPEG_LOG_MAX_BYTES].decode('utf-8', errors='ignore')
+
+
+def _max_pixels_args() -> list:
+    """Límit de píxels per fotograma, abans de descodificar; va davant de `-i` a totes les crides."""
+    return ['-max_pixels', str(Image.MAX_IMAGE_PIXELS)]
+
+
+def probe_video(ffmpeg: str, path: str, deadline: float) -> Tuple[bool, Optional[str]]:
     """
     Comprova amb ffmpeg que el fitxer té una pista de vídeo descodificable.
     (imageio-ffmpeg no inclou ffprobe; `ffmpeg -i` fa el mateix paper.)
     Retorna (té_vídeo, creation_time ISO o None).
     """
-    result = _run([ffmpeg, '-hide_banner', '-i', path])
-    stderr = result.stderr.decode('utf-8', errors='ignore')
-    has_video = bool(re.search(r'Stream #\d+:\d+.*: Video:', stderr))
+    stderr = _log_text(_run([ffmpeg, '-hide_banner', *_max_pixels_args(), '-i', path], deadline))
+    has_video = bool(_VIDEO_STREAM_RE.search(stderr))
     taken_at = None
     match = _CREATION_TIME_RE.search(stderr)
     if match and not match.group(1).startswith(('1970', '1904')):
@@ -401,7 +445,7 @@ def process_video(data: bytes) -> ProcessedMedia:
         raise MediaRejected(REASON_INVALID_TYPE, "Els magic bytes no corresponen a cap vídeo permès")
     extension, content_type = _VIDEO_OUTPUT[detected.fmt]
     ffmpeg = _ffmpeg_exe()
-    max_pixels = ['-max_pixels', str(Image.MAX_IMAGE_PIXELS)]     # per fotograma, abans de descodificar
+    deadline = time.monotonic() + FFMPEG_TIMEOUT_SECONDS
 
     with tempfile.TemporaryDirectory(prefix='rl-media-') as tmp:
         in_path = os.path.join(tmp, f"in{extension}")
@@ -409,24 +453,25 @@ def process_video(data: bytes) -> ProcessedMedia:
         with open(in_path, 'wb') as fh:
             fh.write(data)
 
-        has_video, taken_at = probe_video(ffmpeg, in_path)
+        has_video, taken_at = probe_video(ffmpeg, in_path, deadline)
         if not has_video:
             raise MediaRejected(REASON_INVALID_TYPE, "El fitxer no conté cap pista de vídeo vàlida")
 
-        args = [ffmpeg, '-hide_banner', '-v', 'error', '-y', *max_pixels, '-i', in_path,
+        args = [ffmpeg, '-hide_banner', '-v', 'error', '-y', *_max_pixels_args(), '-i', in_path,
                 '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
                 '-map_metadata', '-1', '-map_chapters', '-1', '-fflags', '+bitexact']
         if extension in ('.mp4', '.mov'):
             args += ['-movflags', '+faststart']
         args.append(out_path)
-        result = _run(args)
+        result = _run(args, deadline)
         if result.returncode != 0 or not os.path.exists(out_path):
             logger.info(f"ffmpeg remux ha fallat: {result.stderr[-500:]!r}")
             raise MediaRejected(REASON_INVALID_TYPE, "No s'ha pogut processar el vídeo")
 
-        poster = _run([ffmpeg, '-hide_banner', '-v', 'error', *max_pixels, '-i', out_path,
-                       '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'])
-        if poster.returncode != 0 or not poster.stdout:
+        poster = _run([ffmpeg, '-hide_banner', '-nostats', *_max_pixels_args(), '-i', out_path, '-vf', _POSTER_FILTER,
+                       '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'], deadline)
+        frame_size = _FRAME_SIZE_RE.search(_log_text(poster))
+        if poster.returncode != 0 or not poster.stdout or not frame_size:
             raise MediaRejected(REASON_INVALID_TYPE, "No s'ha pogut extreure cap fotograma del vídeo")
 
         with open(out_path, 'rb') as fh:
@@ -442,8 +487,8 @@ def process_video(data: bytes) -> ProcessedMedia:
             extension=extension,
             main_bytes=main_bytes,
             thumb_bytes=_encode_webp(_resized(clean, THUMB_MAX_EDGE)),
-            width=clean.width,
-            height=clean.height,
+            width=int(frame_size.group(1)),         # la del vídeo publicat, no la del pòster
+            height=int(frame_size.group(2)),
             blurhash=compute_blurhash(clean),
             taken_at=taken_at,
             sha256=hashlib.sha256(data).hexdigest(),

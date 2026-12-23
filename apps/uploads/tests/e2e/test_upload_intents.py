@@ -162,7 +162,7 @@ def test_la_purga_no_toca_els_intents_vigents(user, refuge, manage):
     pending = user.post(URL, body(refuge_id=refuge)).json()['uploads'][0]
     result = manage('purge_upload_intents')
     assert result.returncode == 0, result.stderr
-    assert 'Intents de pujada purgats: ' in result.stdout
+    assert 'Intents de pujada purgats: ' in result.stdout                             # la seed en porta un de caducat
     requests.put(pending['put_url'], data=b'no es cap imatge', headers=pending['headers'], timeout=60)
     failed = user.post(CONFIRM, {'upload_ids': [pending['upload_id']]}).json()['failed']
     assert failed == [{'upload_id': pending['upload_id'], 'reason': 'invalid_type'}]   # encara hi era

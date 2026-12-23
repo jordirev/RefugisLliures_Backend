@@ -1,5 +1,8 @@
 """Processament de mitjans: formats i metadades reals que abans es rebutjaven, memòria i moderació fail-closed."""
 import io
+import subprocess
+import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -116,10 +119,9 @@ def test_una_data_exif_impossible_amb_desplacament_es_sense_data(value, offset):
     ('2024-05-01T10:00:00.000000Z', '2024-05-01T10:00:00+00:00'), ('2024-13-01T10:00:00.000000Z', None),
     ('1904-01-01T00:00:00.000000Z', None)])
 def test_creation_time_d_un_video(created, expected):
-    from types import SimpleNamespace
     stderr = f'    creation_time   : {created}\n  Stream #0:0: Video: h264'.encode()
     with patch.object(ips, '_run', return_value=SimpleNamespace(stderr=stderr)):
-        assert ips.probe_video('ffmpeg', 'v.mp4') == (True, expected)
+        assert ips.probe_video('ffmpeg', 'v.mp4', 0) == (True, expected)
 
 
 # ---------- formats que Pillow no ha de provar ----------
@@ -144,5 +146,135 @@ def test_video_amb_massa_pixels_per_fotograma_no_arriba_a_descodificar_se(monkey
     assert exc.value.reason == 'invalid_type'                       # el rebutja ffmpeg, no Pillow (`processing_error`)
 
 
-def test_les_tres_crides_a_ffmpeg_no_arriben_als_30_s_del_worker():
-    assert 3 * ips.FFMPEG_TIMEOUT_SECONDS < 30
+@pytest.fixture
+def ffmpeg_calls(monkeypatch):
+    """`(args, kwargs)` de cada execució d'ffmpeg, que es fa de debò."""
+    calls, run = [], subprocess.run
+    monkeypatch.setattr(ips.subprocess, 'run', lambda args, **kw: calls.append((args, kw)) or run(args, **kw))
+    return calls
+
+
+@pytest.mark.slow
+def test_les_tres_crides_a_ffmpeg_tenen_limit_de_pixels_i_un_sol_termini(ffmpeg_calls):
+    data = make_mp4()
+    ffmpeg_calls.clear()
+    image_processing_service.process(data, 'video/mp4')
+    assert len(ffmpeg_calls) == 3
+    for args, _ in ffmpeg_calls:
+        assert args.index('-max_pixels') < args.index('-i')         # opció d'entrada: abans de descodificar
+        assert args[args.index('-max_pixels') + 1] == '80000000'
+    timeouts = [kwargs['timeout'] for _, kwargs in ffmpeg_calls]
+    assert 10 >= timeouts[0] > timeouts[1] > timeouts[2]            # el que gasta una crida no el té la següent
+
+
+def test_un_ffmpeg_que_supera_el_termini_es_un_error_de_processament():
+    with patch.object(ips.subprocess, 'run', side_effect=subprocess.TimeoutExpired('ffmpeg', 1)):
+        with pytest.raises(MediaRejected) as exc:
+            ips.process_video(b'\x00\x00\x00\x18ftypisom' + b'\x00' * 40)
+    assert exc.value.reason == 'processing_error'
+
+
+@pytest.mark.slow
+def test_ffmpeg_no_hereta_els_secrets_del_servei(ffmpeg_calls, monkeypatch):
+    monkeypatch.setenv('R2_SECRET_ACCESS_KEY', 'secret')
+    data = make_mp4()
+    ffmpeg_calls.clear()
+    image_processing_service.process(data, 'video/mp4')
+    assert len(ffmpeg_calls) == 3
+    assert all(set(kwargs['env']) <= {'PATH', 'SYSTEMROOT'} for _, kwargs in ffmpeg_calls)
+
+
+# ---------- pòster ----------
+
+def full_frame(data, tmp_path):
+    """Primer fotograma a mida original, sense passar pel servei."""
+    path = tmp_path / 'full.mp4'
+    path.write_bytes(data)
+    png = subprocess.run([ips._ffmpeg_exe(), '-v', 'error', '-i', str(path), '-frames:v', '1', '-f', 'image2pipe',
+                          '-vcodec', 'png', '-'], capture_output=True, check=True).stdout
+    return decoded(png)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('size', [(320, 240), (1920, 1080)])
+def test_el_poster_d_un_video_normal_es_exactament_el_del_fotograma(size, tmp_path):
+    data = make_mp4(size='%dx%d' % size)
+    result = image_processing_service.process(data, 'video/mp4')
+    frame = full_frame(data, tmp_path)
+    assert (result.width, result.height) == frame.size == size
+    assert result.thumb_bytes == ips._encode_webp(ips._resized(frame, 400))
+    assert result.phash == ips.compute_phash(frame)
+
+
+@pytest.mark.slow
+def test_el_poster_d_un_video_4k_es_redueix_abans_de_copiar_lo(tmp_path):
+    import imagehash
+    data, seen, original = make_mp4(size='3840x2160'), [], ips._strip_metadata
+    with patch.object(ips, '_strip_metadata', side_effect=lambda img: seen.append(img.size) or original(img)):
+        result = image_processing_service.process(data, 'video/mp4')
+    assert seen == [(2048, 1152)]                                   # és el que surt d'ffmpeg
+    assert (result.width, result.height) == (3840, 2160)            # la mida és la del vídeo publicat
+    assert decoded(result.thumb_bytes).size == (400, 225)
+    assert imagehash.hex_to_hash(result.phash) - imagehash.phash(full_frame(data, tmp_path)) <= 2   # se'n toleren 6
+
+
+@pytest.mark.slow
+def test_un_video_girat_conserva_la_mida_amb_que_es_veu(tmp_path):
+    source, rotated = tmp_path / 'v.mp4', tmp_path / 'r.mp4'
+    source.write_bytes(make_mp4(size='2560x1440'))
+    subprocess.run([ips._ffmpeg_exe(), '-v', 'error', '-display_rotation', '90', '-i', str(source), '-c', 'copy',
+                    str(rotated)], check=True, capture_output=True)
+    result = image_processing_service.process(rotated.read_bytes(), 'video/mp4')
+    assert (result.width, result.height) == (1440, 2560)
+    assert decoded(result.thumb_bytes).size == (225, 400)
+
+
+# ---------- text d'ffmpeg amb metadades de l'usuari ----------
+
+def test_llegir_la_sortida_d_ffmpeg_te_cost_lineal():
+    """Una sola línia d'1 MB de «Stream #0:0»: la cerca d'abans hi estava minuts (quadràtica)."""
+    stderr = b'  Metadata:\n    comment         : ' + b'Stream #0:0 ' * 87_000
+    with patch.object(ips, '_run', return_value=SimpleNamespace(stderr=stderr)):
+        start = time.monotonic()
+        assert ips.probe_video('ffmpeg', 'v.mp4', 0) == (False, None)
+    assert time.monotonic() - start < 5                             # triga mil·lisegons
+
+
+def test_la_sortida_d_ffmpeg_es_llegeix_fins_a_un_limit():
+    stderr = b'x' * ips.FFMPEG_LOG_MAX_BYTES + b'\n  Stream #0:0: Video: h264'
+    with patch.object(ips, '_run', return_value=SimpleNamespace(stderr=stderr)):
+        assert ips.probe_video('ffmpeg', 'v.mp4', 0) == (False, None)
+
+
+@pytest.mark.parametrize('line, expected', [
+    ('  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p, 1920x1080', True),
+    ('  Stream #0:1(eng): Video: vp9 (Profile 0), yuv420p(tv), 640x480', True),
+    ('  Stream #0:0[0x1](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz', False),
+    ('    comment         : Stream #0:0: Video: h264', False)])       # una metadada no és una pista
+def test_quines_linies_son_una_pista_de_video(line, expected):
+    stderr = f"Input #0, mov, from 'v.mp4':\r\n{line}\r\n".encode()
+    with patch.object(ips, '_run', return_value=SimpleNamespace(stderr=stderr)):
+        assert ips.probe_video('ffmpeg', 'v.mp4', 0)[0] is expected
+
+
+# ---------- JPEG amb moltes passades ----------
+
+def with_scans(data, extra):
+    """Repeteix `extra` vegades l'última passada d'un JPEG progressiu."""
+    return data[:-2] + data[data.rindex(b'\xff\xda'):-2] * extra + b'\xff\xd9'
+
+
+def test_un_jpeg_amb_massa_passades_es_rebutja_sense_descodificar_lo():
+    data = with_scans(encoded(scene((640, 480)), 'JPEG', progressive=True), 40)
+    with patch.object(ips.Image, 'open') as opened, pytest.raises(MediaRejected) as exc:
+        image_processing_service.process(data, 'image/jpeg')
+    assert exc.value.reason == 'too_large'
+    opened.assert_not_called()
+
+
+def test_un_jpeg_progressiu_normal_es_publica():
+    data = encoded(scene((640, 480)), 'JPEG', progressive=True)
+    assert data.count(b'\xff\xda') > 5
+    trailer = b'\xff\xda' * 1000                                    # p. ex. el vídeo d'una «foto amb moviment»
+    result = image_processing_service.process(data + trailer, 'image/jpeg')
+    assert (result.width, result.height) == (640, 480)
