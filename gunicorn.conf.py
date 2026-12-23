@@ -48,7 +48,8 @@ def mask_path(path):
 class PrivateLogger(Logger):
     def atoms(self, *args, **kwargs):
         atoms = super().atoms(*args, **kwargs)
-        return {**atoms, 'U': mask_path(atoms['U'])}
+        # Una petició HTTP mal formada no té camí (`None`): una excepció aquí tomba el worker
+        return {**atoms, 'U': mask_path(atoms['U'] or '-')}
 
 
 logger_class = PrivateLogger

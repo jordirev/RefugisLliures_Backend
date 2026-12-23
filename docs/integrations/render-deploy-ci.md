@@ -12,7 +12,7 @@
 ## Gunicorn (`gunicorn.conf.py`)
 `bind 0.0.0.0:$PORT`, **1 worker** `sync`, `timeout 30`, `max_requests 1000` (+jitter 100), `preload_app=True`, logs a stdout/stderr.
 
-El registre d'accés només té hora, mètode, camí, estat, mida i mil·lisegons. Al camí, tot el que no és una paraula fixa de les rutes surt com a `*` (`GET /api/users/*/visits/ 200`): ni UID, ni query, ni IP, ni navegador. Per lligar una petició amb un error serveix l'`error_id` de les respostes 500 **[FET]**.
+El registre d'accés només té hora, mètode, camí, estat, mida i mil·lisegons. Al camí, tot el que no és una paraula fixa de les rutes surt com a `*` (`GET /api/users/*/visits/ 200`): ni UID, ni query, ni IP, ni navegador. Una petició HTTP mal formada hi surt sense camí (`POST - 400`) i, a part, gunicorn n'escriu un avís al registre d'errors que sí que porta la IP. Per lligar una petició amb un error serveix l'`error_id` de les respostes 500 **[FET]**.
 
 ## Selecció d'entorn (`refugis_lliures/settings.py:20-34`)
 Si `RENDER` o `PRODUCTION` valen `true`/`1`/`yes`/`on` (sense distingir majúscules; `PRODUCTION=false` **no** compta, igual que a `firebase_config`) → `env/.env.production`; si no → `env/.env.development`; si el fitxer no existeix → `decouple.config` normal (variables d'entorn). A Render, `env/` no existeix (no versionat) → es llegeixen les variables d'entorn del servei **[INFERÈNCIA]**.

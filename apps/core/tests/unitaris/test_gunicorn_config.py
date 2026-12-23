@@ -36,12 +36,21 @@ def test_el_cami_no_porta_identificadors(config, path, masked):
     assert config['mask_path'](path) == masked
 
 
-def test_la_linia_nomes_te_metode_cami_estat_mida_i_temps(config):
+def _access_line(config, response, environ, milliseconds):
     logger = config['logger_class'].__new__(config['logger_class'])
+    atoms = logger.atoms(response, SimpleNamespace(headers=[]), environ, datetime.timedelta(milliseconds=milliseconds))
+    return (config['access_log_format'] % atoms).split('] ')[1]
+
+
+def test_la_linia_nomes_te_metode_cami_estat_mida_i_temps(config):
     environ = {'REQUEST_METHOD': 'GET', 'RAW_URI': f'/api/users/{UID}/?lat=42.1', 'PATH_INFO': f'/api/users/{UID}/',
                'QUERY_STRING': 'lat=42.1', 'SERVER_PROTOCOL': 'HTTP/1.1', 'REMOTE_ADDR': '203.0.113.7',
                'HTTP_REFERER': 'https://exemple.cat/secret', 'HTTP_USER_AGENT': 'Navegador'}
     response = SimpleNamespace(status='200 OK', sent=321, headers=[])
-    atoms = logger.atoms(response, SimpleNamespace(headers=[]), environ, datetime.timedelta(milliseconds=45))
-    line = config['access_log_format'] % atoms
-    assert line.split('] ')[1] == 'GET /api/users/*/ 200 321 45ms'
+    assert _access_line(config, response, environ, 45) == 'GET /api/users/*/ 200 321 45ms'
+
+
+def test_una_peticio_mal_formada_no_tomba_el_worker(config):
+    """Amb dues `Content-Length`, gunicorn registra un 400 amb un `environ` sense `PATH_INFO`, fora de cap `try`."""
+    environ = {'REQUEST_METHOD': 'POST', 'RAW_URI': f'/api/users/{UID}/', 'SERVER_PROTOCOL': 'HTTP/1.1'}
+    assert _access_line(config, SimpleNamespace(status='400', headers=[]), environ, 0) == 'POST - 400 - 0ms'
