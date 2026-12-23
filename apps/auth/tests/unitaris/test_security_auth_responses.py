@@ -49,7 +49,8 @@ def test_token_valid_no_registra_l_uid():
     assert 'uid-molt-personal' not in _logged(log)
 
 
-@pytest.mark.parametrize('text', ['aud\n2026-01-01 [ERROR] apps: fals', 'iss\r\x1b[2J', 'x' * 5_000], ids=['salt-de-linia', 'control', 'llarg'])
+@pytest.mark.parametrize('text', ['aud\n2026-01-01 [ERROR] apps: fals', 'iss\r\x1b[2J', 'x' * 5_000],
+                         ids=['salt-de-linia', 'control', 'llarg'])
 def test_un_token_invalid_no_pot_escriure_al_log(text):
     """El SDK posa `alg`, `aud` i `iss` d'un token sense verificar al text de l'error."""
     with patch('apps.auth.middleware.logger') as log, patch(VERIFY, side_effect=auth.InvalidIdTokenError(text)):
