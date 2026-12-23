@@ -8,7 +8,7 @@
 >
 > **Revisió del PO (24/10, tarda)**: catàlegs `users.languages` i `refuges.refuge_types` amb FK (en lloc de `CHECK`), idioma per defecte `'en'`, avatar a una taula pròpia `users.user_avatars` (PK `key`), `refuge_links` amb PK `url`, `refuges.remarque` nullable, fora la vista `refuge_map` i la columna `participants_count`. Les PK compostes (preferits, visitats, participants, expulsats, visites) **no** s'apliquen amb Django 5.1: es mantenen `id uuid` + `UNIQUE` fins a pujar a Django 5.2 (`TECH_DEBT` R14; **superat** per la segona revisió).
 >
-> **Segona revisió del PO (24/10, vespre)**: pujada a **Django 5.2 LTS + Python 3.14 + Postgres 18** (projecte Neon nou) **abans del chunk 3**: `uuidv7()` de la BD com a default de totes les PK substitutes (§1.4) i **PK compostes allà on cap FK hi apunta** (preferits, visitats, participants i expulsats de reformes, participants de visites); `refuge_visits` conserva `id` perquè `refuge_visit_participants` hi apunta (Django 5.2 no admet FK cap a una PK composta). Fora la columna `remarque` (també de l'API). Escriptura del catàleg de refugis per a `app` només a partir del chunk 8. Propostes: `payload`/`refuge_snapshot` continuen en `jsonb` amb llista blanca (§2.18).
+> **Segona revisió del PO (24/10, vespre)**: pujada a **Django 5.2 LTS + Python 3.14 + Postgres 18** (projecte Neon nou) **abans del chunk 3**: `uuidv7()` de la BD com a default de totes les PK substitutes (§1.4) i **PK compostes allà on cap FK hi apunta** (preferits, visitats, participants i expulsats de reformes, visites `(refuge_id, visit_date, user_uid)`, en una sola taula des de `visits.0003`, §2.10). Fora la columna `remarque` (també de l'API). Escriptura del catàleg de refugis per a `app` només a partir del chunk 8. Propostes: `payload`/`refuge_snapshot` continuen en `jsonb` amb llista blanca (§2.18).
 
 ## Índex
 0. [Resum de decisions](#0-resum-de-decisions)
@@ -31,7 +31,7 @@
 
 | # | Decisió | On |
 |---|---|---|
-| 1 | **27 taules + 1 vista** (`refuge_visit_totals`) en 6 schemas de domini (`users`, `refuges`, `activity`, `proposals`, `moderation`, `audit`) + schema `core` només de funcions (context RLS, `unaccent` immutable, arrodoniment). | §1.1 |
+| 1 | **26 taules + 1 vista** (`refuge_visit_totals`) en 6 schemas de domini (`users`, `refuges`, `activity`, `proposals`, `moderation`, `audit`) + schema `core` només de funcions (context RLS, `unaccent` immutable, arrodoniment). | §1.1 |
 | 2 | **Totes les PK substitutes són `uuid` v7** (ordenat per temps, generat per la BD amb `uuidv7()` de Postgres 18 com a default; decisió del product owner); `users.uid` (text, UID de Firebase), `refuge_media.key` i `user_avatars.key` (claus R2), `refuge_links.url` i els codis dels catàlegs (`languages.code`, `refuge_types.code`) són PK naturals; les taules d'unió sense cap FK entrant tenen **PK composta** (Django 5.2). L'API continua exposant IDs com a *string* opac (UUID canònic en minúscules). | §1.4 |
 | 3 | Mapatge de schema a Django amb **`db_table = 'schema"."taula'`** (no `search_path`): és independent de la connexió i funciona amb PgBouncer en mode transacció. | §1.5 |
 | 4 | **Catàlegs oberts = taula + FK** (`users.languages`, `refuges.refuge_types`): afegir un idioma o un tipus és un `INSERT` (migració de dades), sense tocar el codi (decisió del PO, obert-tancat). Els estats interns (màquines d'estat lligades al codi) continuen sent `CHECK ... IN (...)` + `models.TextChoices`. | §3 |
@@ -40,7 +40,7 @@
 | 7 | **`condition` és una mitjana desada al refugi** (`double precision`, 0–3, nullable) amb `num_contributed_conditions` (n) i `condition_reset_at`; **no hi ha entitat vot** (cap taula `refuge_condition_votes`, cap vista). L'alimenta l'atribut obligatori `experiences.condition` mitjançant un *trigger* `SECURITY DEFINER` (POST: `c=(c·n+v)/(n+1)`; PATCH: `c=c+(v'−v)/n`; esborrar no toca el refugi) i la proposta aprovada amb `condition` (`c=valor`, `n=1`). Arrodoniment **només en serialitzar** (half-to-even, `round()` de Python); el filtre usa `core.round_half_even(condition)`. | §2.5, §2.15, §4 |
 | 8 | Reformes: `CHECK (ini_date <= fin_date)` (es permeten reformes d'un dia) + **`EXCLUDE USING gist (refuge_id WITH =, daterange(ini_date, fin_date, '[]') WITH &&)`** sobre **totes** les files (el predicat «només actives» no es pot expressar en un índex perquè `CURRENT_DATE` no és immutable, i no cal). `group_link` viu a una taula pròpia amb RLS (només creador i participants). | §2.12 |
 | 9 | Aprovar/rebutjar propostes: `SELECT ... FOR UPDATE` amb `status='pending'` + `UPDATE ... WHERE status='pending'` → la doble aprovació (C2) és impossible a la BD. Regles `create/update/delete` del payload com a `CHECK` (inclosa la llista tancada de claus del JSONB). | §2.18 |
-| 10 | **RLS activada a les 27 taules** (rol `app`, sense `FORCE`); context per **`set_config(..., true)`** (local a la transacció) dins una transacció per petició. Lectura pública (`USING (true)`) a refugis, perfils públics, experiències, dubtes i respostes; mitjans: `visible` per a tothom, la resta autor/admin. Les crides «de sistema» (jobs, efectes creuats de moderació) usen un `system_context()` explícit. **Perfil obligatori**: tot endpoint autenticat llevat de `POST /users/` retorna 403 `profile_required` si no hi ha fila a `users`. | §7 |
+| 10 | **RLS activada a les 26 taules** (rol `app`, sense `FORCE`); context per **`set_config(..., true)`** (local a la transacció) dins una transacció per petició. Lectura pública (`USING (true)`) a refugis, perfils públics, experiències, dubtes i respostes; mitjans: `visible` per a tothom, la resta autor/admin. Les crides «de sistema» (jobs, efectes creuats de moderació) usen un `system_context()` explícit. **Perfil obligatori**: tot endpoint autenticat llevat de `POST /users/` retorna 403 `profile_required` si no hi ha fila a `users`. | §7 |
 | 11 | Esborrat d'usuari en **una transacció** amb `ON DELETE` (CASCADE / SET NULL segons el PLAN) + una **cua d'esborrat de R2** alimentada per triggers (`moderation.media_deletion_queue`). **Excepció CSAM**: les denúncies i les entrades d'auditoria marcades `legal_hold` es **conserven anonimitzades** (un *trigger* `BEFORE DELETE` les desvincula de l'usuari abans de la cascada); `moderation-hold/` a R2 es conserva. | §2.20, §2.23, §2.24, §8 |
 | 12 | `users` privada i minimitzada; dades públiques a `user_public_profiles`. Cap email ni data de naixement. `audit_logs` caduca a 365 dies, `upload_intents` a 1 dia (jobs de purga). | §2.1, §8 |
 | 13 | Càrrega **d'un sol ús** del JSON (`load_refuges`, sense `--overwrite`; si ja hi ha refugis a la BD, `CommandError` sense escriure res); 1.542 refugis, 1.542 `refuge_amenities`, 2.075 enllaços; `condition` inicial = `puntua_refugi(info_comp)` amb `n = 0`; la comanda i `puntua_refugi` viuen a `apps/refuges/management/commands/load_refuges.py`. | §9 |
@@ -57,7 +57,7 @@
 | `core` | Només funcions: `uid()`, `is_admin()`, `is_system()`, `immutable_unaccent()`, `norm_name()`, `round_half_even()` | `core` | 1 |
 | `users` | `languages` (catàleg), `users`, `user_public_profiles`, `user_avatars`, `user_favourite_refuges`, `user_visited_refuges` | `accounts` | 2 (`0001`: `users` + perfils, perquè `refuges` hi depèn) i 3 (`0002`: llistes) |
 | `refuges` | `refuge_types` (catàleg), `refuges`, `refuge_amenities`, `refuge_links`, `refuge_media` | `refuges` | 2 (+7: FK `refuge_media.experience_id`) |
-| `activity` | `refuge_visits`, `refuge_visit_participants` (+ vista `refuge_visit_totals`), `renovations`, `renovation_group_links`, `renovation_participants`, `renovation_expelled`, `experiences`, `doubts`, `answers` | `visits` (4), `renovations` (5), `doubts` (6), `experiences` (7) | 4–7 |
+| `activity` | `visit_participants` (+ vista `refuge_visit_totals`), `renovations`, `renovation_group_links`, `renovation_participants`, `renovation_expelled`, `experiences`, `doubts`, `answers` | `visits` (4), `renovations` (5), `doubts` (6), `experiences` (7) | 4–7 |
 | `proposals` | `refuge_proposals` | `proposals` | 8 |
 | `moderation` | `upload_intents` (app `uploads`, chunk 7); `media_reports`, `moderation_notices`, `moderation_hash_blocklist`, `media_deletion_queue` (app `moderation`, chunk 9) | `uploads`, `moderation` | 7, 9 |
 | `audit` | `audit_logs` | `audit` | 9 |
@@ -106,9 +106,9 @@ Totes les **PK substitutes** són `uuid` **versió 7** (RFC 9562: 48 bits de tim
 **PK compostes (decisió del PO; `CompositePrimaryKey` de Django 5.2).** On cap FK hi apunta, la taula **no té `id`** i la PK és la clau natural:
 - `user_favourite_refuges`, `user_visited_refuges`: `(user_uid, refuge_id)`;
 - `renovation_participants`, `renovation_expelled`: `(renovation_id, user_uid)`;
-- `refuge_visit_participants`: `(visit_id, user_uid)`.
+- `visit_participants`: `(refuge_id, visit_date, user_uid)`.
 
-**Restricció de Django 5.2**: cap `ForeignKey` de l'ORM pot apuntar a un model amb PK composta. Per això, seguint la indicació del PO, `refuge_visits` **conserva `id` uuid v7** + `UNIQUE (refuge_id, visit_date)` (hi apunta `refuge_visit_participants.visit_id`). La PK de participants de visites és `(visit_id, user_uid)`: equival a la `(refuge_id, visit_date, user_uid)` que demanava el PO perquè cada `visit_id` és un `(refuge_id, visit_date)` únic. Limitacions acceptades: `pk` és una tupla, l'admin de Django no gestiona aquests models (no se n'usa) i les migracions no poden canviar una PK a composta un cop creada (per això es fa abans del chunk 3, reescrivint les `0001`).
+**Restricció de Django 5.2**: cap `ForeignKey` de l'ORM pot apuntar a un model amb PK composta. No n'hi ha cap cas: les visites en tenien un (`refuge_visits.id`, D18) fins que `visits.0003` les va deixar en una sola taula, amb la PK que demanava el PO (§2.10). Limitacions acceptades: `pk` és una tupla, l'admin de Django no gestiona aquests models (no se n'usa) i les migracions no poden canviar una PK a composta un cop creada (per això es fa abans del chunk 3, reescrivint les `0001`).
 
 **Generació (Postgres 18, decisió del PO).** Postgres 18 té `uuidv7()` al nucli. Neon suporta Postgres 14–18, però **un projecte no pot canviar de versió major**: cal crear un projecte Neon nou amb PG18 i refer-hi el *bootstrap* (§1.3, §7.1) **[FET: documentació de Neon]**. Com que Neon `dev` encara no té dades reals, el cost és baix. Estratègia:
 1. **Default de BD a totes les PK substitutes**: `id uuid NOT NULL DEFAULT uuidv7()`; a Django 5.2, `UUIDField(primary_key=True, db_default=Func(function='uuidv7'), editable=False)`. Django recupera el valor generat amb `RETURNING` a `objects.create()`, però **no a `bulk_create`** **[FET: provat amb Django 5.2.18]**: qui necessiti els PK d'una càrrega massiva els demana abans a la BD (`SELECT uuidv7() FROM generate_series(1, n)`, com `load_refuges`; DECISIONS_AUTONOMES D11). **Un sol generador**: cap `default=` de Python ni helper propi (`api/utils/ids.py` s'ha eliminat; l'`error_id` dels 500 usa `uuid.uuid7()` de Python, que no és cap PK). Les insercions de SQL pla (`psql`, scripts) també reben un v7 sense fer res. `uuidv7()` és monòton dins d'una mateixa sessió (fracció de mil·lisegon als 12 bits `rand_a`) **[INFERÈNCIA: notes de PostgreSQL 18]**.
@@ -587,88 +587,42 @@ REVOKE ALL ON FUNCTION activity.fn_experience_condition() FROM PUBLIC;
 
 ---
 
-### 2.10 `activity.refuge_visits` (app `visits`; **RLS sí**)
+### 2.10–2.11 `activity.visit_participants` (app `visits`; **RLS sí**)
 
-Una fila per (refugi, dia). Els visitants són a `refuge_visit_participants`; **`total_visitors` no es desa** (M3 desapareix). **Conserva `id` uuid v7** (no PK composta `(refuge_id, visit_date)`): hi apunta `refuge_visit_participants.visit_id` i Django 5.2 no admet cap FK cap a un model amb PK composta (indicació del PO per a aquest cas, §1.4).
+Una fila per (refugi, dia, usuari); substitueix `visitors[{uid, num_visitors}]`. **Una visita no té taula pròpia**: existeix mentre algú hi és apuntat, de manera que una visita buida no pot existir (decisió del PO: quan se'n va l'últim, desapareix). `total_visitors` no es desa (M3 desapareix): surt de la vista `activity.refuge_visit_totals` (§4.1).
 
-| Columna | Tipus | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `uuid` | NO | `uuidv7()` (BD) | PK |
-| `refuge_id` | `uuid` | NO | — | FK → `refuges.refuges` `CASCADE` |
-| `visit_date` | `date` | NO | — | API: camp `date` |
-| `created_at` | `timestamptz` | NO | `now()` | |
-
-Restriccions: **`UNIQUE (refuge_id, visit_date)`** (`visits_refuge_date_uq`; fixa M4: «comprova i crea» passa a `INSERT … ON CONFLICT (refuge_id, visit_date) DO NOTHING` + `SELECT`; a Django `bulk_create([...], ignore_conflicts=True)` o `get_or_create`). La regla «la data ha de ser ≥ avui» **no** és un `CHECK` (`CURRENT_DATE` no és immutable i cal una data relativa al moment de la creació): es manté al serializer/controller.
-Índexs:
-| Índex | Consulta |
-|---|---|
-| `(refuge_id, visit_date)` UNIQUE | `get_visit_by_refuge_and_date`; `GET /refuges/{id}/visits/` (`visit_date >= avui ORDER BY visit_date`); FK |
-| `(visit_date)` | `get_visits_by_date(ahir)` del job diari |
-
-RLS (qualsevol usuari autenticat veu les visites d'un refugi; els participants són privats, §2.11):
-```sql
-ALTER TABLE activity.refuge_visits ENABLE ROW LEVEL SECURITY;
-CREATE POLICY visits_select ON activity.refuge_visits FOR SELECT TO app USING ({U} IS NOT NULL OR {SYS});
-CREATE POLICY visits_insert ON activity.refuge_visits FOR INSERT TO app WITH CHECK ({U} IS NOT NULL OR {SYS});
-CREATE POLICY visits_delete ON activity.refuge_visits FOR DELETE TO app USING ({SYS});   -- només sistema: purga de 12 mesos i el trigger de visita buida (SECURITY DEFINER)
-```
-Grants: `SELECT, INSERT, DELETE`.
-
-**Trigger de visita buida (migració `visits.0002`)**: una visita sense participants s'esborra de la BD (decisió del PO), ja no ho fa el job.
-```sql
-CREATE FUNCTION activity.fn_visit_lock(p_refuge uuid, p_date date) RETURNS void
-  LANGUAGE sql SET search_path = pg_catalog AS $$
-  SELECT pg_advisory_xact_lock(hashtextextended('visit:' || p_refuge::text || ':' || to_char(p_date, 'YYYY-MM-DD'), 0)) $$;
-GRANT EXECUTE ON FUNCTION activity.fn_visit_lock(uuid, date) TO app;      -- l'usa l'aplicació
-CREATE FUNCTION activity.fn_visit_drop_if_empty() RETURNS trigger
-  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, activity AS $$
-DECLARE v record;
-BEGIN
-  FOR v IN SELECT id, refuge_id, visit_date FROM activity.refuge_visits
-            WHERE id IN (SELECT visit_id FROM old_rows) ORDER BY refuge_id, visit_date LOOP
-    PERFORM activity.fn_visit_lock(v.refuge_id, v.visit_date);
-    DELETE FROM activity.refuge_visits r WHERE r.id = v.id
-       AND NOT EXISTS (SELECT 1 FROM activity.refuge_visit_participants p WHERE p.visit_id = v.id);
-  END LOOP;
-  RETURN NULL;
-END $$;
-CREATE TRIGGER participants_drop_empty_visit AFTER DELETE ON activity.refuge_visit_participants
-  REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION activity.fn_visit_drop_if_empty();
-```
-*Per sentència* (no per fila): una execució per `DELETE` (inclosa la cascada d'`users.users`, una sentència per usuari), bloqueig en ordre `(refugi, data)` contra deadlocks, i a la cascada visita → participants (purga, esborrat de refugi) les visites ja no existeixen i no fa res. El bloqueig és assessor (`pg_advisory_xact_lock`) i no `FOR UPDATE` de la visita perquè `app` no té `UPDATE` (un `SELECT … FOR SHARE` li fallaria) i la visita pot no existir encara; `create_visit` i `remove_visitor` l'agafen abans de tocar res, de manera que «algú s'apunta» i «se'n va l'últim» s'ordenen (la FK de participants és diferida: sense bloqueig, el `COMMIT` de qui s'apunta fallaria). La migració esborra també les visites buides existents. Reversible: `DROP TRIGGER` + `DROP FUNCTION`.
-
-### 2.11 `activity.refuge_visit_participants` (app `visits`; **RLS sí**)
-
-Substitueix `visitors[{uid, num_visitors}]`.
+> Fins a `visits.0003` eren dues taules (`refuge_visits` amb `id`, i `refuge_visit_participants`), i calien un trigger, dues funcions i un bloqueig assessor perquè la primera no quedés buida (`visits.0002`). La primera no desava res que no digués la segona ([D44](../migration/DECISIONS_AUTONOMES.md), substitueix D18).
 
 | Columna | Tipus | Null | Default | Notes |
 |---|---|---|---|---|
-| `visit_id` | `uuid` | NO | — | **PK** (1a) · FK → `activity.refuge_visits` `CASCADE` |
-| `user_uid` | `varchar(128)` | NO | — | **PK** (2a) · FK → `users.users` `CASCADE` |
-| `num_visitors` | `integer` | NO | — | `CHECK (num_visitors >= 1)` (el serializer ja té `min_value=1`; **afegir `max_value`** al serializer per evitar valors absurds) |
+| `refuge_id` | `uuid` | NO | — | **PK** (1a) · FK → `refuges.refuges` `CASCADE` |
+| `visit_date` | `date` | NO | — | **PK** (2a) · API: camp `date` |
+| `user_uid` | `varchar(128)` | NO | — | **PK** (3a) · FK → `users.users` `CASCADE` |
+| `num_visitors` | `integer` | NO | — | `CHECK (num_visitors >= 1)`; el serializer l'acota a 1–100 (D27) |
 | `created_at` | `timestamptz` | NO | `now()` | |
 
-Restriccions: **PK `(visit_id, user_uid)`** (`participants_pk`; `CompositePrimaryKey('visit', 'user')`; sense `id`): com que una visita és un `(refuge_id, visit_date)` únic, equival a la PK `(refuge_id, visit_date, user_uid)` que demanava el PO, «una fila per participant, refugi i data». `num_visitors` **no** forma part de la clau (abans hi era només com a columna `INCLUDE` de l'índex, que no participa en la unicitat; es treu per claredat).
+Restriccions: **PK `(refuge_id, visit_date, user_uid)`** (`CompositePrimaryKey('refuge', 'visit_date', 'user')`; sense `id`). Apuntar-se és un sol `INSERT … ON CONFLICT DO NOTHING` (0 files = ja hi era) i sortir-ne un sol `DELETE`: cap bloqueig entre usuaris (fixa M4). La regla «la data ha de ser ≥ avui» **no** és un `CHECK` (`CURRENT_DATE` no és immutable i cal una data relativa al moment de la creació): és al service.
 Índexs:
 | Índex | Consulta |
 |---|---|
-| PK `(visit_id, user_uid)` | `total_visitors = SUM(num_visitors)` de la vista; «ja estàs registrat»; `is_visitor`/`num_visitors` de l'usuari; PATCH/DELETE de la seva fila |
-| `(user_uid) INCLUDE (visit_id, num_visitors)` | `GET /users/{uid}/visits/` (B5: ja no cal recórrer tota la col·lecció); esborrat d'usuari; FK |
+| PK `(refuge_id, visit_date, user_uid)` | total de la vista; `GET /refuges/{id}/visits/` (`visit_date >= avui ORDER BY visit_date`); fila pròpia; FK del refugi |
+| `(user_uid) INCLUDE (refuge_id, visit_date, num_visitors)` | `GET /users/{uid}/visits/` (B5); esborrat d'usuari; FK |
+| `(visit_date)` | job diari (visites d'ahir) i purga de 12 mesos |
 
-RLS (privada: només l'usuari veu **la seva** fila; els totals passen per la vista `activity.refuge_visit_totals`, §4):
+RLS (privada: només l'usuari veu **la seva** fila; els totals passen per la vista):
 ```sql
-ALTER TABLE activity.refuge_visit_participants ENABLE ROW LEVEL SECURITY;
-CREATE POLICY vparts_select ON activity.refuge_visit_participants FOR SELECT TO app
+ALTER TABLE activity.visit_participants ENABLE ROW LEVEL SECURITY;
+CREATE POLICY vparts_select ON activity.visit_participants FOR SELECT TO app
   USING (user_uid = {U} OR {ADM} OR {SYS});
-CREATE POLICY vparts_insert ON activity.refuge_visit_participants FOR INSERT TO app
+CREATE POLICY vparts_insert ON activity.visit_participants FOR INSERT TO app
   WITH CHECK (user_uid = {U} OR {SYS});
-CREATE POLICY vparts_update ON activity.refuge_visit_participants FOR UPDATE TO app
+CREATE POLICY vparts_update ON activity.visit_participants FOR UPDATE TO app
   USING (user_uid = {U} OR {SYS}) WITH CHECK (user_uid = {U} OR {SYS});
-CREATE POLICY vparts_delete ON activity.refuge_visit_participants FOR DELETE TO app
+CREATE POLICY vparts_delete ON activity.visit_participants FOR DELETE TO app
   USING (user_uid = {U} OR {SYS});
 ```
-Grants: `SELECT, INSERT, UPDATE, DELETE`.
-⚠ **Un `Sum('participants__num_visitors')` directe sota RLS només comptaria la fila de l'usuari.** Tots els totals han d'usar el model no gestionat de la vista `refuge_visit_totals` (§5.3).
+Grants: `SELECT, INSERT, DELETE` i `UPDATE (num_visitors)` (cap altra columna).
+⚠ **Un `Sum('num_visitors')` directe sota RLS només comptaria la fila de l'usuari.** Tots els totals han d'usar el model no gestionat de la vista `refuge_visit_totals` (§5.3).
 
 ### 2.12 `activity.renovations` (app `renovations`; **RLS sí**)
 
@@ -1286,23 +1240,24 @@ Aquests valors no es desen (l'única excepció és `condition`/`num_contributed_
 | `favourite_refuges` / `visited_refuges` (usuari, només el propi) | `array_agg(refuge_id ORDER BY created_at DESC, refuge_id DESC)` | PK `(user_uid, refuge_id)` + `(user_uid, created_at DESC, refuge_id)` |
 | `visitors` (refugi; només admins, decisió 5) | `array_agg(user_uid) FROM users.user_visited_refuges WHERE refuge_id = :id` | `user_visited_refuges (refuge_id, user_uid)` |
 | `answers_count` (dubte) | `len()` de les `answers` precarregades (cap `Count` a la BD: feia llegir les respostes dues vegades) | `answers (doubt_id, created_at, id)` |
-| `total_visitors` (visita) | vista `activity.refuge_visit_totals` (a baix) | `UNIQUE (visit_id, user_uid)` |
-| `is_visitor`, `num_visitors` (visita, de l'usuari actual) | `EXISTS`/`SELECT num_visitors` a `refuge_visit_participants` amb `user_uid = :me` (la RLS ja filtra) | `UNIQUE (visit_id, user_uid)` |
+| `total_visitors` (visita) | vista `activity.refuge_visit_totals` (a baix) | PK `(refuge_id, visit_date, user_uid)` |
+| `is_visitor`, `num_visitors` (visita, de l'usuari actual) | `SELECT num_visitors` a `visit_participants` amb `user_uid = :me` (la RLS ja filtra) | PK `(refuge_id, visit_date, user_uid)` |
 | `geohash` (llista de coordenades) | `ST_GeoHash(coord::geometry, 5)` com a anotació de la consulta directa a `refuges` (recepta 5) (mateixa base32 i precisió 5 que `generate_simple_geohash`) **[INFERÈNCIA: comprovar amb els 1.542 punts]** | — |
 | `age_confirmed` (usuari) | `age_confirmed_at IS NOT NULL` | — |
 | `images_metadata` (refugi/experiència/preferits) | `refuge_media` filtrat per estat visible (o autor/admin) + URLs prefirmades generades a l'aplicació | `refuge_media (refuge_id, uploaded_at, key)`, `(experience_id)` |
 
 ### 4.1 Vistes
 
-Hi ha **una** vista (`refuge_visit_totals`). La vista `refuge_map` del primer disseny **s'ha eliminat** (decisió del PO): el mapa és una consulta directa a `refuges.refuges` (recepta 5 de §5.3), sense model `managed=False` ni el risc d'una vista que salta la RLS. Les vistes s'executen amb els privilegis del **propietari** (`migrator`, no subjecte a la RLS; sense `security_invoker`). Això és **intencionat**: exposen només agregats o dades ja públiques. Qualsevol vista nova s'ha de revisar amb aquest criteri. Cada una es mapeja a Django com un model **`managed = False`** amb `db_table = 'schema"."vista'` i `OneToOneField(primary_key=True)` cap a l'entitat.
+Hi ha **una** vista (`refuge_visit_totals`). La vista `refuge_map` del primer disseny **s'ha eliminat** (decisió del PO): el mapa és una consulta directa a `refuges.refuges` (recepta 5 de §5.3), sense model `managed=False` ni el risc d'una vista que salta la RLS. Les vistes s'executen amb els privilegis del **propietari** (`migrator`, no subjecte a la RLS; sense `security_invoker`). Això és **intencionat**: exposen només agregats o dades ja públiques. Qualsevol vista nova s'ha de revisar amb aquest criteri. Cada una es mapeja a Django com un model **`managed = False`** amb `db_table = 'schema"."vista'`.
 
 ```sql
 -- Totals de visitants sense exposar qui hi va (els participants són privats per RLS)
 CREATE VIEW activity.refuge_visit_totals AS
-SELECT p.visit_id,
-       sum(p.num_visitors)::integer AS total_visitors   -- l'únic total que usa el frontend (participants_count eliminat, decisió del PO)
-  FROM activity.refuge_visit_participants p
- GROUP BY p.visit_id;
+SELECT refuge_id, visit_date,
+       sum(num_visitors)::integer AS total_visitors   -- l'únic total que usa el frontend (participants_count eliminat, decisió del PO)
+  FROM activity.visit_participants
+ WHERE {U} IS NOT NULL OR {SYS}                       -- sense usuari no es veu ni que hi ha una visita
+ GROUP BY refuge_id, visit_date;
 GRANT SELECT ON activity.refuge_visit_totals TO app;
 ```
 
@@ -1347,13 +1302,13 @@ GRANT SELECT ON activity.refuge_visit_totals TO app;
 
 **`coords_refugis/all_refugis_coords`** → consulta directa a `refuges.refuges` (cap taula ni vista, cap sincronització; desapareixen `add/update/delete_refuge_from/to_coords_refugis`, A3 per a aquesta col·lecció i el límit d'1 MiB).
 
-**`refuge_visits/{id}`** → `activity.refuge_visits` + `refuge_visit_participants`
+**`refuge_visits/{id}`** → `activity.visit_participants` (una fila per element de `visitors`)
 | Firestore | SQL |
 |---|---|
-| `id` | `refuge_visits.id` |
-| `date` (`YYYY-MM-DD`) | `refuge_visits.visit_date` (`date`) |
-| `refuge_id` | `refuge_visits.refuge_id` |
-| `visitors[{uid, num_visitors}]` | `refuge_visit_participants (user_uid, num_visitors)` |
+| `id` | no es desa: la visita és `(refuge_id, visit_date)` |
+| `date` (`YYYY-MM-DD`) | `visit_date` (`date`) |
+| `refuge_id` | `refuge_id` |
+| `visitors[{uid, num_visitors}]` | `(user_uid, num_visitors)` |
 | `total_visitors` | **derivat** (`refuge_visit_totals`) |
 
 **`renovations/{id}`** → `activity.renovations` + `renovation_participants` + `renovation_expelled`
@@ -1405,7 +1360,7 @@ GRANT SELECT ON activity.refuge_visit_totals TO app;
 | **Llista amb filtres** `{count, results:[Refugi]}` | consulta única de §5.3 | el filtre `condition` accepta `0–3` sobre el valor arrodonit; la cerca per nom és parcial i sense accents (B2) |
 | **Usuari** `{uid, username, avatar_metadata, language, favourite_refuges[], visited_refuges[], uploaded_photos_keys[], num_shared_experiences, num_renovated_refuges, created_at, age_confirmed}` | `users` + `user_public_profiles` + `user_avatars` (avatar → `MediaItem` amb URL prefirmada) + subconsultes de §4. NOTA: el serializer declara `num_uploaded_photos` però `to_representation` torna `uploaded_photos_keys` **[FET]** | **Perfil d'un altre usuari**: només `{uid, username, avatar_metadata}` (decisió del PO); el propi, sense canvis |
 | **Refugis d'una llista d'usuari** `{count, results:[{id, name, type, region, places, coord, images_metadata:[1a foto visible]\|null}]}` | `user_favourite_refuges`/`user_visited_refuges` JOIN `refuges` + 1a imatge visible per `LATERAL`/`Prefetch` | `places` `null` si no hi ha dada (avui el mapper posava `0`) |
-| **Visita** `{date, refuge_id?, total_visitors, is_visitor, num_visitors}` | `refuge_visits` + `refuge_visit_totals` + fila de l'usuari | idèntic |
+| **Visita** `{date, refuge_id?, total_visitors, is_visitor, num_visitors}` | `refuge_visit_totals` + fila de l'usuari a `visit_participants` | idèntic |
 | **Reforma** `{id, creator_uid, refuge_id, ini_date, fin_date, description, materials_needed, group_link?, participants_uids[]}` | `renovations` + `ArraySubquery` de participants; `creator_uid` `NULL` → `'unknown'`; `group_link` ← `LEFT JOIN renovation_group_links` (només creador/participants; **clau absent** per als altres); **`expelled_uids` no s'emet mai** | `group_link` opcional, `expelled_uids` absent |
 | **Experiència** `{id, refuge_id, creator_uid, modified_at, comment, condition, images_metadata[]}` | `experiences` + `refuge_media` per `experience_id` visibles per a l'espectador | **nou `condition`** (0–3; obligatori en crear) |
 | **Dubte** `{id, refuge_id, creator_uid, message, created_at, answers_count, answers[{id, creator_uid, message, created_at, parent_answer_id}]}` | `doubts` + `Prefetch('answers')` ordenat `created_at, id`; l'arbre el munta el client amb `parent_answer_id` com ara | idèntic |
@@ -1417,7 +1372,7 @@ Camps de text `region`/`departement` que avui poden ser `''` (38 refugis) passar
 
 ### 5.3 Receptes de consulta (esbós ORM; objectiu: cap N+1)
 
-Convencions: `VisitTotal` és el model `managed=False` de la vista; `VisitTotal.visit = OneToOneField(RefugeVisit, primary_key=True, db_column='visit_id', related_name='totals', on_delete=DO_NOTHING)`. **La RLS filtra les files abans d'agregar**: mai usar `Sum/Count` sobre taules privades (`participants`) per obtenir un total global; es fa servir la vista.
+Convencions: `VisitTotal` és el model `managed=False` de la vista, amb `pk = CompositePrimaryKey('refuge', 'visit_date')`. **La RLS filtra les files abans d'agregar**: mai usar `Sum/Count` sobre taules privades (`participants`) per obtenir un total global; es fa servir la vista.
 
 **1. Detall de refugi (2 consultes; 3 per a admin)**
 ```python
@@ -1482,14 +1437,15 @@ Refuge.objects.annotate(lat=Func(geom('coord'), function='ST_Y', output_field=Fl
 
 **6. Visites d'un refugi i de l'usuari (1 consulta cada una)**
 ```python
-mine = VisitParticipant.objects.filter(visit=OuterRef('pk'), user_id=uid)
-visits = (RefugeVisit.objects.filter(refuge_id=rid, visit_date__gte=get_madrid_today())
-          .annotate(total=Coalesce(F('totals__total_visitors'), 0), is_visitor=Exists(mine),
-                    my_num=Coalesce(Subquery(mine.values('num_visitors')[:1]), 0)).order_by('visit_date'))
-my_visits = (VisitParticipant.objects.filter(user_id=uid).select_related('visit', 'visit__totals')
-             .order_by('-visit__visit_date'))
+same = {'refuge_id': OuterRef('refuge_id'), 'visit_date': OuterRef('visit_date')}
+mine = VisitParticipant.objects.filter(**same, user_id=uid).values('num_visitors')
+visits = (VisitTotal.objects.filter(refuge_id=rid, visit_date__gte=get_madrid_today())
+          .annotate(mine=Coalesce(Subquery(mine), 0)).order_by('visit_date'))       # is_visitor = mine > 0
+total = VisitTotal.objects.filter(**same).values('total_visitors')                  # mai un JOIN: agregaria tota la taula
+my_visits = (VisitParticipant.objects.filter(user_id=uid).annotate(total=Subquery(total))
+             .order_by('-visit_date', 'refuge_id'))
 ```
-Alta idempotent: `RefugeVisit.objects.bulk_create([RefugeVisit(refuge_id=rid, visit_date=d)], ignore_conflicts=True)` + `get(refuge_id=rid, visit_date=d)`; després `VisitParticipant.objects.create(...)` (el `UNIQUE` dóna «ja estàs registrat»).
+Alta idempotent: `INSERT INTO activity.visit_participants … ON CONFLICT DO NOTHING`; 0 files afectades = «ja estàs registrat».
 
 **7. Reformes actives amb participants (1 consulta)**
 ```python
@@ -1507,13 +1463,10 @@ Refuge.objects.filter(Q(coord__dwithin=(Point(lng, lat, srid=4326), D(m=200))) |
 **9. Procés diari d'ahir (set-based, `system_context()`)**
 ```sql
 INSERT INTO users.user_visited_refuges (user_uid, refuge_id)
-SELECT p.user_uid, v.refuge_id FROM activity.refuge_visits v
-  JOIN activity.refuge_visit_participants p ON p.visit_id = v.id
- WHERE v.visit_date = :ahir
+SELECT user_uid, refuge_id FROM activity.visit_participants WHERE visit_date = :ahir
 ON CONFLICT (user_uid, refuge_id) DO NOTHING;
-DELETE FROM activity.refuge_visits v WHERE v.visit_date = :ahir
-   AND NOT EXISTS (SELECT 1 FROM activity.refuge_visit_participants p WHERE p.visit_id = v.id);   ```
-Una sentència en lloc d'un bucle de crides per visita/usuari. (Les visites processades **no** s'esborren; vegeu decisió 13 sobre retenció. Les visites buides ja no les esborra el job: ho fa el trigger de §2.10.)
+```
+Una sentència en lloc d'un bucle de crides per visita/usuari. (Les visites processades **no** s'esborren; vegeu decisió 13 sobre retenció.)
 
 **Pressupost de consultes per endpoint** (per a `django_assert_num_queries`; **no compten** la sentència `set_config` de context, §7.3):
 | Endpoint | Consultes |
@@ -1548,7 +1501,7 @@ Les rutes d'una feature migrada s'inclouen des d'`refugis_lliures/urls.py` (`pat
 | `apps.core` | — (funcions, rols, grants, helpers de migració) | `core` | 1 |
 | `apps.accounts` | `Language` → `users.languages`; `UserAccount` → `users.users`; `UserPublicProfile` → `users.user_public_profiles`; `UserAvatar` → `users.user_avatars` (`0001`); `FavouriteRefuge`, `VisitedRefuge` (`0002`) | `users` | 2 / 3 |
 | `apps.refuges` | `RefugeType`, `Refuge`, `RefugeAmenities`, `RefugeLink`, `RefugeMedia` | `refuges` | 2 (+7) |
-| `apps.visits` | `RefugeVisit`, `VisitParticipant`; no gestionat `VisitTotal` | `activity` | 4 |
+| `apps.visits` | `VisitParticipant`; no gestionat `VisitTotal` | `activity` | 4 |
 | `apps.renovations` | `Renovation`, `RenovationGroupLink`, `RenovationParticipant`, `RenovationExpelled` | `activity` | 5 |
 | `apps.doubts` | `Doubt`, `Answer` | `activity` | 6 |
 | `apps.experiences` | `Experience` | `activity` | 7 |
@@ -1606,8 +1559,7 @@ i la restricció real es crea a la migració amb `RunSQL` (amb `reverse_sql`), p
 | `user_avatars.user_uid` | `users.users` | CASCADE |
 | `users.language`, `refuges.type` | catàlegs `users.languages`, `refuges.refuge_types` | RESTRICT (no es pot treure un valor en ús) |
 | `refuge_media.refuge_id` / `.creator_uid` / `.experience_id` | `refuges.refuges` / `users.users` / `activity.experiences` | CASCADE / CASCADE / CASCADE |
-| `refuge_visits.refuge_id` | `refuges.refuges` | CASCADE |
-| `refuge_visit_participants.visit_id` / `.user_uid` | `activity.refuge_visits` / `users.users` | CASCADE / CASCADE |
+| `visit_participants.refuge_id` / `.user_uid` | `refuges.refuges` / `users.users` | CASCADE / CASCADE |
 | `renovations.refuge_id` / `.creator_uid` | `refuges.refuges` / `users.users` | CASCADE / **SET NULL** (reformes passades; les vigents s'esborren abans, §8.4). En passar a `NULL`, el *trigger* `renovations_anonymize` **esborra la fila de `renovation_group_links`** (l'enllaç és una dada personal, §2.12.1) |
 | `renovation_participants.renovation_id` / `.user_uid`; `renovation_expelled.…` | `activity.renovations` / `users.users` | CASCADE / CASCADE |
 | `renovation_group_links.renovation_id` | `activity.renovations` | CASCADE |
@@ -1710,8 +1662,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBL
 | `refuges.refuges`, `refuge_amenities`, `refuge_links` | ✔ | ch. 8 | ch. 8 | ch. 8 | chunk 2: només `SELECT`; el chunk 8 concedeix l'escriptura, limitada a `{ADM}/{SYS}` per RLS |
 | `refuges.refuge_media` | ✔ | ✔ | ✔ | ✔ | |
 | vista `refuge_visit_totals` | ✔ | — | — | — | |
-| `activity.refuge_visits` | ✔ | ✔ | — | ✔ | |
-| `activity.refuge_visit_participants` | ✔ | ✔ | ✔ | ✔ | |
+| `activity.visit_participants` | ✔ | ✔ | `num_visitors` | ✔ | |
 | `activity.renovations`, `experiences` | ✔ | ✔ | ✔ | ✔ | |
 | `activity.renovation_group_links` | ✔ | ✔ | ✔ | — | esborrat per trigger/cascada |
 | `activity.renovation_participants` | ✔ | ✔ | — | ✔ | |
@@ -1793,7 +1744,7 @@ Mai per llegir dades per a un usuari «per comoditat». Cada ús ha de tenir un 
 | `users.moderation_strikes`, `is_blocked`, `blocked_reason`, `blocked_at` | estat de moderació | interès legítim / DSA (seguretat de la comunitat) | propi/admin | cascada |
 | `user_public_profiles.username`, `user_avatars.*` | nom d'usuari lliure (pot ser nom real) i imatge | consentiment/contracte; **lectura oberta per disseny** | públic | cascada + R2 via cua |
 | `user_favourite_refuges`, `user_visited_refuges` | preferències i historial de llocs visitats (comportament/ubicació aproximada) | servei | només propi (visitats: + admin) | cascada |
-| `refuge_visit_participants` | dia previst i refugi on serà (dada de ubicació futura) | servei (ocupació) | només propi; totals anònims via vista | cascada; purga a 12 mesos (decisió 13) |
+| `visit_participants` | dia previst i refugi on serà (dada de ubicació futura) | servei (ocupació) | només propi; totals anònims via vista | cascada; purga a 12 mesos (decisió 13) |
 | `renovations.creator_uid`; `renovation_group_links.group_link`; `renovation_participants`, `renovation_expelled` | autoria, enllaç a un grup privat (WhatsApp/Telegram), qui participa/ha estat expulsat | servei | `group_link`: només creador i participants (RLS); `expelled`: creador, expulsat, admin; autoria/participants: autenticats | vigents: **esborrar**; passades: `SET NULL` i el *trigger* **esborra** la fila de `renovation_group_links` |
 | `experiences.comment`, `doubts.message`, `answers.message` | contingut de l'usuari | servei | públic | cascada |
 | `refuge_media.*` (+ R2) | fotos/vídeos (poden mostrar persones), `taken_at` (data EXIF) | consentiment/drets declarats (`rights_confirmed_at`); EXIF GPS ja eliminat en processar | visible per a tothom, la resta autor/admin | cascada + cua d'R2 (inclou miniatura) |
@@ -1812,7 +1763,7 @@ Mai per llegir dades per a un usuari «per comoditat». Cada ús ha de tenir un 
 | `audit.audit_logs` | `DELETE … WHERE expire_at < now()` (lots de 5.000): 365 dies (decisió del PLAN); les `legal_hold` tenen `expire_at = created_at + 5 anys` i s'esborren llavors (**pendent d'assessorament legal**) | diària |
 | `moderation.upload_intents` | `DELETE … WHERE expire_at < now()` — **1 dia** | cada hora |
 | `moderation.media_deletion_queue` | buidar (R2) amb *backoff*; alerta si `attempts >= 20` | cada 5 min |
-| `activity.refuge_visits` | processar ahir (§5.3 recepta 9) i esborrar les **visites de data concreta** amb `visit_date < avui − 12 mesos` (decisió 13; els participants cauen en cascada). **`user_visited_refuges` no es purga mai** | diària |
+| `activity.visit_participants` | processar ahir (§5.3 recepta 9) i esborrar les **visites de data concreta** amb `visit_date < avui − 12 mesos` (decisió 13). **`user_visited_refuges` no es purga mai** | diària |
 | `moderation.media_reports` i `moderation_notices` | no `legal_hold`: 24 mesos després de la resolució (decisió 9); **`legal_hold`: 5 anys després de la resolució** (o de la creació si no s'han resolt), llavors es purguen (**pendent d'assessorament legal**, decisió N2) | mensual |
 | `refuge_proposals` | es conserven (historial); creador anonimitzat en esborrar el compte | — |
 
@@ -1849,14 +1800,14 @@ COMMIT;
 **En esborrar un usuari** (`DELETE FROM users.users`):
 | Efecte | Taules |
 |---|---|
-| **Cascada (s'esborra)** | `user_public_profiles`, `user_favourite_refuges`, `user_visited_refuges`, `refuge_visit_participants`, `renovation_participants`, `renovation_expelled`, `experiences` (→ els seus `refuge_media`), `doubts` (→ `answers`), `answers` (→ respostes filles), `refuge_media` pujats (→ cua d'R2), `upload_intents`, `renovation_group_links` (de les seves reformes), `media_reports` com a denunciant, `moderation_notices`, `audit_logs` (actor i subjecte) — **excepte** les files `legal_hold` (CSAM), que es **desvinculen** (`reporter_uid`/`actor_uid`/`subject_uid := NULL`) i es conserven |
+| **Cascada (s'esborra)** | `user_public_profiles`, `user_favourite_refuges`, `user_visited_refuges`, `visit_participants`, `renovation_participants`, `renovation_expelled`, `experiences` (→ els seus `refuge_media`), `doubts` (→ `answers`), `answers` (→ respostes filles), `refuge_media` pujats (→ cua d'R2), `upload_intents`, `renovation_group_links` (de les seves reformes), `media_reports` com a denunciant, `moderation_notices`, `audit_logs` (actor i subjecte) — **excepte** les files `legal_hold` (CSAM), que es **desvinculen** (`reporter_uid`/`actor_uid`/`subject_uid := NULL`) i es conserven |
 | **`SET NULL` (s'anonimitza)** | `refuge_proposals.creator_uid`/`reviewer_uid`, `renovations.creator_uid` (reformes passades; el *trigger* esborra `renovation_group_links`), `media_reports.media_creator_uid`/`resolved_by` |
 | **Es conserva** | `moderation-hold/` a R2 (evidència retinguda; fora de la BD); denúncies i auditoria `legal_hold` anonimitzades; **la mitjana de condició dels refugis** (no és dada personal: esborrar experiències o el compte no la toca) |
 
 **En esborrar un refugi** (aprovar una proposta `delete`; dins la mateixa transacció que el bloqueig de la proposta, després de **rebutjar** les altres propostes pendents d'aquell refugi):
 | Efecte | Taules |
 |---|---|
-| **Cascada** | `user_avatars` (→ cua d'R2), `refuge_amenities`, `refuge_links`, `refuge_media` (→ cua d'R2), `refuge_visits` (→ participants), `renovations` (→ participants/expulsats), `experiences`, `doubts` (→ `answers`), `user_favourite_refuges`, `user_visited_refuges`, `upload_intents`, `media_reports` |
+| **Cascada** | `user_avatars` (→ cua d'R2), `refuge_amenities`, `refuge_links`, `refuge_media` (→ cua d'R2), `visit_participants`, `renovations` (→ participants/expulsats), `experiences`, `doubts` (→ `answers`), `user_favourite_refuges`, `user_visited_refuges`, `upload_intents`, `media_reports` |
 | **`SET NULL`** | `refuge_proposals.refuge_id`, `moderation_notices.refuge_id` |
 
 Això resol A5 (esborrar un refugi amb fotos d'experiències) i A6 (no atòmic).
@@ -2067,17 +2018,10 @@ classDiagram
     }
 
     namespace activity_schema {
-        class refuge_visits {
-            <<table RLS>>
-            uuid id PK
-            uuid refuge_id FK NN
-            date visit_date NN
-            timestamptz created_at NN
-            UQ refuge_id visit_date
-        }
-        class refuge_visit_participants {
+        class visit_participants {
             <<table RLS private>>
-            uuid visit_id PK FK
+            uuid refuge_id PK FK
+            date visit_date PK
             varchar128 user_uid PK FK
             int num_visitors NN
             timestamptz created_at NN
@@ -2085,7 +2029,8 @@ classDiagram
         }
         class refuge_visit_totals {
             <<view>>
-            uuid visit_id
+            uuid refuge_id
+            date visit_date
             int total_visitors
         }
         class renovations {
@@ -2292,11 +2237,10 @@ classDiagram
     refuges "1" --> "0..*" refuge_media : refuge_id CASCADE
     users "1" --> "0..*" refuge_media : creator_uid CASCADE
     experiences "0..1" --> "0..*" refuge_media : experience_id CASCADE
-    refuge_visit_participants ..> refuge_visit_totals : aggregated by
+    visit_participants ..> refuge_visit_totals : aggregated by
 
-    refuges "1" --> "0..*" refuge_visits : refuge_id CASCADE
-    refuge_visits "1" --> "1..*" refuge_visit_participants : visit_id CASCADE
-    users "1" --> "0..*" refuge_visit_participants : user_uid CASCADE
+    refuges "1" --> "0..*" visit_participants : refuge_id CASCADE
+    users "1" --> "0..*" visit_participants : user_uid CASCADE
 
     refuges "1" --> "0..*" renovations : refuge_id CASCADE
     users "0..1" --> "0..*" renovations : creator_uid SET NULL
@@ -2355,8 +2299,8 @@ Resposta del product owner a la primera versió d'aquesta secció (`PLAN.md`, «
 | 9 | CSAM / retenció | cascada general, **excepte** denúncies i auditoria `legal_hold` (CSAM), que es **desvinculen** (`SET NULL` via *trigger* `BEFORE DELETE`) i es conserven; `moderation-hold/` es manté; la resta de denúncies resoltes i avisos es purguen 24 mesos després de resoldre. |
 | 10 | Mitjà ocult sense denunciant | denúncia automàtica pendent (§8.4). |
 | 11 | Lectura anònima a la BD | RLS pública; l'API continua autenticada. |
-| 12 | Visites buides | s'esborren en el moment que se'n va l'últim participant (trigger `participants_drop_empty_visit`, `visits.0002`; abans les esborrava el job diari). |
-| 13 | Retenció de visites | es purguen **només** les visites de data concreta (`visits` + participants) de més de 12 mesos; `user_visited_refuges` no es purga mai. |
+| 12 | Visites buides | no existeixen: una visita són les files dels qui hi van (`visits.0003`, §2.10); en anar-se'n l'últim, desapareix. |
+| 13 | Retenció de visites | es purguen **només** les visites de data concreta de més de 12 mesos; `user_visited_refuges` no es purga mai. |
 | 14 | `num_renovated_refuges` | compta reformes (creades + unides). |
 | 15 | Cadenes buides | `''` → `NULL` a `region`, `departement`, `surname`. |
 | 16 | Noms repetits | permesos; avís (no bloqueig) en proposar un refugi a ≤ 200 m o de nom semblant. |
@@ -2383,7 +2327,7 @@ Resposta del product owner a la primera versió d'aquesta secció (`PLAN.md`, «
 | R-5 | `remarque` | nullable (**superat per S-6**: columna eliminada). |
 | R-6 | Vista `refuge_map` | eliminada: consulta directa a `refuges` (§4.1, §5.3). |
 | R-7 | `participants_count` | eliminat de `refuge_visit_totals` (el frontend només usa `total_visitors`). |
-| R-8 | Participants de visites | `UNIQUE (visit_id, user_uid)` sense `INCLUDE (num_visitors)`. |
+| R-8 | Participants de visites | `UNIQUE (visit_id, user_uid)` sense `INCLUDE (num_visitors)` (**superat per `visits.0003`**, §2.10). |
 | R-9 | PK compostes | ajornades fins a Django 5.2 (**superat per S-1**). Preferits i visitats **conserven `created_at`** (ordre d'afegit). |
 
 ### Segona revisió del PO (24/10, vespre)
@@ -2391,7 +2335,7 @@ Resposta del product owner a la primera versió d'aquesta secció (`PLAN.md`, «
 |---|---|---|
 | S-1 | Versions | **Django 5.2 LTS + Python 3.14 + Postgres 18** abans del chunk 3. Projecte Neon nou amb PG18 (Neon no puja de versió major un projecte existent); CI i Docker local a PG18. |
 | S-2 | Generació d'IDs | `DEFAULT uuidv7()` de la BD (`db_default`); fora l'helper `api/utils/ids.py` (§1.4). |
-| S-3 | PK compostes | on cap FK hi apunta: preferits i visitats `(user_uid, refuge_id)`, participants i expulsats de reformes `(renovation_id, user_uid)`, participants de visites `(visit_id, user_uid)`. `refuge_visits` conserva `id` uuid v7 + `UNIQUE (refuge_id, visit_date)` perquè hi apunta una FK (restricció de Django 5.2). |
+| S-3 | PK compostes | on cap FK hi apunta: preferits i visitats `(user_uid, refuge_id)`, participants i expulsats de reformes `(renovation_id, user_uid)`, visites `(refuge_id, visit_date, user_uid)` (des de `visits.0003`; abans, dues taules amb `refuge_visits.id`, D18). |
 | S-4 | Propostes | `payload` i `refuge_snapshot` continuen en `jsonb`; llista blanca idèntica a Firestore (menys `remarque`) al serializer i `CHECK` de claus a la BD (§2.18). |
 | S-5 | Grants del catàleg | `app` només té `SELECT` sobre `refuges`, `refuge_amenities` i `refuge_links` fins al chunk 8, que hi afegeix l'escriptura i les polítiques `{ADM}/{SYS}`. |
 | S-6 | `remarque` | columna eliminada; tampoc s'emet a l'API ni s'accepta a les propostes (el frontend no la usa) (§2.5, §12). |

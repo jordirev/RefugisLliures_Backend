@@ -3,7 +3,7 @@
 > **[FET]** comprovat al codi · **[INFERÈNCIA]** deducció · **[NO VERIFICAT]** depèn de config externa.
 > Què fa el procés i els seus bugs: [flux 6](../flows/06-refuge-visits.md). On s'executa: [render-deploy-ci §Tasques programades](../integrations/render-deploy-ci.md#tasques-programades-què-està-actiu).
 
-`process_yesterday_visits` (`apps/visits/management/commands/`, chunk 4) agafa les visites d'**ahir** (hora de Madrid, `get_madrid_today()`): copia els participants a **`users.user_visited_refuges`** (una `INSERT ... SELECT ... ON CONFLICT DO NOTHING`, idempotent) i **purga les visites de més de 12 mesos** (§8.3; els participants cauen en cascada). Tot dins `system_context()` i només contra PostgreSQL: ja no toca Firestore. Les visites amb participants no s'esborren fins a la purga. **Ja no esborra les visites buides**: des de `visits.0002` les esborra un trigger de la BD quan se'n va l'últim participant ([flux 6](../flows/06-refuge-visits.md), GOTCHAS #93) **[FET]**.
+`process_yesterday_visits` (`apps/visits/management/commands/`, chunk 4) agafa les visites d'**ahir** (hora de Madrid, `get_madrid_today()`): copia els participants a **`users.user_visited_refuges`** (una `INSERT ... SELECT ... ON CONFLICT DO NOTHING`, idempotent) i **purga les visites de més de 12 mesos** (§8.3). Tot dins `system_context()` i només contra PostgreSQL: ja no toca Firestore. Les visites amb participants no s'esborren fins a la purga **[FET]**.
 
 ## Opció A — GitHub Actions (mecanisme real)
 - Workflow `.github/workflows/process-visits.yml`, cron `0 3 * * *` (UTC). Instal·la GDAL, que `django.contrib.gis` necessita per arrencar **[FET]**.
@@ -30,5 +30,6 @@ Visites antigues purgades: N
 **Codi de sortida (D28)**: si el procés o la purga fallen, la comanda llança `CommandError` (missatge fix; la traça va al log) i surt amb **codi != 0**, de manera que el job de GitHub Actions queda en vermell. Abans imprimia l'error i sortia amb 0 **[FET]**.
 
 ## Notes
-- Només processa **ahir**: si un dia falla, aquell dia no es reprocessa automàticament.
+- Només processa **ahir**: si un dia falla, aquell dia no es reprocessa automàticament. Per recuperar-lo (en local, amb les variables de la BD que toqui): `python manage.py process_yesterday_visits --date 2026-12-09`. Admet qualsevol dia anterior a avui; avui, el futur o una data mal escrita donen `CommandError` i no s'escriu res. Les files de les visites es conserven 12 mesos, que és fins on es pot anar enrere **[FET]**.
+- Compte en reprocessar un dia ja processat: si algú s'ha tret el refugi de «visitats» després, hi tornarà a sortir.
 - Els visitats no es dupliquen a `user_visited_refuges` (`ON CONFLICT DO NOTHING`, conserva el `created_at` original); reexecutar el mateix dia és segur.
