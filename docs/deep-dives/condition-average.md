@@ -26,7 +26,7 @@ No hi ha entitat vot ni taula de vots: l'estat és només aquesta mitjana i, per
 | `UPDATE` sense canvi de valor (p. ex. només el comentari) | cap efecte |
 | Esborrar l'experiència o el compte de l'usuari | **no** toca el refugi (el vot no es retira; el valor no és dada personal) |
 
-L'aplicació **no calcula mai la mitjana**: `services.create_experience`/`update_experience` només fan `INSERT`/`UPDATE` ([flux 8](../flows/08-experiences.md)). Proves: `apps/experiences/tests/test_condition_trigger.py` i `test_concurrency.py`.
+L'aplicació **no calcula mai la mitjana**: `services.create_experience`/`update_experience` només fan `INSERT`/`UPDATE` ([flux 8](../flows/08-experiences.md)). Proves: `apps/experiences/tests/integracio/test_condition_trigger.py` i `test_concurrency.py`.
 
 ## Propostes: *reset* de la mitjana (chunk 8)
 

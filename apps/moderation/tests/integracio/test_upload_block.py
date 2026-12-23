@@ -24,7 +24,7 @@ from django.db import DatabaseError
 from apps.moderation.tests.helpers import (
     REPORTS, api_post, audit_rows, make_hash, make_png, notice_rows, report_rows, user_claims, user_state)
 from apps.uploads.tests.helpers import avatar_row, intent_row, refuge_media_rows
-from apps.uploads.tests.test_views_confirm import assert_failed, confirm, create_intent, published_keys
+from apps.uploads.tests.integracio.test_views_confirm import assert_failed, confirm, create_intent, published_keys
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]

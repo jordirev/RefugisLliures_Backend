@@ -5,7 +5,7 @@ amb el *trigger* d'experiències (regla del «vot antic», D2): una experiència
 (`condition_counted_at < condition_reset_at`) que després canvia el valor compta com a vot nou.
 
 Nota: dins un test tot passa a la mateixa transacció (`now()` constant), així que els instants antics es fixen a mà
-(`set_counted_at`), com a `apps/experiences/tests/test_condition_trigger.py`.
+(`set_counted_at`), com a `apps/experiences/tests/integracio/test_condition_trigger.py`.
 """
 import pytest
 

@@ -166,6 +166,6 @@ sequenceDiagram
 - Les FK de `refuge_media` i d'`upload_intents` són diferides: `_publish_refuge_media` fa `SET CONSTRAINTS ALL IMMEDIATE` dins del savepoint perquè un refugi o una experiència esborrats alhora siguin un error controlat i no un 500 al `COMMIT` **[FET]**.
 - El processament és **síncron** dins la petició de `confirm` (1 worker a Render): 10 vídeos de 50 MB poden acostar-se al timeout de gunicorn **[INFERÈNCIA]** — vegeu [TECH_DEBT](../TECH_DEBT.md).
 - Totes les pujades exigeixen `IsAgeConfirmed` (ja no hi ha camins que l'esquivin) **[FET]**.
-- La clau del DELETE es decodifica **una sola vegada** (la decodifica Django; la vista ja no fa `unquote`): `%2561.webp` no és un àlies de `a.webp` **[FET]** (`apps/refuges/tests/test_security.py`).
+- La clau del DELETE es decodifica **una sola vegada** (la decodifica Django; la vista ja no fa `unquote`): `%2561.webp` no és un àlies de `a.webp` **[FET]** (`apps/refuges/tests/integracio/test_security.py`).
 - Swagger documenta 204 per al DELETE però retorna 200 **[FET]**.
 - Configuració necessària al bucket (CORS per a PUT, lifecycle de `quarantine/`): [integrations/cloudflare-r2.md](../integrations/cloudflare-r2.md).

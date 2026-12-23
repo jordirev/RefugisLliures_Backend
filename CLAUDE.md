@@ -51,11 +51,11 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 
 ## Convencions
 - Català a docstrings, comentaris i la majoria de missatges; identificadors en anglès.
-- Dates: `TIME_ZONE = 'Europe/Madrid'` (decisió del PO, 26/10): «avui» amb `get_madrid_today()`/`timezone.localdate()`, mai `CURRENT_DATE`/`now()::date` al SQL (la sessió de Postgres és UTC; test de guarda `apps/core/tests/test_timezone.py`). Instants `timestamptz` amb el rellotge de la BD (`Now()`/`db_default`); durades (TTL d'auditoria, caducitat d'intents) **a la BD**, amb `now()`/`TransactionNow()` + interval (GOTCHAS #60–62). L'API emet ISO amb desplaçament de Madrid.
+- Dates: `TIME_ZONE = 'Europe/Madrid'` (decisió del PO, 26/10): «avui» amb `get_madrid_today()`/`timezone.localdate()`, mai `CURRENT_DATE`/`now()::date` al SQL (la sessió de Postgres és UTC; test de guarda `apps/core/tests/integracio/test_timezone.py`). Instants `timestamptz` amb el rellotge de la BD (`Now()`/`db_default`); durades (TTL d'auditoria, caducitat d'intents) **a la BD**, amb `now()`/`TransactionNow()` + interval (GOTCHAS #60–62). L'API emet ISO amb desplaçament de Madrid.
 - IDs: a les apps migrades, UUID v7 generat per la BD (`DEFAULT uuidv7()`, Postgres 18; `db_default` als models) exposat com a string opac; l'usuari usa l'UID de Firebase.
 - Logs: nivells estàndard de `logging` (els nivells propis CACHE/FIRESTORE/DAO han desaparegut amb la neteja).
 - Swagger: exemples a `apps/core/swagger/examples.py`, errors a `apps/core/swagger/error_responses.py`.
-- Tests: els de cada feature a `apps/<feature>/tests/` (contra Postgres real amb el rol `app`: esquema, RLS, models, cerca, contracte HTTP, recomptes de consultes); els d'infra compartida a `apps/{core,auth,health}/tests/` (RLS, rol `app`, settings, autenticació/permisos, Firebase, health) i els de media a `apps/uploads/tests/`; les fixtures compartides són al `conftest.py` de l'arrel (`_block_real_firebase`: cap test inicialitza Firebase Admin real).
+- Tests: els de cada feature a `apps/<feature>/tests/`, a `unitaris/` (sense BD) o `integracio/` (contra Postgres real amb el rol `app`: esquema, RLS, models, cerca, contracte HTTP, recomptes de consultes); els d'infra compartida a `apps/{core,auth,health}/tests/` (RLS, rol `app`, settings, autenticació/permisos, Firebase, health) i els de media a `apps/uploads/tests/`; les fixtures compartides són al `conftest.py` de l'arrel (`_block_real_firebase`: cap test inicialitza Firebase Admin real).
 
 ## Top gotchas (llista completa: docs/GOTCHAS.md)
 1. `has_object_permission` **mai s'executa** (cap `check_object_permissions`): `Is*Creator` no protegeix res. Comprova la propietat al service (`IsExperienceCreator` ja no existeix).
