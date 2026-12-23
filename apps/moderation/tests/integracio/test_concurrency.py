@@ -198,10 +198,11 @@ def experience(commit_world, r2store):
     return experience
 
 
-def text_report(world, experience):
+def text_report(world, experience, reason='hate_speech'):
     return world.one("INSERT INTO moderation.media_reports (refuge_id, content_type, content_id, content_text, "
-                     "reporter_uid, reason, media_creator_uid) VALUES (%s, 'experience', %s, 'Text', 'rep1', "
-                     "'hate_speech', 'author') RETURNING id::text", [world.refuge, experience])[0]
+                     "reporter_uid, reason, legal_hold, media_creator_uid) "
+                     "VALUES (%s, 'experience', %s, 'Text', 'rep1', %s, %s, 'author') RETURNING id::text",
+                     [world.refuge, experience, reason, reason == 'child_sexual_abuse'])[0]
 
 
 def text_resolve_job(services, report_id, admin):
@@ -287,3 +288,36 @@ def test_denunciar_un_text_que_s_esta_retirant_es_404(commit_world, experience, 
     results = run_parallel(django_db_blocker, [admin_job, report_job])
     assert results[0][0] == 'ok' and isinstance(results[1][1], services.TextNotFound), results
     assert commit_world.one("SELECT count(*) FROM moderation.media_reports WHERE status = 'pending'") == (0,)
+
+
+@pytest.mark.parametrize('first', ['descartar', 'esborrar'])
+def test_descartar_mentre_l_autor_esborra_el_compte_no_deixa_el_text(
+        commit_world, experience, django_db_blocker, services, first):
+    """Una denúncia CSAM descartada sobreviu a l'autor sense el text, acabi abans qui acabi."""
+    report_id = text_report(commit_world, experience, reason='child_sexual_abuse')
+    started = threading.Event()
+
+    def dismiss():
+        services.resolve_text_report(report_id=report_id, action='dismiss', statement='motiu', admin_uid='adm')
+
+    def delete_author():
+        with connection.cursor() as cur:
+            cur.execute("DELETE FROM users.users WHERE uid = 'author'")
+
+    def job(action, context, is_first):
+        def run():
+            if not is_first:
+                assert started.wait(timeout=10)
+            with rls_context(**context):
+                action()
+                if is_first:
+                    started.set()
+                    wait_until_blocking("l'altre")
+        return run
+
+    results = run_parallel(django_db_blocker, [
+        job(dismiss, {'uid': 'adm', 'is_admin': True}, first == 'descartar'),
+        job(delete_author, {'uid': 'author'}, first == 'esborrar')])
+    assert [kind for kind, _ in results] == ['ok', 'ok'], results
+    assert commit_world.one('SELECT action, content_text, media_creator_uid FROM moderation.media_reports') == (
+        'dismiss', '', None)

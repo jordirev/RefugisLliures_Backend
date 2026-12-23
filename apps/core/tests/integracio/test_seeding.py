@@ -4,6 +4,7 @@ from io import StringIO
 import pytest
 from django.core.management import call_command
 from django.db import connections
+from django.db.models.functions import Now
 
 from apps.accounts.models import UserAccount
 from apps.audit.models import AuditLog
@@ -105,6 +106,18 @@ def test_el_cleanup_recull_l_auditoria_d_una_pujada_bloquejada(before):
         media_creator_id=seeding.seed_uid('biel'))
     AuditLog.objects.using('migrator').create(
         action='moderation.hash_block', target_type='upload', target_id=upload_id, metadata={'upload_id': upload_id})
+    seeding.cleanup()
+    assert seeding.fingerprint() == before
+
+
+def test_el_cleanup_recull_la_denuncia_d_un_text_sense_usuaris_ni_refugi(before):
+    """La d'un text creat per l'API (ID sense marca) només es relaciona amb les seeds per l'auditoria."""
+    report = MediaReport.objects.using('migrator').create(
+        content_type='doubt', content_id='01a29faf-6f0a-7b3e-985c-249d5d587ac1', content_text='x', legal_hold=True,
+        reason='child_sexual_abuse', anonymized_at=Now())
+    AuditLog.objects.using('migrator').create(
+        action='text.report', target_type='doubt', target_id=str(report.content_id), legal_hold=True,
+        metadata={'refuge_id': str(seeding.seed_id('llac')), 'report_id': str(report.pk)})
     seeding.cleanup()
     assert seeding.fingerprint() == before
 

@@ -23,7 +23,10 @@ BEGIN%s
    WHERE legal_hold AND (actor_uid = OLD.uid OR subject_uid = OLD.uid);
   RETURN OLD;
 END $$"""
+# El bloqueig fa esperar una resolució en curs: si no, el `UPDATE` no veuria que l'acaben de descartar.
 _ERASE_TEXTS = """
+  PERFORM 1 FROM moderation.media_reports WHERE media_creator_uid = OLD.uid AND content_type <> 'media'
+   ORDER BY id FOR UPDATE;
   DELETE FROM moderation.media_reports
    WHERE media_creator_uid = OLD.uid AND content_type <> 'media' AND NOT legal_hold;
   UPDATE moderation.media_reports SET content_text = ''

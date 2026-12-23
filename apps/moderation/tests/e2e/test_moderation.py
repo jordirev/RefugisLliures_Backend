@@ -108,7 +108,7 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded, admin):
         'id': str(seed_id('avis-ocult')), 'uid': seed_uid('anna'), 'type': 'content_hidden',
         'statement': 'Contingut ocult de prova', 'refuge_id': str(seed_id('llac')), 'media_key': key,
         'reason': 'my_image', 'action': 'auto_hide', 'report_id': str(seed_id('denuncia-pendent')), 'automated': True,
-        'strikes': None}
+        'strikes': None, 'content_type': 'media', 'content_id': None}
     assert str(seed_id('avis-ocult')) not in [item['id'] for item in notices_of(seeded('biel'))]
 
 

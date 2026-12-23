@@ -263,7 +263,10 @@ Grants: `GRANT SELECT, INSERT, UPDATE, DELETE ON users.users TO app;`
 CREATE FUNCTION users.fn_users_detach_legal_hold() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, moderation, audit AS $$
 BEGIN
-  DELETE FROM moderation.media_reports                                    -- textos denunciats (moderation.0003)
+  -- textos denunciats (moderation.0003): espera una resolució en curs
+  PERFORM 1 FROM moderation.media_reports WHERE media_creator_uid = OLD.uid AND content_type <> 'media'
+   ORDER BY id FOR UPDATE;
+  DELETE FROM moderation.media_reports
    WHERE media_creator_uid = OLD.uid AND content_type <> 'media' AND NOT legal_hold;
   UPDATE moderation.media_reports SET content_text = ''
    WHERE media_creator_uid = OLD.uid AND content_type <> 'media' AND action = 'dismiss';
@@ -1765,6 +1768,7 @@ Mai per llegir dades per a un usuari «per comoditat». Cada ús ha de tenir un 
 | `refuge_proposals.creator_uid`, `comment` | autoria i text lliure (pot contenir dades personals) | historial de refugis (interès legítim) | propi/admin | `SET NULL`; el `comment` es conserva (dubte) |
 | `experiences.condition`, `refuges.condition`/`num_contributed_conditions` | valoració de l'estat d'un refugi | estadístic; **no és dada personal** (decisió del PO): esborrar l'experiència o el compte **no** modifica la mitjana | públic (agregat) | — |
 | `media_reports.reporter_uid`, `details` | identitat del denunciant i text lliure | DSA art. 16 | denunciant/admin | cascada; **si `legal_hold` (CSAM): desvinculat** (`reporter_uid := NULL`) i conservat |
+| `media_reports.content_text`, `removed_text` | còpia del text denunciat i del retirat | DSA art. 16 i 17 | denunciant/admin | cascada amb el compte de l'autor; **si `legal_hold`: es conserva**, tret que es descartés (el text es buida); purga a 24 mesos de resoldre's, o 5 anys amb `legal_hold` |
 | `media_reports.media_creator_uid`, `moderation_notices.*` | persona afectada per la moderació | DSA art. 17 | autor/admin | `SET NULL` / cascada |
 | `audit_logs.actor_uid`, `subject_uid`, `metadata` | qui va fer/rebre una acció | art. 32 RGPD | propi/admin | cascada; **purga a 365 dies**; `metadata` sense dades personals |
 | `media_deletion_queue.r2_key` | claus (les d'avatar contenen l'UID) | operatiu | només sistema | s'esborra en completar-se |
@@ -1813,8 +1817,8 @@ COMMIT;
 **En esborrar un usuari** (`DELETE FROM users.users`):
 | Efecte | Taules |
 |---|---|
-| **Cascada (s'esborra)** | `user_public_profiles`, `user_favourite_refuges`, `user_visited_refuges`, `visit_participants`, `renovation_participants`, `renovation_expelled`, `experiences` (→ els seus `refuge_media`), `doubts` (→ `answers`), `answers` (→ respostes filles), `refuge_media` pujats (→ cua d'R2), `upload_intents`, `renovation_group_links` (de les seves reformes), `media_reports` com a denunciant, `moderation_notices`, `audit_logs` (actor i subjecte) — **excepte** les files `legal_hold` (CSAM), que es **desvinculen** (`reporter_uid`/`actor_uid`/`subject_uid := NULL`) i es conserven |
-| **`SET NULL` (s'anonimitza)** | `refuge_proposals.creator_uid`/`reviewer_uid`, `renovations.creator_uid` (reformes passades; el *trigger* esborra `renovation_group_links`), `media_reports.media_creator_uid`/`resolved_by` |
+| **Cascada (s'esborra)** | `user_public_profiles`, `user_favourite_refuges`, `user_visited_refuges`, `visit_participants`, `renovation_participants`, `renovation_expelled`, `experiences` (→ els seus `refuge_media`), `doubts` (→ `answers`), `answers` (→ respostes filles), `refuge_media` pujats (→ cua d'R2), `upload_intents`, `renovation_group_links` (de les seves reformes), `media_reports` com a denunciant o dels seus textos, `moderation_notices`, `audit_logs` (actor i subjecte) — **excepte** les files `legal_hold` (CSAM), que es **desvinculen** (`reporter_uid`/`actor_uid`/`subject_uid := NULL`) i es conserven |
+| **`SET NULL` (s'anonimitza)** | `refuge_proposals.creator_uid`/`reviewer_uid`, `renovations.creator_uid` (reformes passades; el *trigger* esborra `renovation_group_links`), `media_reports.media_creator_uid` (mitjans) i `resolved_by` |
 | **Es conserva** | `moderation-hold/` a R2 (evidència retinguda; fora de la BD); denúncies i auditoria `legal_hold` anonimitzades; **la mitjana de condició dels refugis** (no és dada personal: esborrar experiències o el compte no la toca) |
 
 **En esborrar un refugi** (aprovar una proposta `delete`; dins la mateixa transacció que el bloqueig de la proposta, després de **rebutjar** les altres propostes pendents d'aquell refugi):

@@ -29,7 +29,10 @@ CLEANUP = [
     ('moderation.media_reports',
      f'starts_with(id::text, %(id)s) OR {OF_SEED_REFUGE} OR starts_with(reporter_uid, %(uid)s) '
      f'OR starts_with(media_creator_uid, %(uid)s) OR {mentions_seed_refuge("media_key")} '
-     'OR starts_with(content_id::text, %(id)s)'),
+     'OR starts_with(content_id::text, %(id)s) '
+     # La d'un text no té clau: si l'usuari i el refugi ja no hi són, el refugi només surt a l'auditoria.
+     "OR EXISTS (SELECT 1 FROM audit.audit_logs a WHERE a.action = 'text.report' "
+     f"AND a.metadata->>'report_id' = media_reports.id::text AND ({mentions_seed_refuge('a.metadata::text')}))"),
     ('moderation.moderation_hash_blocklist', f"source = '{HASH_SOURCE}'"),
 ]
 

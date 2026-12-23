@@ -350,6 +350,7 @@ def test_csam_si_r2_falla_en_retenir_es_500_i_tot_es_desfa(client, case, r2store
     assert resp.status_code == 500
     body = resp.json()
     assert set(body) == {'error', 'error_id'} and any(body['error_id'] in r.getMessage() for r in caplog.records)
+    assert "l'evidència" in body['error']
     assert media_row(case['key']) is not None and media_status(case['key']) == HIDDEN
     assert case['key'] in r2store.store and case['thumb'] in r2store.store
     assert user_state('u1')['is_blocked'] is False and notice_rows() == []

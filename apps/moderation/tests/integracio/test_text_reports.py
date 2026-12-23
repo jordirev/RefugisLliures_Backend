@@ -4,6 +4,7 @@ Denúncies de textos (experiències, dubtes i respostes): `POST /api/text-report
 oculta mai el text, i retirar-lo és esborrar-lo.
 """
 import pytest
+from botocore.exceptions import EndpointConnectionError
 from django.db import IntegrityError, connection, transaction
 
 from apps.core.rls import system_context
@@ -184,7 +185,7 @@ def test_la_cua_fa_una_sola_consulta(client, world, selectors):
         reported(client, 'doubt', make_doubt(world[0], 'u1', f'Dubte {i}'))
     with system_context(), QueryCounter() as counter:
         assert len(selectors.list_text_reports('pending')) == 4
-    assert len([q for q in counter.queries if 'media_reports' in q]) == 1
+    assert counter.count == 1
 
 
 # =================================== resoldre ===================================
@@ -266,12 +267,20 @@ def test_retirar_un_dubte_o_una_resposta_s_emporta_les_que_en_pengen(client, wor
 
 @pytest.fixture
 def illustrated(world, texts, r2store):
-    """L'experiència de `u1` amb dues fotos, i els seus fitxers a l'R2 fals."""
+    """L'experiència de `u1` amb dues fotos, i els seus fitxers (també les miniatures) a l'R2 fals."""
     keys = [media_key_for(world[0], name) for name in ('a', 'b')]
     for key in keys:
-        make_exp_media(world[0], 'u1', texts['experience'], key=key)
-        r2store.store[key] = b'imatge'
+        make_exp_media(world[0], 'u1', texts['experience'], key=key, thumb_key=thumb(key))
+        r2store.store[key] = r2store.store[thumb(key)] = b'imatge'
     return texts['experience'], keys
+
+
+def thumb(key):
+    return key.replace('.webp', '_thumb.webp')
+
+
+def held(*keys):
+    return {f'moderation-hold/{file}' for key in keys for file in (key, thumb(key))}
 
 
 def test_retirar_una_experiencia_n_esborra_les_fotos(client, illustrated, r2store):
@@ -287,11 +296,12 @@ def test_una_foto_amb_una_denuncia_csam_pendent_es_revisa_abans(client, world, i
     text = reported(client, 'experience', experience)
     response = resolve(client, text)
     assert (response.status_code, response.json()['code']) == (409, 'media_review_pending')
-    assert exists('experience', experience) and set(r2store.store) == {first, second} and notice_rows() == []
+    assert exists('experience', experience) and notice_rows() == []
+    assert set(r2store.store) == {first, second, thumb(first), thumb(second)}
     assert api_patch(client, resolve_url(photo), admin_claims('adm'),
                      {'action': 'remove', 'statement': STATEMENT}).status_code == 200
     assert resolve(client, text).status_code == 200
-    assert set(r2store.store) == {f'moderation-hold/{first}'}
+    assert set(r2store.store) == held(first)
 
 
 def test_descartar_no_espera_la_revisio_de_les_fotos(client, world, illustrated):
@@ -307,18 +317,20 @@ def test_un_text_csam_bloqueja_l_autor_i_es_conserva(client, illustrated, r2stor
     data = resolve(client, sibling).json()
     assert (data['user_blocked'], data['strikes']) == (True, None)
     assert user_state('u1')['blocked_reason'] == 'csam_confirmed'
-    assert set(r2store.store) == {f'moderation-hold/{key}' for key in keys}
+    assert set(r2store.store) == held(*keys)
     assert sql('SELECT bool_and(legal_hold) FROM moderation.media_reports WHERE id IN (%s, %s)',
                [csam, sibling]) == [(True,)]
     assert audit_rows('moderation.resolve')[0]['legal_hold'] is True
 
 
 def test_si_r2_falla_no_canvia_res(client, illustrated, r2store):
-    experience, keys = illustrated
+    experience, _ = illustrated
     report_id = reported(client, 'experience', experience, reason=CSAM)
-    r2store.store.pop(keys[0])                                                         # la còpia fallarà
+    down = EndpointConnectionError(endpoint_url='https://r2.test')
+    r2store.client.copy_object.side_effect = r2store.client.head_object.side_effect = down
     response = resolve(client, report_id)
     assert response.status_code == 500 and set(response.json()) == {'error', 'error_id'}
+    assert "l'evidència" in response.json()['error']
     assert exists('experience', experience) and len(queue(client)) == 1
     assert user_state('u1')['is_blocked'] is False and notice_rows() == []
 
@@ -329,7 +341,7 @@ def test_es_pot_reintentar_si_r2_nomes_va_esborrar_una_part(client, illustrated,
     report_id = reported(client, 'experience', experience, reason=CSAM)
     r2store.store[f'moderation-hold/{keys[0]}'] = r2store.store.pop(keys[0])
     assert resolve(client, report_id).status_code == 200
-    assert set(r2store.store) == {f'moderation-hold/{key}' for key in keys}
+    assert set(r2store.store) == held(*keys)
 
 
 # =================================== esborrats i restriccions ===================================
@@ -343,28 +355,28 @@ def _delete_user(uid):
 def test_esborrar_l_autor_n_esborra_els_textos_denunciats(client, texts):
     reported(client, 'doubt', texts['doubt'])
     resolve(client, reported(client, 'answer', texts['answer']))
-    held = reported(client, 'experience', texts['experience'], reason=CSAM)
+    kept = reported(client, 'experience', texts['experience'], reason=CSAM)
     _delete_user('u1')
     rows = sql('SELECT id::text, content_text, media_creator_uid FROM moderation.media_reports')
-    assert rows == [(held, 'Text de experience', None)]
+    assert rows == [(kept, 'Text de experience', None)]
 
 
 @pytest.mark.parametrize('dismissed_first', [True, False])
 def test_d_una_denuncia_csam_descartada_no_en_queda_el_text(client, texts, dismissed_first):
-    held = reported(client, 'doubt', texts['doubt'], reason=CSAM)
-    steps = [lambda: resolve(client, held, 'dismiss'), lambda: _delete_user('u1')]
+    kept = reported(client, 'doubt', texts['doubt'], reason=CSAM)
+    steps = [lambda: resolve(client, kept, 'dismiss'), lambda: _delete_user('u1')]
     for step in steps if dismissed_first else reversed(steps):
         step()
     [row] = queue(client, 'resolved')
-    assert (row['id'], row['text'], row['content_creator_uid']) == (held, '', None)
+    assert (row['id'], row['text'], row['content_creator_uid']) == (kept, '', None)
 
 
 def test_esborrar_el_denunciant_o_el_refugi(client, world, texts):
     reported(client, 'doubt', texts['doubt'])
-    held = reported(client, 'answer', texts['answer'], reason=CSAM)
+    kept = reported(client, 'answer', texts['answer'], reason=CSAM)
     _delete_user('u2')
     [row] = queue(client)
-    assert (row['id'], row['reporter_uid']) == (held, 'unknown')
+    assert (row['id'], row['reporter_uid']) == (kept, 'unknown')
     with system_context():
         sql('DELETE FROM refuges.refuges WHERE id = %s RETURNING id', [world[0].pk])
         with connection.cursor() as cur:

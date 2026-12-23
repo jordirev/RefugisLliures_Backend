@@ -239,18 +239,19 @@ def _notify(creator_uid: Optional[str], notice_type: str, statement: str, report
         reason=report.reason, action=action, report_id=report.pk, automated=False, strikes=strikes)
 
 
-def _lock_related(report: MediaReport) -> List[MediaReport]:
+def _lock_related(report: MediaReport) -> Tuple[MediaReport, List[MediaReport]]:
     """
-    Denúncies pendents del mateix contingut, bloquejades per `id` (ordre determinista). `AlreadyResolved` si `report`
-    ja no hi és: un altre admin l'ha resolta mentrestant.
+    Bloqueja les denúncies pendents del mateix contingut, per `id` (ordre determinista). Retorna `report` rellegida
+    (l'autor pot haver esborrat el compte mentrestant) i totes. `AlreadyResolved` si ja l'ha resolta un altre admin.
     """
     same = ({'media_key': report.media_key, 'refuge_id': report.refuge_id}
             if report.content_type == ContentType.MEDIA
             else {'content_type': report.content_type, 'content_id': report.content_id})
     related = list(MediaReport.objects.select_for_update().filter(status=ReportStatus.PENDING, **same).order_by('id'))
-    if report.pk not in {r.pk for r in related}:
+    fresh = next((r for r in related if r.pk == report.pk), None)
+    if fresh is None:
         raise AlreadyResolved()
-    return related
+    return fresh, related
 
 
 def _open_report(report_id, content_types) -> MediaReport:
@@ -321,7 +322,13 @@ def _hold_media(media_key: str, thumb_key: Optional[str]) -> List[str]:
     service = r2_media_service.get_refugi_media_service()
     for key in keys:
         hold_key = r2_media_service.moderation_hold_key(key)
-        if not service.copy_object(key, hold_key) and service.head_object(hold_key) is None:
+        if service.copy_object(key, hold_key):
+            continue
+        try:
+            held = service.head_object(hold_key)
+        except r2_media_service.R2_ERRORS as exc:
+            raise EvidenceHoldError() from exc
+        if held is None:
             raise EvidenceHoldError()
     return keys
 
@@ -352,7 +359,7 @@ def resolve_report(*, report_id, action: str, statement: str, admin_uid: str) ->
         # Primer el mitjà: una denúncia en curs acaba (i es resol amb les altres) o espera (i el troba resolt).
         media_row = RefugeMedia.objects.filter(key=report.media_key, refuge_id=report.refuge_id)
         media = media_row.select_for_update().values('thumb_key').first()
-        related = _lock_related(report)
+        report, related = _lock_related(report)
         is_csam = any(r.reason == CSAM_REASON for r in related)
         media_status = None
         held_keys: List[str] = []
@@ -430,7 +437,7 @@ def resolve_text_report(*, report_id, action: str, statement: str, admin_uid: st
     with transaction.atomic():
         _lock_text(report.content_type, report.content_id)
         photos = _lock_photos(report) if remove else []
-        related = _lock_related(report)
+        report, related = _lock_related(report)
         is_csam = any(r.reason == CSAM_REASON for r in related)
         # Sense la foto, qui l'ha de revisar ja no la podria veure.
         if photos and MediaReport.objects.filter(reason=CSAM_REASON, status=ReportStatus.PENDING,
