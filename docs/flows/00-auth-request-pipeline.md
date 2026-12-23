@@ -8,6 +8,7 @@ Aplica a **totes** les peticions. El client obté un ID token de Firebase Auth i
 | Peça | Fitxer |
 |---|---|
 | Middleware Django | `apps/auth/middleware.py` (registrat a `refugis_lliures/settings.py`) |
+| Límit del cos (1 MB) | `apps/core/middleware.py` (`RequestBodyLimitMiddleware`, abans del d'auth) |
 | Autenticació DRF | `apps/auth/authentication.py` (`REST_FRAMEWORK.DEFAULT_AUTHENTICATION_CLASSES`, `refugis_lliures/settings.py`) |
 | Permisos | `apps/auth/permissions.py` + `rest_framework.permissions.IsAuthenticated` |
 | Hook de RLS (context per transacció) | `apps/core/rls_hook.py` (instal·lat a `CoreConfig.ready`, `apps/core/apps.py`) → `apps/core/rls.py: apply_context` |
@@ -64,6 +65,7 @@ sequenceDiagram
 ```
 
 ## Passos
+0. **Mida del cos** — abans de l'autenticació, `RequestBodyLimitMiddleware` (`apps/core/middleware.py`) respon 413 si el cos passa d'1 MB o no declara la mida (GOTCHAS #97) **[FET]**.
 1. **Exclusió per prefix** — `EXCLUDED_PATHS` (`apps/auth/middleware.py`) es compara amb `path.startswith`. `/api/refuges/` inclou media, visits i renovations d'un refugi (`/api/refuges/<id>/renovations/`; `/api/renovations/…` no hi cau) **[FET]**.
 2. **Verificació** — `auth.verify_id_token(token)`. Si el token porta `role == 'admin'`, es torna a verificar amb `check_revoked=True` (una crida a Firebase per petició, màxim 5 s per operació): un admin retirat, revocat o deshabilitat rep 401 a l'instant, també a les rutes públiques. Si la comprovació falla (xarxa, compte inexistent), 401: mai es dona el rol sense comprovar-lo. Els tokens d'usuaris normals no fan cap crida i continuen valent fins que caduquen (≈1 h) **[FET]**.
 3. **Atributs a la request**: `request.firebase_user` (claims), `request.user_uid`, `request.user_claims` (= tot el token decodificat, inclosos custom claims), `request.user` (objecte `FirebaseUser` amb `uid`, `claims`, `is_authenticated=True`).
@@ -88,6 +90,7 @@ sequenceDiagram
 |---|---|
 | Sense token en ruta privada | 401 `{"error":"No autenticat","message":"Token d'autenticació no proporcionat"}` |
 | Token expirat | 401 `"Token expirat"` |
+| Cos de més d'1 MB, o `Transfer-Encoding: chunked` amb cos | 413 `{error: "Petició massa gran", message}` |
 | Token invàlid | 401 `"Token invàlid"`; al log només el tipus d'error (el text porta camps d'un token sense verificar) **[FET]** |
 | Token d'admin revocat o compte d'admin deshabilitat | 401 `"Token revocat"` |
 | Altre error | 401 `"Error verificant el token"` **sense** el text de l'excepció (el detall — configuració, certificats, xarxa — no es retorna al client); al log només el tipus d'excepció **[FET]** |

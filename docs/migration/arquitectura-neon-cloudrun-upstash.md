@@ -151,7 +151,7 @@ El roadmap del Trello demana el mateix: comprovar si ja hi ha un refugi a prop o
 ### 4.5 Xarxa i abús
 - [ ] **Rate limit** a Upstash per UID (autenticat) i per IP (anònim, des de `X-Forwarded-For`), amb límits més estrictes a les escriptures: propostes, pujades, denúncies, creació d'usuari.
 - [ ] `max-instances` a Cloud Run per limitar el cost d'un atac.
-- [ ] Mida màxima de petició i timeouts a l'API; els vídeos només passen per upload-intents a R2.
+- [ ] Mida màxima de petició (feta: 413 a partir d'1 MB) i timeouts a l'API; els vídeos només passen per upload-intents a R2.
 - [ ] (Opcional, de pagament) Cloud Armor davant de Cloud Run si apareixen abusos.
 
 ### 4.6 RGPD i privacitat
