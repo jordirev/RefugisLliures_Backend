@@ -122,6 +122,17 @@ def test_creation_time_d_un_video(created, expected):
         assert ips.probe_video('ffmpeg', 'v.mp4') == (True, expected)
 
 
+# ---------- formats que Pillow no ha de provar ----------
+
+@pytest.mark.parametrize('fmt, plugin', [('BMP', 'BmpImagePlugin.BmpImageFile'), ('TIFF', 'TiffImagePlugin.TiffImageFile')])
+def test_un_format_no_admes_ni_s_arriba_a_descodificar(fmt, plugin):
+    data = encoded(scene((40, 30)), fmt)
+    with patch(f'PIL.{plugin}._open') as opened, pytest.raises(MediaRejected) as exc:
+        ips._open_image(data)
+    assert exc.value.reason == 'invalid_type'
+    opened.assert_not_called()
+
+
 # ---------- vídeo ----------
 
 @pytest.mark.slow
