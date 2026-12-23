@@ -124,6 +124,8 @@ sequenceDiagram
 ## Auditoria (`apps/audit/services.py`)
 Accions: `media.upload_intent`, `media.upload_confirm` (també l'avatar, amb `target_type = 'avatar'`), `media.delete`, `media.list`, `media.report`, `moderation.auto_hide`, `moderation.hash_block`, `moderation.user_blocked`, `moderation.user_unblocked`, `moderation.resolve`, `moderation.reports_list`, `user.age_confirmed`, `user.deleted`.
 - `AuditLogService.log(actor_uid, action, target_type, target_id, metadata)` **mai llança**: `INSERT` en un *savepoint*; un error només es registra al log (GOTCHAS #85).
+- Unes `metadata` que passen dels 16 KB del `CHECK` (p. ex. resoldre un mitjà amb més de 400 denúncies) es desen reduïdes: `truncated: true`, els 50 primers elements de cada llista llarga i el total a `<clau>_count`; `legal_hold` es calcula amb les originals **[FET]**.
+- `media.delete`: una entrada per mitjà, tant si s'esborra sol (`DELETE /refuges/{id}/media/{key}/`) com amb la seva experiència (`DELETE /experiences/{id}/`) **[FET]**.
 - Actor `'system'`/`None` → `actor_uid` NULL (amb `system_context()` acotat). `target_type = 'user'` → l'UID afectat va a `subject_uid` (cap UID a `target_id`/`metadata`, perquè l'esborrat d'usuari l'anonimitzi).
 - Retenció: `expire_at` = 365 dies, o 5 anys si l'acció és CSAM (`legal_hold`, derivat de l'acció; **no retroactiu**: `app` no té `UPDATE`). Purga: `python manage.py purge_audit_logs` (diària, lots de 5.000, **sense planificar**, TECH_DEBT R18).
 

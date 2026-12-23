@@ -13,7 +13,7 @@ Contracte (`apps/audit/services.py`):
   `moderation.user_blocked` amb `reason` `csam_confirmed`/`moderation_hash_match`, `moderation.resolve` amb `csam=true` i
   `media.report` amb `reason='child_sexual_abuse'`. `expire_at` = `created_at` + 365 dies (5 anys si `legal_hold`).
 - `metadata`: dict (els valors no serialitzables, com `UUID`/`datetime`, es desen com a text); `target_id`/`target_type`
-  es trunquen a la longitud de la columna en lloc de fallar.
+  es trunquen a la longitud de la columna en lloc de fallar. Si `metadata` no hi cap (16 KB), es desa reduït.
 """
 import uuid
 from datetime import date, timedelta
@@ -218,8 +218,33 @@ def test_accions_noves_amb_el_format_correcte_no_necessiten_migracio(world, audi
     assert audit_rows()[0]['action'] == 'quota.exceeded'
 
 
-def test_metadata_massa_gran_o_no_objecte_retorna_false(world, audit):
-    assert log(audit, 'u1', 'u1', 'media.list', None, None, {'x': 'y' * 20000}) is False
+def test_metadata_massa_gran_es_desa_reduida(world, audit):
+    ids = [str(uuid.uuid4()) for _ in range(500)]
+    with rls_context(uid='adm', is_admin=True):
+        assert audit.audit_log_service.log('adm', 'moderation.resolve', 'media', 'k', {
+            'action': 'remove', 'report_ids': ids, 'csam': True, 'nota': 'à' * 20_000}) is True
+    [row] = audit_rows()
+    assert row['metadata'] == {'truncated': True, 'action': 'remove', 'report_ids': ids[:50], 'report_ids_count': 500,
+                               'csam': True, 'nota': 'à' * 500}
+    assert row['legal_hold'] is True and row['target_id'] == 'k'
+
+
+@pytest.mark.parametrize('metadata', [
+    {f'clau{n}': 'x' * 100 for n in range(500)}, {'x' * 20_000: 1}, {'llista': ['y' * 5_000] * 60},
+], ids=['moltes-claus', 'clau-llarga', 'elements-llargs'])
+def test_si_ni_reduida_hi_cap_es_desa_l_entrada_sense_metadata(world, audit, metadata):
+    assert log(audit, 'u1', 'u1', 'media.delete', 'media', 'k', metadata) is True
+    [row] = audit_rows()
+    assert (row['action'], row['target_id'], row['metadata']) == ('media.delete', 'k', {'truncated': True})
+
+
+def test_metadata_que_hi_cap_no_es_toca(world, audit):
+    ids = [str(uuid.uuid4()) for _ in range(300)]
+    assert log(audit, 'u1', 'u1', 'moderation.resolve', None, None, {'report_ids': ids}) is True
+    assert audit_rows()[0]['metadata'] == {'report_ids': ids}
+
+
+def test_metadata_que_no_es_un_objecte_retorna_false(world, audit):
     assert log(audit, 'u1', 'u1', 'media.list', None, None, ['no', 'objecte']) is False
     assert audit_rows() == []
 
