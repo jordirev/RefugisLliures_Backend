@@ -78,16 +78,6 @@ def _invalid(serializer):
     return Response({'error': 'Dades invàlides', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
-def _avatar_presigner():
-    service = r2_media_service.get_user_avatar_service()
-    return lambda key: service.generate_presigned_url(key, 3600)
-
-
-def _refuge_presigner():
-    service = r2_media_service.get_refugi_media_service()
-    return lambda key: service.generate_presigned_url(key, 3600)
-
-
 def _own_profile_response(user, uid, http_status=status.HTTP_200_OK):
     """Perfil propi serialitzat (comptadors SQL i URL prefirmada de l'avatar)."""
     try:
@@ -95,7 +85,7 @@ def _own_profile_response(user, uid, http_status=status.HTTP_200_OK):
     except Exception as exc:
         return server_error(ERR_COUNTS, exc, logger=logger)
     try:
-        return Response(own_profile_to_dict(user, counts, _avatar_presigner()), status=http_status)
+        return Response(own_profile_to_dict(user, counts, r2_media_service.presign), status=http_status)
     except Exception as exc:
         return server_error(ERR_PRESIGN, exc, logger=logger)
 
@@ -163,7 +153,8 @@ class UsersCollectionAPIView(APIView):
         # Usuari nou: sense llistes, fotos ni activitat (no cal consultar els comptadors).
         zero = {'num_shared_experiences': 0, 'num_renovated_refuges': 0}
         try:
-            return Response(own_profile_to_dict(user, zero, _avatar_presigner()), status=status.HTTP_201_CREATED)
+            return Response(own_profile_to_dict(user, zero, r2_media_service.presign),
+                            status=status.HTTP_201_CREATED)
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
 
@@ -220,7 +211,7 @@ class UserDetailAPIView(APIView):
         if profile is None:
             return Response({'error': f'Usuari amb UID {uid} no trobat'}, status=status.HTTP_404_NOT_FOUND)
         try:
-            return Response(public_profile_to_dict(profile, _avatar_presigner()))
+            return Response(public_profile_to_dict(profile, r2_media_service.presign))
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
 
@@ -345,8 +336,7 @@ class _RefugeListAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_LIST_DB, exc, logger=logger)
         try:
-            presign = _refuge_presigner()
-            results = [refuge_summary_to_dict(r, m, presign) for r, m in rows]
+            results = [refuge_summary_to_dict(r, m, r2_media_service.presign) for r, m in rows]
         except Exception as exc:
             return server_error(ERR_LIST_PRESIGN, exc, logger=logger)
         return Response({'count': len(results), 'results': results})
@@ -363,7 +353,7 @@ class _RefugeListAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_LIST_WRITE, exc, logger=logger)
         try:
-            return Response(refuge_summary_to_dict(found[0], found[1], _refuge_presigner()))
+            return Response(refuge_summary_to_dict(found[0], found[1], r2_media_service.presign))
         except Exception as exc:
             return server_error(ERR_LIST_PRESIGN, exc, logger=logger)
 

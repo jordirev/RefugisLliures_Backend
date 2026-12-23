@@ -6,7 +6,7 @@
 ## Patrons existents [FET]
 | Tipus | Exemple | Quan usar-lo |
 |---|---|---|
-| Classe amb Strategy injectada | `R2MediaService(strategy)` + factories (`apps/uploads/media/r2_media_service.py`) | mateix servei amb variants de comportament |
+| Classe + factories | `R2MediaService(base_path)` (`apps/uploads/media/r2_media_service.py`) | mateix servei amb variants de configuració |
 | Funcions pures | `database_health.check_database`, `image_processing_service` | càlculs o comprovacions sense estat |
 | Singleton amb `__new__` | cap des del chunk 11 (`FirestoreService` i `CacheService` han desaparegut) | recurs compartit car de crear |
 

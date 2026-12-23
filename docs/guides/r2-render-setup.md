@@ -1,7 +1,7 @@
 # Guia — Configurar Cloudflare R2 (Render i local)
 
 > **[FET]** comprovat al codi · **[INFERÈNCIA]** deducció · **[NO VERIFICAT]** depèn de config externa.
-> Com l'usa el codi (estratègies de path, API del servei, gotchas): [integrations/cloudflare-r2.md](../integrations/cloudflare-r2.md).
+> Com l'usa el codi (prefixos de les claus, API del servei, gotchas): [integrations/cloudflare-r2.md](../integrations/cloudflare-r2.md).
 
 ## Variables necessàries (només noms)
 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` (format `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`), `R2_BUCKET_NAME`. Es llegeixen amb `os.getenv` a `apps/uploads/media/r2_config.py`.

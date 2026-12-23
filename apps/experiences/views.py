@@ -40,8 +40,6 @@ from .serializers import (
 
 logger = logging.getLogger(__name__)
 
-PRESIGN_SECONDS = 3600          # URLs prefirmades vàlides 1 hora
-
 PERMISSIONS = [IsAuthenticated, HasProfile]
 WRITE_PERMISSIONS = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
 
@@ -54,11 +52,6 @@ ERR_R2_DELETE = "Error en esborrar els fitxers de l'experiència a R2"
 
 NOT_OWNER_MESSAGE = "No ets el creador d'aquesta experiència"
 DELETED_MESSAGE = 'Experiència eliminada correctament'
-
-
-def _presigner():
-    service = r2_media_service.get_refugi_media_service()
-    return lambda key: service.generate_presigned_url(key, PRESIGN_SECONDS)
 
 
 def _actor(request):
@@ -117,8 +110,7 @@ class ExperienceListAPIView(_ContentPermissionsMixin, APIView):
         except Exception as exc:
             return server_error(ERR_LIST, exc, logger=logger)
         try:
-            presign = _presigner()
-            data = [experience_to_dict(e, e.media_list, presign) for e in experiences]
+            data = [experience_to_dict(e, e.media_list, r2_media_service.presign) for e in experiences]
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
         return Response({'experiences': data})
@@ -181,7 +173,7 @@ class ExperienceDetailAPIView(_ContentPermissionsMixin, APIView):
         except Exception as exc:
             return server_error(ERR_LIST, exc, logger=logger)
         try:
-            data = experience_to_dict(experience, media, _presigner())
+            data = experience_to_dict(experience, media, r2_media_service.presign)
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
         return Response({'experience': data})

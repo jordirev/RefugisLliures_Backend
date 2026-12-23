@@ -215,14 +215,17 @@ def update_avatar_metadata(uid: str, metadata: Dict[str, Any]) -> bool:
     Substitueix l'avatar: `DELETE` de la fila antiga + `INSERT` de la nova (la PK és la clau R2) en una transacció (D20).
     `metadata`: `key, width, height, blurhash, size, content_type[, thumb_key]` (forma que produeix el flux de
     pujades; un `uploaded_at` s'ignora: el posa el rellotge de la BD, `db_default`). `False` si l'usuari no existeix.
-    Els fitxers antics d'R2 els esborra qui crida.
+    Hi torna `uploaded_at` i `replaced_keys`: els fitxers d'R2 de l'avatar substituït, que ha d'esborrar qui crida.
     """
     with system_context():
         # `FOR UPDATE` de la fila d'usuari: serialitza dues substitucions concurrents (si no, totes dues farien
         # `DELETE` de res i el segon `INSERT` fallaria per `user_avatars_user_uq`).
         if not UserAccount.objects.select_for_update().filter(pk=uid).exists():
             return False
-        UserAvatar.objects.filter(user_id=uid).delete()
+        # Es llegeix amb el bloqueig agafat: és l'avatar que se substitueix de debò, també amb dues pujades alhora
+        old = UserAvatar.objects.filter(user_id=uid)
+        metadata['replaced_keys'] = [k for keys in old.values_list('key', 'thumb_key') for k in keys if k]
+        old.delete()
         avatar = UserAvatar.objects.create(
             key=metadata['key'], user_id=uid, thumb_key=metadata.get('thumb_key'),
             content_type=metadata['content_type'], width=metadata.get('width'), height=metadata.get('height'),
@@ -251,8 +254,8 @@ def delete_avatar(uid: str, media_service=None) -> None:
             raise AvatarStorageError("R2 ha fallat en esborrar l'avatar") from exc     # desfà l'esborrat de la fila
         if not stored:
             raise AvatarStorageError("R2 no ha esborrat l'avatar")
-    if avatar.thumb_key and not service.delete_file(avatar.thumb_key):
-        logger.warning("Miniatura d'avatar òrfena a R2: %s", avatar.thumb_key)
+    if avatar.thumb_key:
+        service.delete_best_effort([avatar.thumb_key], "miniatura d'avatar")
 
 
 # ---------- Esborrat d'usuari (D42, §8.4) ----------

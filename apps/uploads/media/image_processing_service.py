@@ -70,7 +70,8 @@ REASON_MODERATION_BLOCKED = 'moderation_blocked'
 FAILURE_REASONS = (REASON_MISSING_OBJECT, REASON_TOO_LARGE, REASON_INVALID_TYPE,
                    REASON_PROCESSING_ERROR, REASON_MODERATION_BLOCKED)
 
-FFMPEG_TIMEOUT_SECONDS = 120
+# Per crida; un vídeo en fa tres (comprovació, remux i pòster) i juntes no poden arribar als 30 s de gunicorn i de la BD
+FFMPEG_TIMEOUT_SECONDS = 8
 
 # Brands ISO-BMFF (caixa ftyp)
 _HEIF_BRANDS = {b'heic', b'heix', b'hevc', b'hevx', b'heim', b'heis', b'hevm', b'hevs', b'mif1', b'msf1'}
@@ -186,7 +187,7 @@ _EXIF_IFD = 0x8769
 _TAG_DATETIME = 306
 _TAG_DATETIME_ORIGINAL = 36867
 _TAG_OFFSET_TIME_ORIGINAL = 36881
-_EXIF_DATE_RE = re.compile(r'^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})')
+_EXIF_DATE_RE = re.compile(r'^(\d{4})[:-](\d{2})[:-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})')
 
 
 def _parse_exif_date(value, offset=None) -> Optional[str]:
@@ -198,20 +199,19 @@ def _parse_exif_date(value, offset=None) -> Optional[str]:
     if not match:
         return None
     y, mo, d, h, mi, s = match.groups()
-    if y == '0000':
+    if not 1900 <= int(y) <= 2100:    # rellotge sense posar (als límits de `datetime` fallaria el canvi de zona)
         return None
-    iso = f"{y}-{mo}-{d}T{h}:{mi}:{s}"
-    if offset:
-        if isinstance(offset, bytes):
-            offset = offset.decode('ascii', errors='ignore')
-        offset = str(offset).strip()
-        if re.match(r'^[+-]\d{2}:\d{2}$', offset):
-            return iso + offset
+    if isinstance(offset, bytes):
+        offset = offset.decode('ascii', errors='ignore')
+    offset = str(offset or '').strip()
+    if not re.match(r'^[+-]\d{2}:\d{2}$', offset):
+        offset = ''
     # Sense desplaçament a l'EXIF: s'assumeix l'hora de Madrid (decisió del PO, 26/10; DST inclòs). Un naïf es
     # desaria com a UTC a `taken_at` (timestamptz) i la foto sortiria 1-2 h desplaçada.
     try:
-        return make_madrid_aware(datetime.fromisoformat(iso)).isoformat()
-    except ValueError:                              # data impossible (p. ex. 2025-02-30): sense taken_at
+        taken = datetime.fromisoformat(f"{y}-{mo}-{d}T{h}:{mi}:{s}{offset}")
+        return (taken if taken.tzinfo else make_madrid_aware(taken)).isoformat()
+    except ValueError:              # data o desplaçament impossibles (p. ex. 2025-02-30, +99:00): sense taken_at
         return None
 
 
@@ -229,12 +229,17 @@ def extract_taken_at(img: Image.Image) -> Optional[str]:
         return None
 
 
-def _strip_metadata(img: Image.Image) -> Image.Image:
-    """Retorna una imatge nova només amb els píxels (sense info/EXIF/ICC/XMP)."""
+def _to_rgb(img: Image.Image) -> Image.Image:
+    """RGB, o RGBA si té transparència (sense copiar si ja ho és). Abans de reduir: una paleta no es pot interpolar."""
     has_alpha = img.mode in ('RGBA', 'LA', 'PA') or (img.mode == 'P' and 'transparency' in img.info)
     mode = 'RGBA' if has_alpha else 'RGB'
-    converted = img.convert(mode)
-    return Image.frombytes(mode, converted.size, converted.tobytes())
+    return img if img.mode == mode else img.convert(mode)
+
+
+def _strip_metadata(img: Image.Image) -> Image.Image:
+    """Retorna una imatge nova només amb els píxels (sense info/EXIF/ICC/XMP)."""
+    img = _to_rgb(img)
+    return Image.frombytes(img.mode, img.size, img.tobytes())
 
 
 def _encode_webp(img: Image.Image) -> bytes:
@@ -244,9 +249,15 @@ def _encode_webp(img: Image.Image) -> bytes:
 
 
 def _resized(img: Image.Image, max_edge: int) -> Image.Image:
-    out = img.copy()
-    out.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-    return out
+    """
+    Redueix al costat llarg `max_edge` (mai amplia). No s'usa `thumbnail()`: redueix *in situ* i un HEIF amb diverses
+    imatges torna a la mida original al següent `load()`.
+    """
+    scale = max_edge / max(img.size)
+    if scale >= 1:
+        return img
+    size = tuple(max(1, round(side * scale)) for side in img.size)
+    return img.resize(size, Image.Resampling.LANCZOS, reducing_gap=2.0)
 
 
 def compute_blurhash(img: Image.Image) -> Optional[str]:
@@ -263,13 +274,10 @@ def compute_blurhash(img: Image.Image) -> Optional[str]:
         return None
 
 
-def compute_phash(img: Image.Image) -> Optional[str]:
-    try:
-        import imagehash
-        return str(imagehash.phash(img.convert('RGB')))
-    except Exception as e:
-        logger.warning(f"No s'ha pogut calcular el pHash: {e}")
-        return None
+def compute_phash(img: Image.Image) -> str:
+    """Llança si no es pot calcular (fail-closed): sense pHash la moderació només miraria el sha256 exacte."""
+    import imagehash
+    return str(imagehash.phash(img.convert('RGB')))
 
 
 def _open_image(data: bytes) -> Image.Image:
@@ -287,7 +295,8 @@ def _open_image(data: bytes) -> Image.Image:
             raise
         except Exception as e:
             raise MediaRejected(REASON_INVALID_TYPE, f"No és una imatge vàlida: {e}")
-    if img.format not in ('JPEG', 'PNG', 'WEBP', 'HEIF'):
+    # MPO: JPEG amb una segona imatge incrustada (previsualització, mapa de guany); només es fa servir la primera
+    if img.format not in ('JPEG', 'MPO', 'PNG', 'WEBP', 'HEIF'):
         raise MediaRejected(REASON_INVALID_TYPE, f"Format d'imatge no permès: {img.format}")
     return img
 
@@ -309,14 +318,15 @@ def process_image(data: bytes, max_edge: int = MAIN_MAX_EDGE,
     img = _open_image(data)
     try:
         taken_at = extract_taken_at(img)
+        # Es redueix abans de res més: cada còpia a mida original d'una imatge de 80 MP són centenars de MB
+        img = _resized(_to_rgb(img), max_edge)
         try:
             img = ImageOps.exif_transpose(img) or img
         except Exception as e:
             logger.info(f"No s'ha pogut aplicar l'orientació EXIF: {e}")
         clean = _strip_metadata(img)
 
-        main = _resized(clean, max_edge)
-        main_bytes = _encode_webp(main)
+        main_bytes = _encode_webp(clean)
         thumb_bytes = _encode_webp(_resized(clean, thumb_edge)) if thumb_edge else None
 
         return ProcessedMedia(
@@ -325,8 +335,8 @@ def process_image(data: bytes, max_edge: int = MAIN_MAX_EDGE,
             extension='.webp',
             main_bytes=main_bytes,
             thumb_bytes=thumb_bytes,
-            width=main.width,
-            height=main.height,
+            width=clean.width,
+            height=clean.height,
             blurhash=compute_blurhash(clean),
             taken_at=taken_at,
             sha256=hashlib.sha256(data).hexdigest(),
@@ -343,7 +353,7 @@ def process_image(data: bytes, max_edge: int = MAIN_MAX_EDGE,
 # Vídeos
 # ---------------------------------------------------------------------------
 
-_CREATION_TIME_RE = re.compile(r'creation_time\s*:\s*(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})')
+_CREATION_TIME_RE = re.compile(r'creation_time\s*:\s*(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})')
 
 
 def _ffmpeg_exe() -> str:
@@ -372,8 +382,8 @@ def probe_video(ffmpeg: str, path: str) -> Tuple[bool, Optional[str]]:
     has_video = bool(re.search(r'Stream #\d+:\d+.*: Video:', stderr))
     taken_at = None
     match = _CREATION_TIME_RE.search(stderr)
-    if match and not match.group(1).startswith('1970') and not match.group(1).startswith('1904'):
-        taken_at = f"{match.group(1)}T{match.group(2)}+00:00"     # `creation_time` de l'MP4/MOV és UTC (ISO BMFF)
+    if match and not match.group(1).startswith(('1970', '1904')):
+        taken_at = _parse_exif_date(match.group(1), '+00:00')     # `creation_time` de l'MP4/MOV és UTC (ISO BMFF)
     return has_video, taken_at
 
 
@@ -389,6 +399,7 @@ def process_video(data: bytes) -> ProcessedMedia:
         raise MediaRejected(REASON_INVALID_TYPE, "Els magic bytes no corresponen a cap vídeo permès")
     extension, content_type = _VIDEO_OUTPUT[detected.fmt]
     ffmpeg = _ffmpeg_exe()
+    max_pixels = ['-max_pixels', str(Image.MAX_IMAGE_PIXELS)]     # per fotograma, abans de descodificar
 
     with tempfile.TemporaryDirectory(prefix='rl-media-') as tmp:
         in_path = os.path.join(tmp, f"in{extension}")
@@ -400,7 +411,7 @@ def process_video(data: bytes) -> ProcessedMedia:
         if not has_video:
             raise MediaRejected(REASON_INVALID_TYPE, "El fitxer no conté cap pista de vídeo vàlida")
 
-        args = [ffmpeg, '-hide_banner', '-v', 'error', '-y', '-i', in_path,
+        args = [ffmpeg, '-hide_banner', '-v', 'error', '-y', *max_pixels, '-i', in_path,
                 '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
                 '-map_metadata', '-1', '-map_chapters', '-1', '-fflags', '+bitexact']
         if extension in ('.mp4', '.mov'):
@@ -411,7 +422,7 @@ def process_video(data: bytes) -> ProcessedMedia:
             logger.info(f"ffmpeg remux ha fallat: {result.stderr[-500:]!r}")
             raise MediaRejected(REASON_INVALID_TYPE, "No s'ha pogut processar el vídeo")
 
-        poster = _run([ffmpeg, '-hide_banner', '-v', 'error', '-i', out_path,
+        poster = _run([ffmpeg, '-hide_banner', '-v', 'error', *max_pixels, '-i', out_path,
                        '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'])
         if poster.returncode != 0 or not poster.stdout:
             raise MediaRejected(REASON_INVALID_TYPE, "No s'ha pogut extreure cap fotograma del vídeo")
