@@ -4,7 +4,8 @@ Permisos i seguretat dels endpoints de propostes (chunk 8; CLAUDE.md gotcha 15, 
 - Anònim -> 401 a tots; sense fila a `users.users` (també admin) -> 403 `profile_required`, abans de res més.
 - `POST /refuges-proposals/` (escriptura de contingut): `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed`
   (decisió del PO, 26/10) -> 403 `user_blocked` / `age_not_confirmed`.
-- `GET /refuges-proposals/`, `approve`, `reject`: `IsAuthenticated, HasProfile, IsFirebaseAdmin` -> 403 per a un usuari normal.
+- `GET /refuges-proposals/`, `approve`, `reject`: `IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin` -> 403 a
+  un usuari normal.
 - `GET /my-refuges-proposals/`: `IsAuthenticated, HasProfile` (un bloquejat o sense edat confirmada llegeix el seu historial).
 - Les vistes viuen a `apps.proposals.views` i les rutes s'inclouen des d'`apps.proposals.urls` (mateixos paths).
 """

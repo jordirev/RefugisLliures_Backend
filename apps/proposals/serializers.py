@@ -17,6 +17,7 @@ from rest_framework import serializers
 
 from apps.refuges.models import RefugeAmenities
 from apps.refuges.selectors import refuge_type_codes
+from apps.core.serializers import BoundedListField
 from apps.core.timezone_utils import isoformat_madrid
 
 from .models import COMMENT_MAX_LENGTH, REASON_MAX_LENGTH, Action, Status
@@ -93,7 +94,7 @@ class PayloadSerializer(serializers.Serializer):
     info_comp = InfoCompSerializer(required=False)
     description = serializers.CharField(required=False, allow_blank=True, allow_null=True,
                                         validators=[_max_bytes(DESCRIPTION_MAX_BYTES)])
-    links = serializers.ListField(required=False, child=LinkField(), allow_empty=True, max_length=MAX_LINKS)
+    links = BoundedListField(required=False, child=LinkField(), allow_empty=True, max_length=MAX_LINKS)
     type = serializers.CharField(required=False, max_length=64)
     region = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255)
     departement = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255)

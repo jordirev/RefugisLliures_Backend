@@ -23,13 +23,35 @@ SNIPPET = ("import json, refugis_lliures.settings as s; d = s.DATABASES; "
            "print(json.dumps([d['default']['HOST'], d['migrator']['HOST'], d['default']['NAME']]))")
 
 
-def _hosts(**extra):
+def _run(snippet, **extra):
     env = {k: v for k, v in os.environ.items() if k not in ('PYTEST_VERSION', 'USE_TEST_DATABASE', 'TEST_DATABASE_NAME')}
     env.update(ENV, USE_TEST_DATABASE='0')
     env.update(extra)
-    out = subprocess.run([sys.executable, '-c', SNIPPET], cwd=settings.BASE_DIR, env=env, capture_output=True,
+    out = subprocess.run([sys.executable, '-c', snippet], cwd=settings.BASE_DIR, env=env, capture_output=True,
                          text=True, timeout=120, check=True)
     return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def _hosts(**extra):
+    return _run(SNIPPET, **extra)
+
+
+def _tls_options(query):
+    url = ENV['DATABASE_URL_APP'] + query
+    options = _run("import json, refugis_lliures.settings as s; print(json.dumps(s.DATABASES['default']['OPTIONS']))",
+                   DATABASE_URL_APP=url)
+    return {k: v for k, v in options.items() if k in ('sslmode', 'sslrootcert', 'channel_binding')}
+
+
+@pytest.mark.parametrize('query, expected', [
+    ('?sslmode=verify-full&sslrootcert=system&channel_binding=require',
+     {'sslmode': 'verify-full', 'sslrootcert': 'system', 'channel_binding': 'require'}),
+    ('?sslmode=verify-full&sslrootcert=%2Fetc%2Fca%20neon.pem',
+     {'sslmode': 'verify-full', 'sslrootcert': '/etc/ca neon.pem'}),
+    ('', {'sslmode': 'require'}),
+])
+def test_les_opcions_tls_de_la_url_no_es_perden(query, expected):
+    assert _tls_options(query) == expected
 
 
 def test_fora_de_pytest_les_test_s_ignoren_i_mana_neon():

@@ -95,7 +95,7 @@ def test_inicialitza_amb_el_json_de_firebase_service_account_key(entorn_net, set
         firebase_config.initialize_firebase()
     cert.assert_called_once_with({'type': 'service_account', 'project_id': 'proj-x'})
     _, options = _init_args(mock_init)
-    assert options == {'projectId': 'proj-x'}
+    assert options == {'projectId': 'proj-x', 'httpTimeout': firebase_config.HTTP_TIMEOUT_SECONDS}
 
 
 def test_json_invalid_a_firebase_service_account_key_falla(entorn_net, settings):

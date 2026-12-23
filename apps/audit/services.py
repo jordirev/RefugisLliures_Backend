@@ -10,6 +10,7 @@ Registre d'auditoria (art. 32 RGPD / DSA) a PostgreSQL: `audit.audit_logs` (docs
 - L'usuari afectat (`target_type == 'user'`) va a `subject_uid` (FK `CASCADE`), no a `target_id` ni a `metadata`.
 - `legal_hold` (CSAM) es deriva de l'acció i les metadades: la fila no cau amb l'usuari (es desvincula) i es conserva
   5 anys en lloc de 365 dies. El registre és immutable (`app` no té `UPDATE`): el `legal_hold` no és retroactiu.
+- Unes `metadata` que no hi caben (16 KB) es desen reduïdes, amb `truncated: true`: l'entrada no es perd.
 - No s'hi han de posar dades personals innecessàries (ni UID a `metadata`, ni bytes, ni URLs, ni dates de naixement).
 """
 import json
@@ -17,8 +18,9 @@ import logging
 from contextlib import nullcontext
 from typing import Any, Dict, Optional
 
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 
+from apps.core.db_errors import constraint_name
 from apps.core.purge import purge_in_batches
 from apps.core.rls import system_context
 
@@ -31,6 +33,9 @@ SYSTEM_ACTOR = 'system'
 TARGET_TYPE_MAX = 32
 TARGET_ID_MAX = 500
 UID_MAX = 128
+METADATA_CHECK = 'audit_logs_metadata_ck'       # `CHECK` de la BD: objecte JSON de menys de 16 KB
+SHORT_LIST_ITEMS = 50
+SHORT_TEXT_CHARS = 500
 
 # Accions registrades
 ACTION_UPLOAD_INTENT = 'media.upload_intent'
@@ -54,6 +59,22 @@ _INSERT_SQL = (
     'expire_at) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, now() + make_interval(days => %s))')
 # `expire_at` ja és el termini de cada fila (365 dies o 5 anys). Sense `FOR UPDATE`: `app` no té `UPDATE`.
 _EXPIRED_SQL = 'SELECT id FROM audit.audit_logs WHERE expire_at < now() ORDER BY expire_at LIMIT %s'
+
+
+def _shorten(metadata: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Versió reduïda de `metadata` per a una entrada massa gran: de cada llista, els primers elements i el total
+    (`<clau>_count`); de la resta de valors llargs, un tros del text. Els valors curts no canvien.
+    """
+    short: Dict[str, Any] = {'truncated': True}
+    for key, value in metadata.items():
+        if isinstance(value, (list, tuple)) and len(value) > SHORT_LIST_ITEMS:
+            short[f'{key}_count'] = len(value)
+            value = value[:SHORT_LIST_ITEMS]
+        elif len(text := json.dumps(value, default=str)) > SHORT_TEXT_CHARS:
+            value = (value if isinstance(value, str) else text)[:SHORT_TEXT_CHARS]
+        short[key] = value
+    return short
 
 
 def is_legal_hold(action: str, metadata: Optional[Dict[str, Any]] = None) -> bool:
@@ -84,16 +105,28 @@ class AuditLogService:
             subject_uid = None
             if target_type == 'user':
                 subject_uid, target_id = (str(target_id)[:UID_MAX] if target_id else None), None
-            params = [
-                None if is_system else actor_uid, subject_uid, action,
-                target_type[:TARGET_TYPE_MAX] if target_type else None,
-                str(target_id)[:TARGET_ID_MAX] if target_id is not None else None,
-                json.dumps({} if metadata is None else metadata, default=str), legal_hold,
-                LEGAL_HOLD_RETENTION_DAYS if legal_hold else AUDIT_RETENTION_DAYS]
+            metadata = {} if metadata is None else metadata
+
+            def insert(meta):
+                with transaction.atomic(), connection.cursor() as cur:
+                    cur.execute(_INSERT_SQL, [
+                        None if is_system else actor_uid, subject_uid, action,
+                        target_type[:TARGET_TYPE_MAX] if target_type else None,
+                        str(target_id)[:TARGET_ID_MAX] if target_id is not None else None,
+                        json.dumps(meta, default=str), legal_hold,
+                        LEGAL_HOLD_RETENTION_DAYS if legal_hold else AUDIT_RETENTION_DAYS])
+
             with system_context() if is_system else nullcontext():
-                with transaction.atomic():
-                    with connection.cursor() as cur:
-                        cur.execute(_INSERT_SQL, params)
+                try:
+                    insert(metadata)
+                except IntegrityError as exc:
+                    if constraint_name(exc) != METADATA_CHECK or not isinstance(metadata, dict):
+                        raise
+                    logger.warning("Metadades d'auditoria massa grans (%s): es desen reduïdes", action)
+                    try:
+                        insert(_shorten(metadata))
+                    except IntegrityError:
+                        insert({'truncated': True})
             return True
         except Exception:
             logger.exception("No s'ha pogut escriure l'entrada d'auditoria %s", action)

@@ -10,10 +10,10 @@ Els usuaris **no modifiquen refugis directament**: creen una *proposta* que un a
 | Mètode | URL | Vista | Permisos |
 |---|---|---|---|
 | POST | `/api/refuges-proposals/` | `ProposalCollectionAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
-| GET | `/api/refuges-proposals/?status=&refuge-id=` | `ProposalCollectionAPIView.get` | IsAuthenticated + HasProfile + IsFirebaseAdmin |
+| GET | `/api/refuges-proposals/?status=&refuge-id=` | `ProposalCollectionAPIView.get` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | GET | `/api/my-refuges-proposals/?status=` | `MyProposalCollectionAPIView.get` | IsAuthenticated + HasProfile (un admin hi veu només les seves) |
-| POST | `/api/refuges-proposals/{id}/approve/` | `ProposalApproveAPIView.post` | IsAuthenticated + HasProfile + IsFirebaseAdmin (pot aprovar la seva) |
-| POST | `/api/refuges-proposals/{id}/reject/` (`{reason?}`) | `ProposalRejectAPIView.post` | IsAuthenticated + HasProfile + IsFirebaseAdmin |
+| POST | `/api/refuges-proposals/{id}/approve/` | `ProposalApproveAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (pot aprovar la seva) |
+| POST | `/api/refuges-proposals/{id}/reject/` (`{reason?}`) | `ProposalRejectAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 
 Ordre de les comprovacions: permisos (401/403) → validació (400) → existència (404) → estat (409).
 

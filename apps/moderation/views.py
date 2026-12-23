@@ -2,8 +2,8 @@
 Vistes de `moderation`: denunciar un mitjà, llistar i resoldre denúncies (admins) i avisos de moderació de l'usuari.
 
 POST  /api/media/reports/                        IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed
-GET   /api/admin/media-reports/                  IsAuthenticated + HasProfile + IsFirebaseAdmin
-PATCH /api/admin/media-reports/{id}/             IsAuthenticated + HasProfile + IsFirebaseAdmin
+GET   /api/admin/media-reports/                  IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin
+PATCH /api/admin/media-reports/{id}/             IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin
 GET   /api/users/{uid}/moderation-notices/       IsAuthenticated + HasProfile + IsSameUser (només el mateix usuari, D41)
 
 Les vistes només validen l'entrada, criden `selectors.x(...)` / `services.x(...)` com a atributs de mòdul i serialitzen
@@ -109,7 +109,7 @@ class MediaReportsAPIView(APIView):
 
 class AdminMediaReportsAPIView(APIView):
     """Llistat de denúncies per a moderadors"""
-    permission_classes = [IsAuthenticated, HasProfile, IsFirebaseAdmin]
+    permission_classes = [IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin]
 
     @swagger_auto_schema(
         tags=['Media Moderation'],
@@ -149,7 +149,7 @@ class AdminMediaReportsAPIView(APIView):
 
 class AdminMediaReportDetailAPIView(APIView):
     """Resolució d'una denúncia per un moderador"""
-    permission_classes = [IsAuthenticated, HasProfile, IsFirebaseAdmin]
+    permission_classes = [IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin]
 
     @swagger_auto_schema(
         tags=['Media Moderation'],

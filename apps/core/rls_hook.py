@@ -7,7 +7,8 @@ a la transacció d'`ATOMIC_REQUESTS`. El context mor al `COMMIT`/`ROLLBACK`, de 
 altra petició que reutilitzi la connexió del pooler.
 
 - `app.uid` ve només de l'usuari autenticat pel token verificat (cap capçalera, query ni cos).
-- `app.is_admin` és `true` només si els claims verificats tenen exactament `role == 'admin'`.
+- `app.is_admin` és `true` només si els claims verificats tenen exactament `role == 'admin'` i el compte no està
+  bloquejat per moderació (1 lectura més, només amb aquest claim; els permisos la reutilitzen).
 - `app.is_system` es reinicia sempre a `false` (només `system_context()` el posa a `true`).
 """
 import logging
@@ -53,7 +54,12 @@ def apply_request_rls_context(request):
         logger.warning("Hook de RLS: la petició %s %s no s'executa dins d'una transacció; el context no persistirà.",
                        getattr(request, 'method', '?'), getattr(match, 'view_name', None) or '?')
     uid, claims = _verified_identity(request)
-    apply_context(conn, uid, is_admin_claims(claims))
+    is_admin = is_admin_claims(claims)
+    apply_context(conn, uid, is_admin)
+    if is_admin and conn.in_atomic_block:
+        from apps.auth.permissions import is_blocked        # aquí dins: `permissions` importa aquest mòdul
+        if is_blocked(request):
+            apply_context(conn, uid, False)
 
 
 def install():

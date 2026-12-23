@@ -20,6 +20,7 @@ from apps.core.rls import rls_context
 from apps.experiences.tests.helpers import (
     ZERO_UUID, deleted_keys, exp_ids, exp_row, fail_r2, make_exp_media, make_experience, make_media, media_keys_of,
     refuge_state, set_counted_at, set_refuge_state, sql, utc)
+from apps.moderation.tests.helpers import audit_rows
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integration, pytest.mark.real_permissions]
 
@@ -184,6 +185,30 @@ def test_delete_esborra_files_i_demana_a_r2_claus_i_miniatures(services, world, 
     assert exp_ids() == [] and media_keys_of(e) == []
     assert sorted(deleted_keys(r2)) == ['k/a.webp', 'k/a_t.webp', 'k/b.webp']
     assert sql('SELECT key FROM refuges.refuge_media') == [('k/foto.webp',)]
+
+
+@pytest.mark.real_audit_log
+def test_delete_deixa_una_entrada_d_auditoria_per_mitja(services, world, r2):
+    r = world[0]
+    e = make_experience(r, 'u1')
+    make_exp_media(r, 'u1', e, key='k/a.webp', thumb_key='k/a_t.webp', minutes=1)
+    make_exp_media(r, 'adm', e, key='k/b.webp', minutes=2)
+    make_media(r, 'u1', key='k/foto.webp', minutes=3)
+    with rls_context(uid='u1'):
+        services.delete_experience(experience_id=e, actor_uid='u1')
+    assert [(row['actor_uid'], row['action'], row['target_type'], row['target_id'], row['metadata'])
+            for row in sorted(audit_rows(), key=lambda row: row['target_id'])] == [
+        ('u1', 'media.delete', 'media', key, {'refuge_id': str(r.pk)}) for key in ('k/a.webp', 'k/b.webp')]
+
+
+@pytest.mark.real_audit_log
+def test_delete_desfet_no_deixa_cap_entrada_d_auditoria(services, world, r2):
+    e = make_experience(world[0], 'u1')
+    make_exp_media(world[0], 'u1', e, key='k/a.webp')
+    fail_r2(r2)
+    with rls_context(uid='u1'), pytest.raises(services.MediaStorageError):
+        services.delete_experience(experience_id=e, actor_uid='u1')
+    assert audit_rows() == []
 
 
 def test_delete_no_toca_la_mitjana(services, world):

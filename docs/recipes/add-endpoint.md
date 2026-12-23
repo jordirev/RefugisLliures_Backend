@@ -18,7 +18,7 @@
 - Convencions de ruta: paràmetres `<str:...>`, `name` en snake_case, URL en anglès amb barra final.
 
 ## Detalls de la vista
-- Escriptura de contingut (bloqueig i edat): `ContentWritePermissionsMixin` amb `permission_classes` i `write_methods` (vegeu `apps/renovations/views.py`). Admin: `IsFirebaseAdmin`. Recurs propi per `uid` a la URL: `IsSameUser`.
+- Escriptura de contingut (bloqueig i edat): `ContentWritePermissionsMixin` amb `permission_classes` i `write_methods` (vegeu `apps/renovations/views.py`). Admin: `IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin`. Recurs propi per `uid` a la URL: `IsSameUser`.
 - Exemples Swagger a `apps/core/swagger/examples.py`; respostes d'error a `apps/core/swagger/error_responses.py`.
 - **Propietat**: comprova-la al service (`has_object_permission` no s'executa).
 - El mapatge error→HTTP el fan les excepcions de domini (i `constraint_name`), mai el text del missatge.

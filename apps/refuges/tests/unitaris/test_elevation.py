@@ -1,6 +1,8 @@
 """`GET /api/refuges/elevation/`: la consulta a Open-Elevation la fa el servidor (RGPD), sense BD."""
 import io
 import json
+import threading
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -66,6 +68,20 @@ class TestElevationService:
         elevation.get_elevation(42.5, 1.5, opener=opener)
         assert opener.call_args.kwargs['timeout'] == 3
         response.__enter__.return_value.read.assert_called_once_with(65536)
+
+    def test_un_proveidor_que_no_acaba_de_respondre_es_talla(self, monkeypatch):
+        """Cada lectura arriba abans del timeout de xarxa, però la resposta no s'acaba mai."""
+        monkeypatch.setattr(elevation, 'DEADLINE_SECONDS', 0.1)
+        finished = threading.Event()
+        response = MagicMock()
+        response.__enter__.return_value.read.side_effect = lambda size: finished.wait(10) and b''
+        start = time.monotonic()
+        try:
+            with pytest.raises(elevation.ElevationUnavailable):
+                elevation.get_elevation(42.5, 1.5, opener=MagicMock(return_value=response))
+            assert time.monotonic() - start < 3
+        finally:
+            finished.set()
 
     def test_resposta_malformada(self):
         with pytest.raises(elevation.ElevationUnavailable):
