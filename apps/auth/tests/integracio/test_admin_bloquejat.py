@@ -1,8 +1,10 @@
 """Un admin bloquejat per moderació conserva el claim `role == 'admin'`, però ja no pot actuar com a admin."""
 import pytest
+from django.db import connection
 
 from apps.accounts.tests.helpers import (
     admin_claims, api_delete, api_get, api_patch, api_post, make_media, make_refuge, make_user, sql)
+from apps.renovations.tests.helpers import make_renovation
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integration, pytest.mark.real_permissions]
 
@@ -42,3 +44,16 @@ def test_no_esborra_el_contingut_dels_altres(client, blocked_admin):
 def test_al_detall_d_un_refugi_no_veu_els_visitants(client, blocked_admin):
     refuge = make_refuge()
     assert 'visitors' not in api_get(client, f'/api/refuges/{refuge.pk}/', blocked_admin).json()
+
+
+def test_no_veu_l_enllac_del_grup_d_una_reforma_dels_altres(client, blocked_admin):
+    """Aquest camp només el filtra la RLS: el context de la petició tampoc pot ser d'admin."""
+    make_user('autor')
+    renovation = make_renovation(make_refuge(), 'autor')
+    path = f'/api/renovations/{renovation}/'
+    assert 'group_link' not in api_get(client, path, blocked_admin).json()
+    with connection.cursor() as cur:
+        cur.execute('SELECT core.uid(), core.is_admin()')
+        assert cur.fetchone() == ('adm', False)
+    make_user('adm2')
+    assert 'group_link' in api_get(client, path, admin_claims('adm2')).json()

@@ -14,7 +14,7 @@ def is_firebase_admin(request):
     """
     # Els claims del middleware o, si no hi són, els de l'objecte user
     claims = getattr(request, 'user_claims', None) or getattr(request.user, 'claims', None)
-    return is_admin_claims(claims) and not _is_blocked(request)
+    return is_admin_claims(claims) and not is_blocked(request)
 
 
 class IsSameUser(permissions.BasePermission):
@@ -100,7 +100,8 @@ def _request_account(request):
     return user
 
 
-def _is_blocked(request) -> bool:
+def is_blocked(request) -> bool:
+    """Si el compte de la petició està bloquejat per moderació (llegit un sol cop per petició)."""
     return getattr(_request_account(request), 'is_blocked', False) is True
 
 
@@ -134,7 +135,7 @@ class IsNotBlocked(permissions.BasePermission):
         # L'autenticació la comprova IsAuthenticated (va abans a la llista); aquí només el bloqueig
         if not _request_uid(request):
             return _is_authenticated(request)
-        if _is_blocked(request):
+        if is_blocked(request):
             raise drf_exceptions.PermissionDenied(coded_error(
                 ERROR_CODE_USER_BLOCKED,
                 "El teu compte està bloquejat per incompliment de les normes de la comunitat."

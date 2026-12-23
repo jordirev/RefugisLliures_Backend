@@ -40,7 +40,7 @@ Variables (només noms): `FIREBASE_SERVICE_ACCOUNT_KEY`, `RENDER`, `PRODUCTION`,
 - Els [tests e2e](../guides/e2e.md) i `python manage.py dev_token <usuari>` usen aquest emulador (`apps/core/e2e/tokens.py`): creen els comptes, amb el claim `role: 'admin'` si toca, i renoven els tokens sols **[FET]**.
 
 ## Custom claims
-- Admin ⇔ `decoded_token['role'] == 'admin'` **[FET]**. La regla és en un sol lloc, `apps/core/rls_hook.py: is_admin_claims` (igualtat exacta sobre el claim verificat): la fan servir `is_firebase_admin` i `app.is_admin` de la RLS **[FET]**.
+- Admin ⇔ `decoded_token['role'] == 'admin'` **[FET]**. La regla és en un sol lloc, `apps/core/rls_hook.py: is_admin_claims` (igualtat exacta sobre el claim verificat): la fan servir `is_firebase_admin` i `app.is_admin` de la RLS, i tots dos hi afegeixen que el compte no estigui bloquejat **[FET]**.
 - `scripts/manage_admins.py`: `add_admin` posa `role='admin'` (L27-36), `remove_admin` elimina `role` (L49-58), `check_admin`, `list_users` (L71-117). Ús per línia d'ordres (`sys.argv`, L127-148).
 - `add` i `remove` acaben amb `auth.revoke_refresh_tokens(uid)`: es tanquen les sessions de l'usuari i ha de tornar a iniciar sessió. Amb `remove`, l'API rebutja a l'instant els tokens d'admin que encara no han caducat **[FET]**.
 - Els claims nous **només arriben al backend quan el client té un token nou** **[INFERÈNCIA, comportament estàndard de Firebase]**.

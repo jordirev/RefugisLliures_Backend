@@ -6,7 +6,7 @@
 ## Com es decideix qui és admin
 Un usuari és admin si el seu ID token porta el **custom claim `role == 'admin'`** (`apps/core/rls_hook.py: is_admin_claims`). El permís `IsFirebaseAdmin` llegeix `request.user_claims`, que el middleware omple amb el token decodificat.
 
-Un admin **bloquejat** per moderació (`users.users.is_blocked`) conserva el claim però no pot actuar com a admin: els endpoints d'admin li responen 403 `user_blocked` i a la resta és un usuari corrent (no esborra contingut d'altres ni veu els visitants d'un refugi) **[FET]**. El bloqueig té efecte a la petició següent; per tornar-li l'accés, `unblock_user` (§6).
+Un admin **bloquejat** per moderació (`users.users.is_blocked`) conserva el claim però no pot actuar com a admin: els endpoints d'admin li responen 403 `user_blocked` i a la resta és un usuari corrent (no esborra contingut d'altres ni veu els visitants d'un refugi o l'enllaç del grup d'una reforma aliena) **[FET]**. El bloqueig té efecte a la petició següent; per tornar-li l'accés, `unblock_user` (§6).
 
 > ⚠️ Les docs antigues parlaven de `admin: true` o de la variable `FIREBASE_ADMIN_UIDS`: **tots dos són obsolets**. La llista d'UIDs a `.env` es va substituir per custom claims (nov. 2025) i `FIREBASE_ADMIN_UIDS` ja no es llegeix enlloc.
 

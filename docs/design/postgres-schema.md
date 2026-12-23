@@ -1741,7 +1741,7 @@ Ja no hi ha columnes *identity* (totes les PK són `uuid`): els `ALTER DEFAULT P
 4. Fora de peticions HTTP (comandes, tasques de Cloud Run, tests) s'usa el *context manager* `rls_context(uid=None, is_admin=False, system=False)` de `apps.core`, que obre `transaction.atomic()` i executa la mateixa sentència.
 5. Els instruments de comptatge de consultes (`django_assert_num_queries`) han d'excloure aquesta sentència (§5.3).
 6. **Perfil obligatori (decisió del PO)**: una única classe de permís DRF (`HasProfile`, afegida a **tots** els endpoints autenticats llevat de `POST /users/`) comprova que existeix la fila `users.users` de l'UID (la RLS ja deixa llegir la pròpia) i, si no, retorna **403 `{error: 'profile_required'}`**; el frontend fa *logout* i el flux de login crea el perfil. S'ha d'integrar amb `IsNotBlocked`/`IsAgeConfirmed` perquè facin **una sola** lectura de `users` per petició (cache d'objecte a `request`, no a Redis). Les lectures públiques no canvien. `scripts/manage_admins.py add` ha d'assegurar la fila de l'admin.
-7. `app.is_admin` es deriva **sempre** del token ja verificat pel middleware (`request.user_claims['role'] == 'admin'`), mai d'un camp de la petició.
+7. `app.is_admin` es deriva **sempre** del token ja verificat pel middleware (`request.user_claims['role'] == 'admin'`), mai d'un camp de la petició. Un admin bloquejat per moderació no el té.
 
 ### 7.4 Context de sistema (`app.is_system`): quan i com
 
