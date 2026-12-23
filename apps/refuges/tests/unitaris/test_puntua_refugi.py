@@ -65,9 +65,9 @@ def test_nota_sempre_entre_0_i_3(puntua, field):
 
 
 def test_distribucio_sobre_el_json_real(puntua):
-    """§9.2 [FET]: 0 → 605 · 1 → 565 · 2 → 332 · 3 → 40 (1.542 refugis)."""
+    """§9.2 [FET]: 0 → 462 · 1 → 496 · 2 → 434 · 3 → 105 (1.497 refugis)."""
     dist = Counter(puntua(r['info_comp'])[0] for r in load_json())
-    assert dict(dist) == {0: 605, 1: 565, 2: 332, 3: 40}
+    assert dict(dist) == {0: 462, 1: 496, 2: 434, 3: 105}
 
 
 def test_no_modifica_l_entrada(puntua):

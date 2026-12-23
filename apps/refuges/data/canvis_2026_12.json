@@ -1,0 +1,560 @@
+{
+  "surten": [
+    {
+      "nom": "Refuge de Rialp",
+      "motiu": "duplicat",
+      "de": "Refuge de Rialp",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=287"
+      ]
+    },
+    {
+      "nom": "Cabane de Pinardel (crete)",
+      "motiu": "duplicat",
+      "de": "Cabane du Cap Long",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1350"
+      ]
+    },
+    {
+      "nom": "Cabane de Literola",
+      "motiu": "duplicat",
+      "de": "Cabane de Literola",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=888"
+      ]
+    },
+    {
+      "nom": "Cabane de l'Artigue de Burgalays",
+      "motiu": "duplicat",
+      "de": "Granges de Soubac",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1753"
+      ]
+    },
+    {
+      "nom": "Refuge de l'Estanyet",
+      "motiu": "duplicat",
+      "de": "Refugi nou de Besiberri",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=658"
+      ]
+    },
+    {
+      "nom": "Cabane de Deus Coïgts",
+      "motiu": "duplicat",
+      "de": "Cabanes Deus Coïgts (deux cols)",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=932"
+      ]
+    },
+    {
+      "nom": "Cabane Col de Bazés",
+      "motiu": "duplicat",
+      "de": "Cabane de Marioulète (dite cabane du Pic de Bazès)",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=332"
+      ]
+    },
+    {
+      "nom": "Abri de Port-Bielh",
+      "motiu": "duplicat",
+      "de": "Cabane de Coste Queillère",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=2"
+      ]
+    },
+    {
+      "nom": "Cabane serrat del freser",
+      "motiu": "duplicat",
+      "de": "Cabane Grimau",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1000"
+      ]
+    },
+    {
+      "nom": "Cabane Pouylanes",
+      "motiu": "duplicat",
+      "de": "Cabane de la Flache de Roumingau",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=519"
+      ]
+    },
+    {
+      "nom": "Abri pastoral",
+      "motiu": "duplicat",
+      "de": "Cabane de berger du Port de Salau",
+      "links": [
+        "https://www.refuges.info/point/5175/cabane-non-gardee/abri-pastoral/"
+      ]
+    },
+    {
+      "nom": "Refuge d'Egurguy",
+      "motiu": "duplicat",
+      "de": "Cabane Egurgio",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=114"
+      ]
+    },
+    {
+      "nom": "Accueil randonneurs",
+      "motiu": "duplicat",
+      "de": "Salle des fêtes de Siguer",
+      "links": [
+        "https://www.refuges.info/point/7932/cabane-non-gardee/Accueil-randonneurs/"
+      ]
+    },
+    {
+      "nom": "Cabane de Cayrol",
+      "motiu": "duplicat",
+      "de": "Cabane de l'Eycherque",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1492"
+      ]
+    },
+    {
+      "nom": "Cabane des Sangliers",
+      "motiu": "duplicat",
+      "de": "Cabane de Hautacam",
+      "links": [
+        "https://www.refuges.info/point/6756/cabane-non-gardee/cabane-des-Sangliers/"
+      ]
+    },
+    {
+      "nom": "Refuge forestier de la Canadelle",
+      "motiu": "duplicat",
+      "de": "Refuge Eaux & Forêts du Col de Port",
+      "links": [
+        "https://www.refuges.info/point/6179/cabane-non-gardee/refuge-forestier-de-la-Canadelle/"
+      ]
+    },
+    {
+      "nom": "Cabane de Artigue de Sesques",
+      "motiu": "duplicat",
+      "de": "Cabane de l'Artigue de Sesques",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1156"
+      ]
+    },
+    {
+      "nom": "Cabane de la Lacarde",
+      "motiu": "duplicat",
+      "de": "Cabane de la Lacarde",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=177"
+      ]
+    },
+    {
+      "nom": "Cabane sous les Rochers de Miglos",
+      "motiu": "duplicat",
+      "de": "Cabane du Sol del Bosc",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1531"
+      ]
+    },
+    {
+      "nom": "Cabane des Besines",
+      "motiu": "duplicat",
+      "de": "Jasse du Pla (Bésines)",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=162"
+      ]
+    },
+    {
+      "nom": "Cabane Boutas",
+      "motiu": "duplicat",
+      "de": "Cabane de Boutas",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=615"
+      ]
+    },
+    {
+      "nom": "Cabane du Pas de Crabe",
+      "motiu": "duplicat",
+      "de": "Cabane de Senconac",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=960"
+      ]
+    },
+    {
+      "nom": "Cabane d'Airoto",
+      "motiu": "duplicat",
+      "de": "Refuge Gracia-Airoto",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=732"
+      ]
+    },
+    {
+      "nom": "Font Frede",
+      "motiu": "duplicat",
+      "de": "refuge fontfrèda",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1197"
+      ]
+    },
+    {
+      "nom": "Chalet forestier de la Soule",
+      "motiu": "desaparegut",
+      "explicacio": "arrasada perquè estava totalment deteriorada",
+      "coord": {
+        "long": -1.077433,
+        "lat": 43.029592
+      },
+      "description": "Cette cabane n'existe plus : totalement délabrée, elle a été rasée.\n\nC'était auparavant une cabane tout en bois, très saine, pas toute neuve mais en très bon état. Elle comptait une pièce principale avec cheminée, table et banc, une pièce avec deux lits en fer à une place et leurs matelas, et quatre pièces vides. Eau au ruisseau (à traiter impérativement) et bois à profusion alentour.\n\nAccès : de Saint-Jean-Pied-de-Port, prendre la direction de la station d'Iraty jusqu'au lac Iratiko Etchola, puis celle du chalet Pedro. Continuer 1 km jusqu'à l'embranchement d'une piste forestière vers la gauche ; celle-ci traverse la rivière sur un pont de bois, puis commence à monter. L'emplacement se trouve 200 m plus loin, à environ 50 m sur la gauche, au-dessus du chalet Pedro et non loin du GR 10.",
+      "links": [
+        "https://www.refuges.info/point/3750/cabane-non-gardee/chalet-forestier-de-la-Soule/",
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=870"
+      ]
+    },
+    {
+      "nom": "Abri du Malpas",
+      "motiu": "desaparegut",
+      "explicacio": "només és un munt de pedres",
+      "coord": {
+        "long": 2.19109,
+        "lat": 42.65553
+      },
+      "description": "Vague amoncellement de pierres.",
+      "links": [
+        "https://www.refuges.info/point/4963/cabane-non-gardee/abri-du-Malpas/"
+      ]
+    },
+    {
+      "nom": "Abri d'Entre-Valls",
+      "motiu": "desaparegut",
+      "explicacio": "no hi ha hagut mai cap refugi",
+      "coord": {
+        "long": 2.239,
+        "lat": 42.5217
+      },
+      "description": "Il n'existe pas de refuge à cet endroit et il n'y en a jamais eu : une seule maison du village abandonné d'Entre-Valls a été retapée par un particulier, le reste est en ruine. La chapelle, à moitié en ruine, offre un abri sommaire.\n\nDepuis le centre de soins de Thuès-les-Bains, longer la voie ferrée vers l'ouest (électrifiée par les rails, danger de mort) jusqu'à un pont sur un ruisseau d'eau chaude, en suivant les canalisations bouillantes qui approvisionnent le centre. Une fois le pont passé, traverser le ruisseau le plus rapidement possible pour aller vers la cascade d'eau chaude. Prendre face à la pente, en face de la cascade, pour monter un bon dénivelé. En haut de cette pente raide, chercher à prendre en permanence les sentiers qui montent sur la gauche (sud), pour arriver finalement sur un bon sentier (ancienne route) qui mène au village.",
+      "links": [
+        "https://www.refuges.info/point/5279/cabane-non-gardee/Abri-d-Entre-Valls/"
+      ]
+    },
+    {
+      "nom": "Cabañe salenques/baserca",
+      "motiu": "desaparegut",
+      "explicacio": "en ruïna (29/07/2025)",
+      "coord": {
+        "long": 0.763002,
+        "lat": 42.597813
+      },
+      "description": "Chalet avec véranda au bord de l'étang de Baserca, signalé en ruine en juillet 2025. Il était déjà en très grande partie détruit : l'auvent est tombé et l'intérieur est sale, avec un sol légèrement humide. Il reste possible de s'abriter sous un bout de toit en cas d'orage, voire d'y dormir, mais la toiture risque de s'effondrer à son tour. La capacité d'origine était de 4-5 personnes.\n\nUn parking situé le long de la N230, à l'extrémité nord du lac, est accolé à la cabane. À proximité : HRP, GR11 et route de Saint-Jacques. Le bâtiment appartiendrait à l'office de tourisme de Vielha (à confirmer).",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1800",
+        "https://www.refuges.info/point/5314/cabane-non-gardee/refugi-Baserca/"
+      ]
+    },
+    {
+      "nom": "Cabane dels Aiguallut",
+      "motiu": "desaparegut",
+      "explicacio": "només en queden els fonaments (08/2018)",
+      "coord": {
+        "long": 0.666388,
+        "lat": 42.66555
+      },
+      "description": "Cette cabane n'existe plus : en août 2018, il n'en restait que les fondations. C'était une cabane en tôle verte, sans confort, située sur la HRP au-dessus et au sud du Trou du Toro. Pour rejoindre son emplacement, monter sur la droite avant d'arriver au Trou du Toro ; la cabane était invisible en venant de Benasque.\n\nIdées d'excursion : HRP, Mulleres.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=892"
+      ]
+    },
+    {
+      "nom": "Cabana de Arbaet",
+      "motiu": "desaparegut",
+      "explicacio": "en ruïna (estiu de 2018)",
+      "coord": {
+        "long": 0.790736,
+        "lat": 42.797482
+      },
+      "description": "Cabane signalée en ruine à l'été 2018 ; il n'y a pas d'information plus récente. Elle était auparavant décrite comme peu solide et peut-être fermée. Idées d'excursion : ibón de Estancauilha, tuc dera Escalica.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1572"
+      ]
+    },
+    {
+      "nom": "Cabane de Bedeillere",
+      "motiu": "desaparegut",
+      "explicacio": "en ruïna per una allau",
+      "coord": {
+        "long": 2.0025,
+        "lat": 42.704444
+      },
+      "description": "Attention, cette cabane est en ruine depuis longtemps, à la suite d'une avalanche. Elle est pourtant proposée comme étape de nuit d'un raid hivernal dans l'ouvrage de Laurent Lafforgue sur la raquette en Ariège.\n\nElle est située dans le Quérigut, à 5-10 min au nord du parking de la Restanque, départ des étangs de Rabassoles. Idée d'excursion : raid hivernal au Tarbézou.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=955"
+      ]
+    },
+    {
+      "nom": "Refuge du Besiberri (l Ancien)",
+      "motiu": "desaparegut",
+      "explicacio": "retirat quan es va obrir el refugi nou",
+      "coord": {
+        "long": 0.833055,
+        "lat": 42.607222
+      },
+      "description": "Ce refuge n'existe plus : il a été déplacé, puis enlevé lors de la mise en service du nouveau refuge. Il ne reste rien sur place, tout a été nettoyé. Il aurait été entièrement retiré par le Parc national en 2004.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=53"
+      ]
+    },
+    {
+      "nom": "Cabane de la Coume",
+      "motiu": "desaparegut",
+      "explicacio": "orri en ruïna, teulada esfondrada (2007); la cabana nova és tancada",
+      "coord": {
+        "long": 1.879756,
+        "lat": 42.657079
+      },
+      "description": "Ancienne cabane (orri) en ruine, dont l'effondrement du toit a été constaté en 2007. Une nouvelle cabane se trouve 2 min en aval, à la sortie de la forêt, mais elle est fermée aux randonneurs (constat renouvelé en janvier 2012). Idée d'excursion : étang d'Aygue Longue.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=102"
+      ]
+    },
+    {
+      "nom": "Coume Grande",
+      "motiu": "desaparegut",
+      "explicacio": "no hi ha res al lloc indicat; la foto és d'una altra cabana",
+      "coord": {
+        "long": 1.9583,
+        "lat": 42.6967
+      },
+      "description": "Attention : cette cabane n'existerait pas. Un visiteur n'a rien trouvé à l'endroit indiqué et précise que la photo qui l'illustrait est celle de la cabane d'Espray d'en bas, qui possède bien 4 couchages, mais 2 ouvertures sans fenêtres (volets en bois).\n\nLa description initiale la situait à 1720 m : cabane en parpaings revêtue d'un crépi gris en ciment, toiture en bac acier gris, table et 4 chaises, 4 couchages, panorama magnifique entre le pic de Tarbésou et la dent d'Orlu, eau possible à proximité, mais non visible le jour de la visite en raison de la neige. Idées d'excursion : dent d'Orlu, col d'Eygue.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1283"
+      ]
+    },
+    {
+      "nom": "Cabane Fruitiere",
+      "motiu": "desaparegut",
+      "explicacio": "no existeix",
+      "coord": {
+        "long": -0.096023,
+        "lat": 42.846882
+      },
+      "description": "Cette cabane a été signalée comme inexistante. Elle était décrite comme étant en mauvais état à l'intérieur et située à un quart d'heure de marche en amont du restaurant de la Fruitière.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=453"
+      ]
+    },
+    {
+      "nom": "Abri de Gaudu",
+      "motiu": "desaparegut",
+      "explicacio": "arrasat per una allau",
+      "coord": {
+        "long": 1.963333,
+        "lat": 42.65333
+      },
+      "description": "Abri rasé par une avalanche. C'était un petit abri en bois, ouvert sur un côté et sans aucun aménagement, à éviter pour la nuit ; il était encore en place en octobre 2012.\n\nIdées d'excursion : En Beys, pic Péric, GR7.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=993"
+      ]
+    },
+    {
+      "nom": "Cabane de Gourziotte",
+      "motiu": "desaparegut",
+      "explicacio": "només en queda un munt de pedres",
+      "coord": {
+        "long": -0.4095,
+        "lat": 42.9539
+      },
+      "description": "Cabane en ruine : il ne reste qu'un tas de pierres.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1258"
+      ]
+    },
+    {
+      "nom": "abri d'Hortmoier",
+      "motiu": "desaparegut",
+      "explicacio": "només en queda la base",
+      "coord": {
+        "long": 2.544574,
+        "lat": 42.296981
+      },
+      "description": "Cet abri n'existe plus : seule la base subsiste. Il était très ouvert et construit de façon penchée, avec un sol plat en béton sur lequel on dormait, à quelques mètres de la rivière.\n\nIdée d'excursion : GR11.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1766"
+      ]
+    },
+    {
+      "nom": "Abri du Lac de l' I",
+      "motiu": "desaparegut",
+      "explicacio": "esfondrat, inutilitzable",
+      "coord": {
+        "long": 0.220374,
+        "lat": 42.878199
+      },
+      "description": "Ancien abri construit contre un gros rocher, aujourd'hui effondré et inutilisable : son toit en tôle s'est écroulé. Il était de plus très petit, et il était difficile de s'y allonger.\n\nIl est bien situé sur la carte, où il est noté « abri », dans un vallon très peu fréquenté ; on peut le voir au cours d'une boucle Campana de Cloutou - lac de Montarrouye. Idées d'excursion : col de Couradette, pic Cettiou.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1233"
+      ]
+    },
+    {
+      "nom": "Refuge du Barrage de Ip",
+      "motiu": "desaparegut",
+      "explicacio": "l'edifici ja no existeix",
+      "coord": {
+        "long": -0.461944,
+        "lat": 42.724722
+      },
+      "description": "Ce bâtiment n'existe plus. Le refuge du lac d'Ip était un grand bâtiment situé en bas à gauche du barrage, avec des tables et des bancs au rez-de-chaussée et de nombreux matelas à l'étage, pour 15-20 personnes en été.\n\nUne petite cabane se trouve à moins de 500 m. Idée d'excursion : lac d'Ip.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=793"
+      ]
+    },
+    {
+      "nom": "Abri des Laquets de Alet",
+      "motiu": "desaparegut",
+      "explicacio": "només en queden quatre pedres",
+      "coord": {
+        "long": 1.273,
+        "lat": 42.7278
+      },
+      "description": "Abri marqué sur la carte au-dessus de l'étang d'Alet. Sur place, il ne reste que quelques pierres attestant la présence d'une ancienne ruine.\n\nIdées d'excursion : Montabonne, Certescans.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1343"
+      ]
+    },
+    {
+      "nom": "Cabane Montcalm",
+      "motiu": "desaparegut",
+      "explicacio": "enderrocada per fer-hi un aparcament",
+      "coord": {
+        "long": 1.435,
+        "lat": 42.713611
+      },
+      "description": "Cette cabane, qui était en très mauvais état, a finalement été détruite pour laisser place à un parking.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=608"
+      ]
+    },
+    {
+      "nom": "Cabane du Pin",
+      "motiu": "desaparegut",
+      "explicacio": "se la va endur una allau",
+      "coord": {
+        "long": 0.471389,
+        "lat": 42.900833
+      },
+      "description": "Cabane en très mauvais état, sans porte et avec un mur partiellement écroulé, mais dont le toit en béton est solide. Elle pouvait servir d'abri sommaire en cas de mauvais temps ; elle est toutefois signalée comme emportée par une avalanche, il y a 3 ans d'après une note non datée.\n\nElle est située au nord du sommet du Templa. Une 2e cabane du Pin, en tôle, se trouve au-dessus, à 1880 m ; elle est fermée à clé.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1027"
+      ]
+    },
+    {
+      "nom": "Cabane Pourcel",
+      "motiu": "desaparegut",
+      "explicacio": "en ruïna, teulada esfondrada (02/2020)",
+      "coord": {
+        "long": 1.636807,
+        "lat": 42.705416
+      },
+      "description": "Cabane totalement en ruine, au toit effondré : en février 2020, elle ne pouvait même plus servir d'abri.\n\nIdée d'excursion : tour du vallon.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=635"
+      ]
+    },
+    {
+      "nom": "Abri de la Rhune",
+      "motiu": "desaparegut",
+      "explicacio": "destruït",
+      "coord": {
+        "long": -1.62897,
+        "lat": 43.307243
+      },
+      "description": "Abri aujourd'hui détruit. Il s'agissait d'un petit abri sommaire, qui semblait avoir été construit pour les enfants.\n\nIdée d'excursion : GR 10.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1418"
+      ]
+    },
+    {
+      "nom": "Cabane du Cap de La Serre",
+      "motiu": "desaparegut",
+      "explicacio": "ja no existeix",
+      "coord": {
+        "long": 1.197943,
+        "lat": 42.829214
+      },
+      "description": "Cette cabane n'existe plus.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=83"
+      ]
+    },
+    {
+      "nom": "Cabane des Triadors",
+      "motiu": "desaparegut",
+      "explicacio": "orri en ruïna",
+      "coord": {
+        "long": 1.9249,
+        "lat": 42.5198
+      },
+      "description": "Orri en ruine, dans un endroit magnifiquement sauvage. La balade, au départ de Béna ou d'Angoustrine, vaut le déplacement, même s'il y a peu de sentiers. À noter, la présence d'un canal qui prend l'eau aux Estanyets et rejoint le canal de Dorres.\n\nIdée d'excursion : le désert du Carlit.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1239"
+      ]
+    },
+    {
+      "nom": "Cabane deth Vaquer de Saplan",
+      "motiu": "desaparegut",
+      "explicacio": "ja no existeix",
+      "coord": {
+        "long": 0.695278,
+        "lat": 42.838756
+      },
+      "description": "Cette cabane rustique du Val d'Aran, située sous le pic de Bacanère, était décrite en bon état, avec 4-5 places et une cheminée. Elle n'existe plus : des visiteurs ne l'ont pas trouvée, même avec plusieurs GPS, ce qu'a confirmé une personne âgée de Bausen. L'ancienne cabane du berger n'est plus qu'une ruine, à 100 m de distance, côté gauche du torrent.\n\nÀ 100 m de distance et 30 m de dénivelé plus bas se trouve une ancienne étable inoccupée, étanche, avec des murs et une toiture en parfait état, qui peut servir d'abri. Elle n'a ni table ni cheminée.\n\nIdée d'excursion : le Bacanère.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1019"
+      ]
+    },
+    {
+      "nom": "Cabane Orri Vieil",
+      "motiu": "desaparegut",
+      "explicacio": "arrasada per una allau",
+      "coord": {
+        "long": 1.963329,
+        "lat": 42.649637
+      },
+      "description": "Cette cabane n'existe plus : elle a été rasée par une avalanche il y a très longtemps.",
+      "links": [
+        "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=640"
+      ]
+    }
+  ],
+  "enllacos_moguts": [
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1000",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=114",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1156",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1197",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1204",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1350",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1470",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1492",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1531",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=162",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=1753",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=177",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=2",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=248",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=287",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=332",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=519",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=615",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=658",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=694",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=732",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=888",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=932",
+    "http://www.pyrenees-refuges.com/fr/affiche.php?numenr=960",
+    "https://www.refuges.info/point/3459/cabane-non-gardee/cabane-de-Bazet/",
+    "https://www.refuges.info/point/3741/cabane-non-gardee/cabane-des-Besines/",
+    "https://www.refuges.info/point/4900/cabane-non-gardee/cabane-de-Linza/",
+    "https://www.refuges.info/point/5175/cabane-non-gardee/abri-pastoral/",
+    "https://www.refuges.info/point/5266/cabane-non-gardee/cabane-du-col-du-Pradel/",
+    "https://www.refuges.info/point/6179/cabane-non-gardee/refuge-forestier-de-la-Canadelle/",
+    "https://www.refuges.info/point/6753/cabane-non-gardee/cabane-de-Martipeyras/",
+    "https://www.refuges.info/point/6756/cabane-non-gardee/cabane-des-Sangliers/",
+    "https://www.refuges.info/point/7573/cabane-non-gardee/cabane-du-Besset/",
+    "https://www.refuges.info/point/7932/cabane-non-gardee/Accueil-randonneurs/",
+    "https://www.refuges.info/point/8651/cabane-non-gardee/abri-de-secours-Peyrehitte/"
+  ]
+}

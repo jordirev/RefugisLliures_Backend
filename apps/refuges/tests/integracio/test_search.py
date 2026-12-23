@@ -72,7 +72,7 @@ def test_cerca_per_surname_alies(client, named):
 
 
 def test_cerca_retorna_tots_els_refugis_amb_el_mateix_nom(client, RM):
-    """B2: el DAO antic assumia nom únic; el JSON té 8 noms repetits."""
+    """B2: el DAO antic assumia nom únic; el JSON té 6 noms repetits."""
     for i in range(3):
         make_refuge('Cabane de la Plagne', lat=42 + i / 10, long=1.0)
     assert names(search(client, 'name=Cabane de la Plagne')) == ['Cabane de la Plagne'] * 3
