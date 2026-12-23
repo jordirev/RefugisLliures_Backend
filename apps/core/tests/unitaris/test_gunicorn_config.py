@@ -1,0 +1,47 @@
+"""El registre d'accés de gunicorn (`gunicorn.conf.py`) no porta dades personals."""
+import datetime
+import os
+import runpy
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+from django.conf import settings
+
+pytestmark = pytest.mark.unit
+UID = 'Xk3PqLm9ZaBcDeFgHiJkLmNoPq12'
+UUID = '019f0000-aaaa-7bbb-8ccc-0123456789ab'
+
+
+@pytest.fixture
+def config(monkeypatch):
+    if os.name == 'nt':                             # gunicorn només funciona a Unix, però el fitxer es pot llegir
+        for name in ('fcntl', 'grp', 'pwd'):
+            monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    return runpy.run_path(str(settings.BASE_DIR / 'gunicorn.conf.py'))
+
+
+@pytest.mark.parametrize('path, masked', [
+    (f'/api/users/{UID}/', '/api/users/*/'),
+    ('/api/users/anna/visits/', '/api/users/*/visits/'),
+    (f'/api/users/{UID}/favorite-refuges/{UUID}/', '/api/users/*/favorite-refuges/*/'),
+    (f'/api/renovations/{UUID}/participants/anna/', '/api/renovations/*/participants/*/'),
+    (f'/api/refuges/{UUID}/media/refugis-lliures/{UUID}/{UID}-1.webp/', '/api/refuges/*/media/refugis-lliures/*/*/'),
+    (f'/api/refuges/{UUID}/visits/2026-11-02/', '/api/refuges/*/visits/*/'),
+    ('/api/x\nGET /fals/', '/api/*/fals/'),
+    ('/api/refuges-proposals/', '/api/refuges-proposals/'), ('/swagger.json', '/swagger.json'), ('/', '/'),
+    ('/api/users/', '/api/users/'),
+])
+def test_el_cami_no_porta_identificadors(config, path, masked):
+    assert config['mask_path'](path) == masked
+
+
+def test_la_linia_nomes_te_metode_cami_estat_mida_i_temps(config):
+    logger = config['logger_class'].__new__(config['logger_class'])
+    environ = {'REQUEST_METHOD': 'GET', 'RAW_URI': f'/api/users/{UID}/?lat=42.1', 'PATH_INFO': f'/api/users/{UID}/',
+               'QUERY_STRING': 'lat=42.1', 'SERVER_PROTOCOL': 'HTTP/1.1', 'REMOTE_ADDR': '203.0.113.7',
+               'HTTP_REFERER': 'https://exemple.cat/secret', 'HTTP_USER_AGENT': 'Navegador'}
+    response = SimpleNamespace(status='200 OK', sent=321, headers=[])
+    atoms = logger.atoms(response, SimpleNamespace(headers=[]), environ, datetime.timedelta(milliseconds=45))
+    line = config['access_log_format'] % atoms
+    assert line.split('] ')[1] == 'GET /api/users/*/ 200 321 45ms'

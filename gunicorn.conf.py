@@ -2,6 +2,9 @@
 # gunicorn.conf.py
 
 import os
+import re
+
+from gunicorn.glogging import Logger
 
 # Server socket
 bind = f"0.0.0.0:{os.environ.get('PORT', '8000')}"
@@ -28,7 +31,27 @@ max_requests_jitter = 100
 loglevel = "info"
 accesslog = "-"  # Log to stdout
 errorlog = "-"   # Log to stderr
-access_log_format = '%(h)s %(l)s %(u)s %(t)s "%(r)s" %(s)s %(b)s "%(f)s" "%(a)s"'
+# Sense dades personals: ni IP, ni query (coordenades, cerques), ni referer, ni UID (els porta el camí)
+access_log_format = '%(t)s %(m)s %(U)s %(s)s %(b)s %(M)sms'
+
+
+def mask_path(path):
+    """El camí amb `*` a cada tros que no és una paraula fixa de les rutes (ids, UID, claus de mitjans)."""
+    masked, previous = [], ''
+    for segment in path.split('/'):
+        fixed = re.fullmatch(r'[a-z_-]*(\.json|\.yaml)?', segment) and previous not in ('users', 'participants')
+        masked.append(segment if fixed or not segment else '*')
+        previous = segment
+    return '/'.join(masked)
+
+
+class PrivateLogger(Logger):
+    def atoms(self, *args, **kwargs):
+        atoms = super().atoms(*args, **kwargs)
+        return {**atoms, 'U': mask_path(atoms['U'])}
+
+
+logger_class = PrivateLogger
 
 # Process naming
 proc_name = "refugis_lliures"
