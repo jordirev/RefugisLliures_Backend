@@ -43,7 +43,7 @@ sequenceDiagram
 ```
 
 ## Passos
-1. **Validació** — `RefugiSearchFiltersSerializer` (`apps/refuges/serializers.py`): `type` CSV contra el catàleg `refuges.refuge_types` (afegir un tipus és un `INSERT`, no canvia el codi); `condition` CSV ∈ {0,1,2,3}; `places_*` ≥ 0; `altitude_*` 0–8848 i min ≤ max. Filtres buits (`?name=&type=`) = sense filtres.
+1. **Validació** — `RefugiSearchFiltersSerializer` (`apps/refuges/serializers.py`): `type` CSV contra el catàleg `refuges.refuge_types` (afegir un tipus és un `INSERT`, no canvia el codi); `condition` CSV ∈ {0,1,2,3}; `places_*` entre 0 i 2³¹−1; `altitude_*` 0–8848 i min ≤ max. Filtres buits (`?name=&type=`) = sense filtres.
 2. **Sense filtres** — `selectors.list_map_points()` fa una consulta directa a `refuges.refuges` (`id, name, coord`, `geohash = ST_GeoHash(coord::geometry, 5)` com a anotació; recepta 5 del disseny): 1 consulta, sense joins ni vista. La resposta ja **no** porta `surname`. Substitueix el document `coords_refugis` de Firestore.
 3. **Amb filtres** — `selectors.search_refuges` (`search_queryset`):
    - `name`: parcial, sense accents ni majúscules i **també sobre `surname`** (àlies). Usa `core.norm_name` (unaccent + lower, `IMMUTABLE`) amb `pg_trgm`: `norm_name(name) % q` (similitud ≥ 0,3) **o** `LIKE '%q%'`, per als dos camps; ordena per similitud descendent, nom i id. S'usen els índexs `refuges_name_trgm_gin` i `refuges_surname_trgm_gin` (`BitmapOr`; cada braç de l'àlies porta `surname IS NOT NULL` perquè el planificador pugui usar l'índex parcial). Els comodins (`%`, `_`, `\`) de l'usuari s'escapen.
@@ -75,4 +75,4 @@ sequenceDiagram
 
 ## Altitud (RGPD)
 
-`GET /api/refuges/elevation/?lat=&lng=` (autenticat) retorna `{elevation: <m>|null}`. La crida a Open-Elevation la fa el servidor (`apps/refuges/elevation.py`, timeout 5 s) perquè el client no exposi la seva IP a tercers; només s'hi envien les coordenades. **[FET]**
+`GET /api/refuges/elevation/?lat=&lng=` (autenticat) retorna `{elevation: <m>|null}`. La crida a Open-Elevation la fa el servidor (`apps/refuges/elevation.py`, timeout de 3 s per operació de xarxa i com a molt 64 KiB de resposta) perquè el client no exposi la seva IP a tercers; només s'hi envien les coordenades. **[FET]**

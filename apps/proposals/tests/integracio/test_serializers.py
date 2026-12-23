@@ -12,7 +12,7 @@ disseny (§2.18, `GOTCHAS` #5: serializer i `CHECK` apliquen les mateixes regles
   tipus coercits (M9: `"1200"` -> `1200`); cap valor per defecte injectat (un `links=[]` per defecte esborraria els enllaços);
 - límits que el `CHECK`/les columnes ja imposen i que, sense el serializer, donarien un 500 en aprovar: nom, regió i
   departament <= 255, `places` <= 2**31-1, latitud/longitud en rang i fora de (0, 0), enllaços únics dins el payload i
-  <= 2048 caràcters, payload < 64 KiB. (PREGUNTA a l'orquestrador: aquests límits són nous respecte d'avui.)
+  <= 2048 bytes, payload < 64 KiB. (PREGUNTA a l'orquestrador: aquests límits són nous respecte d'avui.)
 """
 import pytest
 
@@ -161,8 +161,22 @@ def test_type_es_valida_contra_el_cataleg_de_la_bd():
         assert check(update(type=code))[0], code
 
 
-def test_payload_massa_gran_es_rebutjat_abans_d_arribar_a_la_bd():
-    assert 'payload' in errors_of(update(description='x' * 70_000))
+@pytest.mark.parametrize('field,ok,too_big', [
+    ('description', 'x' * 20_000, 'x' * 20_001),
+    ('description', 'é' * 10_000, 'é' * 10_001),                                          # bytes, no caràcters
+    ('links', ['https://a.org/' + 'é' * 1017], ['https://a.org/' + 'é' * 1018]),          # 2048 i 2050 bytes
+    ('links', [f'https://a.org/{i}' for i in range(10)], [f'https://a.org/{i}' for i in range(11)]),
+], ids=['descripcio-ascii', 'descripcio-utf8', 'enllac-utf8', 'nombre-d-enllacos'])
+def test_els_limits_de_mida_son_en_bytes_i_es_comproven_abans_d_arribar_a_la_bd(field, ok, too_big):
+    valid, s = check(update(**{field: ok}))
+    assert valid, s.errors
+    assert field in errors_of(update(**{field: too_big}))['payload']
+
+
+@pytest.mark.parametrize('field,value', [('description', 'x\ud800'), ('links', ['https://a.org/\ud800'])],
+                         ids=['descripcio', 'enllac'])
+def test_un_substitut_solt_es_un_error_de_validacio_no_un_500(field, value):
+    assert field in errors_of(update(**{field: value}))['payload']
 
 
 # =================================== comment ===================================

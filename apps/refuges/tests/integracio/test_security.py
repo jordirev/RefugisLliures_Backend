@@ -178,9 +178,9 @@ def test_la_cerca_no_formata_cadenes_dins_del_sql(client, RM):
 @pytest.mark.views
 @pytest.mark.parametrize('qs', ['places_min=99999999999', 'places_max=99999999999', 'altitude_min=99999999999'])
 def test_enters_enormes_no_provoquen_un_500(client, RM, qs):
-    """`places_*` no té `max_value`: un enter > int32 arriba a Postgres («integer out of range») i fa 500."""
+    """Un `places_max` > int32 anul·lava el filtre i hi sortien els refugis sense places."""
     make_refuge('Normal')
-    assert api_get(client, f'{URL}?{qs}').status_code in (200, 400)
+    assert api_get(client, f'{URL}?{qs}').status_code == 400
 
 
 @pytest.mark.views

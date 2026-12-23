@@ -50,6 +50,12 @@ def test_crear_amb_error(client, world, caplog, exc):
     assert count_proposals() == 0
 
 
+def test_validar_amb_error_de_bd_al_cataleg_de_tipus(client, world, caplog):
+    with patch('apps.proposals.serializers.refuge_type_codes', **boom()), caplog.at_level(logging.ERROR):
+        assert_traced(api_post(client, PROPOSALS, user_claims('u1'), create_body()), caplog)
+    assert count_proposals() == 0
+
+
 @pytest.mark.parametrize('exc', [DatabaseError, RuntimeError])
 def test_aprovar_amb_error(client, world, caplog, exc):
     pid = make_proposal()

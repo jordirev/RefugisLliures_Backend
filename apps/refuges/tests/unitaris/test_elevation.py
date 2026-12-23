@@ -59,6 +59,14 @@ class TestElevationService:
         with pytest.raises(elevation.ElevationUnavailable):
             elevation.get_elevation(42.5, 1.5, opener=_opener(exc=OSError('down')))
 
+    def test_limita_el_temps_i_la_mida_de_la_resposta(self):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"results": []}'
+        opener = MagicMock(return_value=response)
+        elevation.get_elevation(42.5, 1.5, opener=opener)
+        assert opener.call_args.kwargs['timeout'] == 3
+        response.__enter__.return_value.read.assert_called_once_with(65536)
+
     def test_resposta_malformada(self):
         with pytest.raises(elevation.ElevationUnavailable):
             elevation.get_elevation(42.5, 1.5, opener=_opener({'results': [{}]}))
