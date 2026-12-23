@@ -67,6 +67,20 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(anonymous):
         'modified_at': None, 'region': 'Seed', 'departement': 'Seed'}
 
 
+@pytest.mark.parametrize('accept, description', [
+    ('ca', '«llac» en català'), ('ca-ES,ca;q=0.9,en;q=0.5', '«llac» en català'), ('en-GB', '«llac» in English'),
+    ('es', 'Refugi de prova «llac»'), ('fr', 'Refugi de prova «llac»'), ('de', 'Refugi de prova «llac»'),
+    ('de,en;q=0.3', '«llac» in English'), ('???', 'Refugi de prova «llac»'),
+])
+def test_la_descripcio_arriba_en_l_idioma_de_l_app(anonymous, accept, description):
+    llac, headers = str(seed_id('llac')), {'Accept-Language': accept}
+    detail = anonymous.get(f'/refuges/{llac}/', headers=headers)
+    assert detail.json()['description'] == description
+    assert 'accept-language' in detail.headers['Vary'].lower()
+    found = anonymous.get('/refuges/', params={'name': seed_name('llac')}, headers=headers).json()['results']
+    assert next(refuge for refuge in found if refuge['id'] == llac)['description'] == description
+
+
 def test_el_mapa_porta_tots_els_refugis_i_nomes_el_que_cal_per_pintar_los(anonymous, catalog):
     points = results(anonymous)
     assert all(set(point) == POINT_FIELDS and set(point['coord']) == {'lat', 'long'} for point in points)

@@ -23,6 +23,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connections, transaction
 
 from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia, RefugeType
+from apps.refuges.translations import TRANSLATED_LANGUAGES
 
 DEFAULT_JSON = Path(settings.BASE_DIR) / 'apps' / 'refuges' / 'data' / 'final_data_refuges.json'
 DEFAULT_ALIAS = 'migrator'
@@ -101,6 +102,11 @@ def parse_record(rec, refuge_types):
     if rtype not in refuge_types:
         errors.append(f'tipus no vàlid ({rtype!r})')
 
+    translations = rec.get('description_translations') or {}
+    if not isinstance(translations, dict) or not all(
+            lang in TRANSLATED_LANGUAGES and isinstance(text, str) and text.strip() for lang, text in translations.items()):
+        errors.append(f"description_translations ha de ser {{idioma: text}} amb {', '.join(TRANSLATED_LANGUAGES)}")
+
     links = rec.get('links') or []
     if not isinstance(links, list):
         errors.append('links no és una llista')
@@ -133,6 +139,7 @@ def parse_record(rec, refuge_types):
     return {
         'name': name, 'surname': _clean(rec.get('surname')), 'type': rtype, 'lat': lat, 'long': lng,
         'altitude': altitude, 'places': places, 'description': rec.get('description') or '',
+        'description_translations': translations,
         'region': _clean(rec.get('region')), 'departement': _clean(rec.get('departement')),
         'modified_at': modified_at, 'links': list(links), 'info': {k: bool(v) for k, v in info.items()},
         'condition': float(puntua_refugi(info)[0]),
@@ -213,6 +220,7 @@ class Command(BaseCommand):
                 id=refuge_id,
                 name=v['name'], surname=v['surname'], type_id=v['type'], coord=Point(v['long'], v['lat'], srid=4326),
                 altitude=v['altitude'], places=v['places'], description=v['description'],
+                description_translations=v['description_translations'],
                 region=v['region'], departement=v['departement'], modified_at=v['modified_at'],
                 condition=v['condition'], num_contributed_conditions=0)
             refuges.append(refuge)

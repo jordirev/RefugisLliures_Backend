@@ -20,7 +20,7 @@ python manage.py migrate --database=migrator   # SEMPRE amb el rol migrator (app
 python manage.py check_neon --alias default    # (o migrator) comprova Postgres/PostGIS
 python manage.py e2e [apps] [-k filtre] / e2e --serve   # e2e HTTP reals: engega emulador, R2 simulat i API, carrega seeds, prova i neteja (local o Neon dev; docs/guides/e2e.md); tokens: dev_token <usuari>
 python manage.py seed [apps] / seed_cleanup [apps]   # dades de prova per app i neteja (només Postgres local o Neon dev; docs/guides/seeds.md); --list per veure-les
-python manage.py load_refuges [--dry-run]      # UNA sola vegada: càrrega del catàleg de refugis (1.542) amb el rol migrator; error si ja hi ha refugis (fet a Neon dev i production)
+python manage.py load_refuges [--dry-run]      # UNA sola vegada: càrrega del catàleg de refugis (1.497) amb el rol migrator; error si ja hi ha refugis (fet a Neon dev i production)
 PRODUCTION=true python manage.py migrate --database=migrator   # carrega env/.env.production (Neon production); la clau de Firebase també ve d'aquest fitxer (`FIREBASE_SERVICE_ACCOUNT_KEY`); a Windows, PYTHONUTF8=1 per a load_refuges
 pytest                                # tots els tests (apps/*/tests); els de BD volen TEST_DATABASE_URL_APP/MIGRATOR (scripts/dev/setup_local_postgres.sh); a Windows, en un contenidor Linux amb GDAL (docs/guides/testing.md)
 pytest apps/core apps/auth apps/health -q   # infra compartida: RLS/BD, autenticació i health

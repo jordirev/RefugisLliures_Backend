@@ -81,7 +81,7 @@ def test_amenities_per_defecte_totes_fals(RM):
 
 
 def test_dos_refugis_amb_el_mateix_nom_i_coordenades_diferents_son_permesos(RM):
-    """Sense UNIQUE(name): el JSON té 8 noms repetits (B2)."""
+    """Sense UNIQUE(name): el JSON té 6 noms repetits (B2)."""
     for i in range(3):
         make_refuge(name='Cabane de la Plagne', lat=42.0 + i / 10, long=1.0)
     assert RM.Refuge.objects.filter(name='Cabane de la Plagne').count() == 3

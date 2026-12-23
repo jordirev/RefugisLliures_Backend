@@ -67,7 +67,8 @@ class Refuge(models.Model):
     coord = PointField(geography=True, srid=4326, spatial_index=False)   # x = longitud, y = latitud
     altitude = models.IntegerField(null=True, blank=True)
     places = models.IntegerField(null=True, blank=True)
-    description = models.TextField(db_default='', blank=True)
+    description = models.TextField(db_default='', blank=True)             # text base (`translations.py`)
+    description_translations = models.JSONField(default=dict, db_default=Value({}, models.JSONField()), blank=True)
     region = models.CharField(max_length=255, null=True, blank=True)
     departement = models.CharField(max_length=255, null=True, blank=True)
     modified_at = models.DateField(null=True, blank=True)
@@ -91,6 +92,7 @@ class Refuge(models.Model):
             models.CheckConstraint(condition=Q(altitude__isnull=True) | Q(altitude__gte=0, altitude__lte=8848),
                                    name='refuges_altitude_ck'),
             models.CheckConstraint(condition=Q(places__isnull=True) | Q(places__gte=0), name='refuges_places_ck'),
+            # `refuges_translations_ck` (objecte JSON) és a la migració 0003.
             # `refuges_coord_ck` (punt 0,0 prohibit) no és expressable amb l'ORM: es crea per RunSQL a la migració.
         ]
         indexes = [

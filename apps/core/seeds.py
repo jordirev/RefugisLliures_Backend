@@ -39,6 +39,7 @@ def load(s):
         fields = dict(fields)
         coord = Point(fields.pop('long'), fields.pop('lat'), srid=4326)
         refuge = s.create(Refuge, id=seed_id(name), name=seed_name(name), coord=coord,
-                          description=f'Refugi de prova «{name}»', region='Seed', departement='Seed', condition=1.0,
-                          **fields)
+                          description=f'Refugi de prova «{name}»',
+                          description_translations={'ca': f'«{name}» en català', 'en': f'«{name}» in English'},
+                          region='Seed', departement='Seed', condition=1.0, **fields)
         s.create(RefugeAmenities, refuge=refuge, cheminee=name == 'llac', eau=name != 'cim')

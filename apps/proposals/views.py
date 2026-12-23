@@ -33,6 +33,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_REFUGE_PROPOSALS_LIST,
 )
 from apps.core.errors import server_error
+from apps.refuges.translations import request_language
 
 from . import selectors, services
 from .models import Status
@@ -135,7 +136,7 @@ class ProposalCollectionAPIView(APIView):
             data = serializer.validated_data
             proposal = services.create_proposal(
                 creator_uid=request.user_uid, action=data['action'], refuge_id=data.get('refuge_id'),
-                payload=data.get('payload'), comment=data.get('comment'))
+                payload=data.get('payload'), comment=data.get('comment'), language=request_language(request))
         except services.RefugeNotFound:
             return Response({'error': 'Refuge does not exists'}, status=status.HTTP_400_BAD_REQUEST)
         except services.PossibleDuplicates as exc:
