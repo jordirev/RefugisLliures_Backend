@@ -1,8 +1,11 @@
 """
 Models de `moderation` (schema `moderation`), docs/design/postgres-schema.md §2.20–§2.22, §3, §6.3.
 
-- `MediaReport` (`media_reports`): denúncia d'un mitjà (DSA art. 16). L'`id` és un UUID v7 opac; la unicitat «una
-  denúncia per (refugi, mitjà, denunciant)» és una restricció (`UNIQUE`), no un id determinista.
+- `MediaReport` (`media_reports`): denúncia d'un mitjà o d'un text (DSA art. 16). L'`id` és un UUID v7 opac; la unicitat
+  «una denúncia per (contingut, denunciant)» és una restricció (`UNIQUE`), no un id determinista. El contingut és
+  `media_key` si `content_type` és `media`; si és un text (experiència, dubte o resposta), `content_id` i
+  `content_text`, el text tal com era en denunciar-lo, i `removed_text`, tal com era en retirar-lo: l'autor el pot
+  editar i, si es retira, s'esborra de la taula.
 - `ModerationNotice` (`moderation_notices`): declaració de motius adreçada a un usuari (DSA art. 17). Immutable.
 - `HashBlocklistEntry` (`moderation_hash_blocklist`): hashes prohibits (CSAM). **L'aplicació no la llegeix ni l'escriu**
   (el rol `app` no hi té cap privilegi): només `moderation.fn_hash_match`; s'alimenta amb `load_hash_blocklist`.
@@ -52,6 +55,16 @@ AUTO_HIDE_REASONS = frozenset({
     ReportReason.CHILD_SEXUAL_ABUSE.value, ReportReason.CHILD_ENDANGERMENT.value,
     ReportReason.SEXUAL_NONCONSENSUAL.value, ReportReason.TERRORISM_EXTREMISM.value, ReportReason.MY_IMAGE.value})
 CSAM_REASON = ReportReason.CHILD_SEXUAL_ABUSE.value
+
+
+class ContentType(models.TextChoices):
+    MEDIA = 'media'
+    EXPERIENCE = 'experience'
+    DOUBT = 'doubt'
+    ANSWER = 'answer'
+
+
+TEXT_TYPES = (ContentType.EXPERIENCE.value, ContentType.DOUBT.value, ContentType.ANSWER.value)
 
 
 class ReportStatus(models.TextChoices):
@@ -105,13 +118,18 @@ class MediaReport(models.Model):
     refuge = models.ForeignKey(
         Refuge, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='refuge_id', related_name='+')
-    media_key = models.CharField(max_length=500)                       # sense FK: pot ser `moderation-hold/...`
+    content_type = models.CharField(max_length=10, choices=ContentType.choices, db_default=ContentType.MEDIA)
+    media_key = models.CharField(max_length=500, null=True, blank=True)     # sense FK: pot ser `moderation-hold/...`
+    content_id = models.UUIDField(null=True, blank=True)                    # sense FK: el text pot ja no existir
+    content_text = models.TextField(null=True, blank=True)
+    removed_text = models.TextField(null=True, blank=True)
     # `NULL` ⇔ automàtica o `legal_hold` anonimitzada en esborrar el denunciant (`anonymized_at`).
     reporter = models.ForeignKey(
         UserAccount, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='reporter_uid', related_name='+')
     reason = models.CharField(max_length=32, choices=ReportReason.choices)
     details = models.TextField(null=True, blank=True)
+    # Autor del contingut (també el d'un text)
     media_creator = models.ForeignKey(
         UserAccount, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='media_creator_uid', related_name='+')
@@ -132,6 +150,12 @@ class MediaReport(models.Model):
         db_table = 'moderation"."media_reports'
         constraints = [
             models.CheckConstraint(condition=Q(reason__in=ReportReason.values), name='media_reports_reason_ck'),
+            models.CheckConstraint(
+                condition=Q(content_type=ContentType.MEDIA, media_key__isnull=False, content_id__isnull=True,
+                            content_text__isnull=True, removed_text__isnull=True)
+                | Q(content_type__in=TEXT_TYPES, media_key__isnull=True, content_id__isnull=False,
+                    content_text__isnull=False),
+                name='media_reports_content_ck'),
             models.CheckConstraint(condition=Q(status__in=ReportStatus.values), name='media_reports_status_ck'),
             models.CheckConstraint(condition=Q(priority__in=ReportPriority.values), name='media_reports_priority_ck'),
             models.CheckConstraint(condition=Q(action__isnull=True) | Q(action__in=ReportAction.values),
@@ -167,6 +191,11 @@ class MediaReport(models.Model):
             # Una denúncia per (refugi, mitjà, denunciant); el 409 `already_reported` surt d'aquesta restricció.
             models.UniqueConstraint(fields=['refuge', 'media_key', 'reporter'], condition=Q(reporter__isnull=False),
                                     name='media_reports_unique_reporter_uq'),
+            # Als textos, una de pendent: si l'autor el canvia després de la decisió, es pot tornar a denunciar.
+            models.UniqueConstraint(fields=['content_type', 'content_id', 'reporter'],
+                                    condition=Q(content_id__isnull=False, reporter__isnull=False,
+                                                status=ReportStatus.PENDING),
+                                    name='media_reports_unique_text_uq'),
             # Una automàtica pendent per mitjà (també amb `refuge_id` NULL: avatars). Una de resolta no compta: el
             # mitjà pot tornar a la cua.
             models.UniqueConstraint(
@@ -199,7 +228,9 @@ class ModerationNotice(models.Model):
     refuge = models.ForeignKey(
         Refuge, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='refuge_id', related_name='+')
+    content_type = models.CharField(max_length=10, choices=ContentType.choices, db_default=ContentType.MEDIA)
     media_key = models.CharField(max_length=500, null=True, blank=True)
+    content_id = models.UUIDField(null=True, blank=True)
     reason = models.CharField(max_length=32, null=True, blank=True, choices=ReportReason.choices)
     action = models.CharField(max_length=20, null=True, blank=True, choices=NoticeAction.choices)
     report = models.ForeignKey(
@@ -212,6 +243,10 @@ class ModerationNotice(models.Model):
         db_table = 'moderation"."moderation_notices'
         constraints = [
             models.CheckConstraint(condition=Q(type__in=NoticeType.values), name='moderation_notices_type_ck'),
+            models.CheckConstraint(
+                condition=Q(content_type=ContentType.MEDIA, content_id__isnull=True)
+                | Q(content_type__in=TEXT_TYPES, media_key__isnull=True, content_id__isnull=False),
+                name='moderation_notices_content_ck'),
             models.CheckConstraint(condition=Q(action__isnull=True) | Q(action__in=NoticeAction.values),
                                    name='moderation_notices_action_ck'),
             models.CheckConstraint(condition=Q(reason__isnull=True) | Q(reason__in=ReportReason.values),

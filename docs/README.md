@@ -33,7 +33,7 @@ Les línies poden desplaçar-se amb canvis futurs; si una cita no quadra, busca 
 | 9 | Dubtes i respostes | [flows/09-doubts-answers.md](flows/09-doubts-answers.md) |
 | 10 | Refugis preferits i visitats | [flows/10-favourite-visited.md](flows/10-favourite-visited.md) |
 | 11 | Health check (abans també cache admin) | [flows/11-admin-cache-health.md](flows/11-admin-cache-health.md) |
-| 12 | Denúncies, moderació de mitjans, edat mínima i auditoria | [flows/12-media-moderation.md](flows/12-media-moderation.md) |
+| 12 | Denúncies, moderació de mitjans i textos, edat mínima i auditoria | [flows/12-media-moderation.md](flows/12-media-moderation.md) |
 
 ### Integracions externes
 - [integrations/firebase-auth.md](integrations/firebase-auth.md)

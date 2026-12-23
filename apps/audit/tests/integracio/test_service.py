@@ -181,6 +181,8 @@ def test_confirmar_l_edat_registra_user_age_confirmed_amb_subject_uid(client, au
     ('moderation.resolve', {'csam': False}, False),
     ('media.report', {'reason': 'child_sexual_abuse'}, True),
     ('media.report', {'reason': 'hate_speech'}, False),
+    ('text.report', {'reason': 'child_sexual_abuse'}, True),
+    ('text.report', {'reason': 'hate_speech'}, False),
     ('media.delete', {}, False),
     ('moderation.auto_hide', {'trigger_reason': 'my_image'}, False),
 ])

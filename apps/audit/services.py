@@ -43,6 +43,7 @@ ACTION_UPLOAD_CONFIRM = 'media.upload_confirm'
 ACTION_MEDIA_DELETE = 'media.delete'
 ACTION_MEDIA_LIST = 'media.list'
 ACTION_REPORT_CREATE = 'media.report'
+ACTION_TEXT_REPORT_CREATE = 'text.report'
 ACTION_MODERATION_RESOLVE = 'moderation.resolve'
 ACTION_MODERATION_AUTO_HIDE = 'moderation.auto_hide'
 ACTION_MODERATION_HASH_BLOCK = 'moderation.hash_block'
@@ -86,7 +87,7 @@ def is_legal_hold(action: str, metadata: Optional[Dict[str, Any]] = None) -> boo
         return meta.get('reason') in _CSAM_BLOCK_REASONS
     if action == ACTION_MODERATION_RESOLVE:
         return meta.get('csam') is True
-    if action == ACTION_REPORT_CREATE:
+    if action in (ACTION_REPORT_CREATE, ACTION_TEXT_REPORT_CREATE):
         return meta.get('reason') == 'child_sexual_abuse'
     return False
 

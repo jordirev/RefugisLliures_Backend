@@ -118,6 +118,8 @@ class R2Store:
             return {}
 
         def copy_object(Bucket, Key, CopySource):
+            if CopySource['Key'] not in self.store:
+                raise ClientError({'Error': {'Code': 'NoSuchKey', 'Message': 'x'}}, 'CopyObject')
             self.store[Key] = self.store[CopySource['Key']]
             return {}
 

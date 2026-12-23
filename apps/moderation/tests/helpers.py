@@ -42,7 +42,7 @@ REPORT_KEYS = {'id', 'refuge_id', 'media_key', 'reporter_uid', 'reason', 'detail
                'priority', 'created_at', 'resolved_at', 'resolved_by', 'action', 'statement', 'source'}
 RESOLVE_KEYS = {'report', 'resolved_report_ids', 'media_status', 'strikes', 'user_blocked'}
 NOTICE_KEYS = {'id', 'uid', 'type', 'statement', 'created_at', 'refuge_id', 'media_key', 'reason', 'action',
-               'report_id', 'automated', 'strikes', 'redress'}
+               'report_id', 'automated', 'strikes', 'redress', 'content_type', 'content_id'}
 REDRESS = ("Pots demanar la revisió d'aquesta decisió (art. 20 DSA) responent al correu de contacte "
            "indicat a la Política de privacitat i termes, en un termini de 6 mesos.")
 ZERO_UUID = '00000000-0000-0000-0000-000000000000'
