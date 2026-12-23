@@ -42,6 +42,10 @@ sequenceDiagram
         MW->>FA: verify_id_token(token)
         alt vàlid
             FA-->>MW: decoded claims
+            opt role == 'admin'
+                MW->>FA: verify_id_token(token, check_revoked=True)
+                Note over MW,FA: revocat, deshabilitat o error: 401
+            end
             MW->>MW: request.user_uid, user_claims, firebase_user, user=FirebaseUser
         else expirat / invàlid / error
             MW-->>C: 401 (també en paths exclosos)
@@ -61,7 +65,7 @@ sequenceDiagram
 
 ## Passos
 1. **Exclusió per prefix** — `EXCLUDED_PATHS` (`apps/auth/middleware.py`) es compara amb `path.startswith`. `/api/refuges/` inclou media, visits i renovations d'un refugi (`/api/refuges/<id>/renovations/`; `/api/renovations/…` no hi cau) **[FET]**.
-2. **Verificació** — `auth.verify_id_token(token)`, sense `check_revoked` → `RevokedIdTokenError` no es pot donar **[INFERÈNCIA sobre l'SDK]**.
+2. **Verificació** — `auth.verify_id_token(token)`. Si el token porta `role == 'admin'`, es torna a verificar amb `check_revoked=True` (una crida a Firebase per petició, màxim 5 s per operació): un admin retirat, revocat o deshabilitat rep 401 a l'instant, també a les rutes públiques. Si la comprovació falla (xarxa, compte inexistent), 401: mai es dona el rol sense comprovar-lo. Els tokens d'usuaris normals no fan cap crida i continuen valent fins que caduquen (≈1 h) **[FET]**.
 3. **Atributs a la request**: `request.firebase_user` (claims), `request.user_uid`, `request.user_claims` (= tot el token decodificat, inclosos custom claims), `request.user` (objecte `FirebaseUser` amb `uid`, `claims`, `is_authenticated=True`).
 4. **DRF** — `FirebaseAuthentication.authenticate` (`apps/auth/authentication.py`) retorna el `FirebaseUser` a partir d'aquests atributs; si no hi són i hi ha header (mal format en una ruta exclosa), 401 «Format del token invàlid». No verifica mai cap token.
 5. **Permisos** — el default és `IsAuthenticated` (`REST_FRAMEWORK` a `refugis_lliures/settings.py`). Els que realment actuen:
@@ -84,7 +88,8 @@ sequenceDiagram
 |---|---|
 | Sense token en ruta privada | 401 `{"error":"No autenticat","message":"Token d'autenticació no proporcionat"}` |
 | Token expirat | 401 `"Token expirat"` |
-| Token invàlid | 401 `"Token invàlid"` |
+| Token invàlid | 401 `"Token invàlid"`; al log només el tipus d'error (el text porta camps d'un token sense verificar) **[FET]** |
+| Token d'admin revocat o compte d'admin deshabilitat | 401 `"Token revocat"` |
 | Altre error | 401 `"Error verificant el token"` **sense** el text de l'excepció (el detall — configuració, certificats, xarxa — no es retorna al client); al log només el tipus d'excepció **[FET]** |
 | Permís denegat | 403 (DRF) |
 

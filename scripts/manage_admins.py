@@ -44,8 +44,9 @@ def add_admin(uid):
         current_claims = user.custom_claims or {}
         current_claims['role'] = 'admin'
         auth.set_custom_user_claims(uid, current_claims)
+        auth.revoke_refresh_tokens(uid)
         print(f"✓ Usuari {uid} ({user.email}) ara és administrador")
-        print("⚠️  L'usuari ha de renovar el seu token (logout/login)")
+        print("⚠️  Les seves sessions s'han tancat: ha de tornar a iniciar sessió")
         return True
     except Exception as e:
         print(f"✗ Error: {str(e)}")
@@ -62,9 +63,16 @@ def remove_admin(uid):
         if 'role' in current_claims:
             del current_claims['role']
         auth.set_custom_user_claims(uid, current_claims)
+        try:
+            # Després de treure el claim: l'API rebutja els tokens d'admin emesos abans d'aquest moment
+            auth.revoke_refresh_tokens(uid)
+        except Exception as e:
+            print(f"✗ Rol retirat, però les sessions continuen obertes (fins a 1 h) ({type(e).__name__}); "
+                  "torna a executar 'remove'")
+            return False
         
         print(f"✓ Permisos d'admin eliminats per {uid} ({user.email})")
-        print("⚠️  L'usuari ha de renovar el seu token (logout/login)")
+        print("⚠️  Les seves sessions s'han tancat: ha de tornar a iniciar sessió")
         return True
     except auth.UserNotFoundError:
         print(f"✗ Error: Usuari {uid} no trobat")

@@ -113,7 +113,7 @@ Notes de nomenclatura **[FET]**: URLs en anglès (`refuges`, `favorite-refuges` 
 
 Detall complet a [flows/00-auth-request-pipeline.md](flows/00-auth-request-pipeline.md) i [integrations/firebase-auth.md](integrations/firebase-auth.md).
 
-1. `FirebaseAuthenticationMiddleware` (`refugis_lliures/settings.py:74`) verifica `Authorization: Bearer <idToken>` amb `auth.verify_id_token` i posa `request.user_uid`, `request.user_claims`, `request.firebase_user`, `request.user`. Rutes amb prefix `EXCLUDED_PATHS` (`/api/health/`, `/api/refuges/`, `/swagger/`, `/swagger.json`, `/swagger.yaml`, `/redoc/`) poden anar sense token (`apps/auth/middleware.py`).
+1. `FirebaseAuthenticationMiddleware` (`refugis_lliures/settings.py:74`) verifica `Authorization: Bearer <idToken>` amb `auth.verify_id_token` (els tokens d'admin, també amb `check_revoked=True`) i posa `request.user_uid`, `request.user_claims`, `request.firebase_user`, `request.user`. Rutes amb prefix `EXCLUDED_PATHS` (`/api/health/`, `/api/refuges/`, `/swagger/`, `/swagger.json`, `/swagger.yaml`, `/redoc/`) poden anar sense token (`apps/auth/middleware.py`).
 2. `FirebaseAuthentication` (DRF, `apps/auth/authentication.py`) passa a DRF l'usuari verificat pel middleware; no verifica cap token.
 3. Permís per defecte: `IsAuthenticated` (`REST_FRAMEWORK` a `refugis_lliures/settings.py`): una vista que oblidi els permisos queda tancada. Tot i així **cada vista ha de declarar els seus** (test de guarda: `apps/auth/tests/unitaris/test_politica_permisos.py`).
 4. Admin = custom claim `role == 'admin'` (`apps/core/rls_hook.py: is_admin_claims`). Es gestiona amb `scripts/manage_admins.py`.

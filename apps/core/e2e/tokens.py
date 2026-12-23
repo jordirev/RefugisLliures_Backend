@@ -58,6 +58,10 @@ class TokenProvider:
         self._passwords[uid] = password
         self._tokens.pop(uid, None)
 
+    def disable(self, uid):
+        """Deshabilita el compte. Els tokens que ja té continuen ben formats i sense caducar."""
+        self._call(f'projects/{PROJECT}/accounts:update', {'localId': uid, 'disableUser': True}, owner=True)
+
     def exists(self, uid):
         """El compte encara és a Firebase Auth (l'API l'ha d'esborrar amb l'usuari)."""
         return bool(self._call(f'projects/{PROJECT}/accounts:lookup', {'localId': [uid]}, owner=True).get('users'))

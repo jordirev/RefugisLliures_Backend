@@ -19,8 +19,8 @@ Endpoints que el requereixen: `GET /api/refuges-proposals/`, `POST /api/refuges-
 ## 2. Afegir / treure / consultar admins (`scripts/manage_admins.py`)
 Requereix `FIREBASE_SERVICE_ACCOUNT_KEY` a `env/.env.development` (el script fa `django.setup()`, que inicialitza Firebase); amb `PRODUCTION=true` davant usa el de `env/.env.production` — vegeu [firebase-credentials.md](firebase-credentials.md).
 ```bash
-python scripts/manage_admins.py add <uid>      # posa role='admin' (conserva la resta de claims) i crea la fila de users + perfil a PostgreSQL
-python scripts/manage_admins.py remove <uid>   # elimina el claim 'role'
+python scripts/manage_admins.py add <uid>      # posa role='admin' (conserva la resta de claims), crea la fila de users + perfil a PostgreSQL i tanca les sessions
+python scripts/manage_admins.py remove <uid>   # elimina el claim 'role' i tanca les sessions: perd l'accés a l'instant
 python scripts/manage_admins.py check <uid>    # mostra email, si és admin i tots els claims
 python scripts/manage_admins.py list           # taula de tots els usuaris amb el rol
 ```
@@ -33,15 +33,16 @@ auth.set_custom_user_claims('<uid>', {'role': 'admin'})   # ⚠️ sobreescriu e
 print(auth.get_user('<uid>').custom_claims)
 ```
 
-## 3. Refrescar el token (obligatori)
-Els claims només arriben al backend amb un **token nou**. Sense refresc, l'usuari continua rebent 403 fins que el token caduca (≈1 h).
+## 3. Tornar a iniciar sessió (obligatori)
+`add` i `remove` tanquen les sessions de l'usuari (`revoke_refresh_tokens`): ha de fer logout + login. Els claims només arriben al backend amb un **token nou**; amb l'antic, un admin acabat d'afegir continua rebent 403 fins que caduca (≈1 h).
+
+Si el claim s'ha posat amb l'alternativa puntual de dalt, que no tanca les sessions, n'hi ha prou de refrescar el token:
 ```javascript
 await auth.currentUser.getIdToken(true);   // JS
 ```
 ```dart
 await FirebaseAuth.instance.currentUser?.getIdToken(true);   // Flutter
 ```
-O bé logout + login.
 
 ## 4. Provar un endpoint d'admin
 Els endpoints de cache (`/api/cache/*`) han desaparegut al chunk 11 (D43). Exemple amb un endpoint d'admin vigent:
@@ -69,14 +70,16 @@ Sense `--reset-strikes`, un usuari amb 3 strikes o més torna a quedar bloquejat
 ## Errors habituals
 | Símptoma | Causa / solució |
 |---|---|
-| 403 just després de fer admin un usuari | Token antic: refresca'l (pas 3) |
+| 403 just després de fer admin un usuari | Token antic: logout + login (pas 3) |
 | 403 `profile_required` a un endpoint d'admin | L'admin no té fila a `users.users`: torna a executar `manage_admins.py add <uid>` o `POST /api/users/` |
 | 403 `user_blocked` a un endpoint d'admin | El compte està bloquejat per moderació (§6) |
 | 403 amb token refrescat | `check <uid>`: el claim ha de ser exactament `role: "admin"` |
+| 401 `Token revocat` | S'ha executat `add`/`remove` o el compte està deshabilitat: logout + login (pas 3) |
+| 401 `Error verificant el token` amb un token d'admin | L'API no ha pogut comprovar la revocació a Firebase: torna-ho a provar |
 | 401 | Token absent, mal format o caducat ([flux 0](../flows/00-auth-request-pipeline.md)) |
 
 ## Seguretat i bones pràctiques
 - Els claims viatgen dins el JWT: el client els pot **llegir** (no modificar). Límit de 1000 bytes.
 - Mantén el nombre d'admins al mínim i revisa'l periòdicament (`list`).
-- Revocar permisos no és immediat: el token vigent manté el claim fins que caduca. El backend no fa `check_revoked` ([TECH_DEBT B9](../TECH_DEBT.md)).
+- Retirar un admin és immediat amb `remove`. **Treure només el claim** (Firebase Console, `shell`) no ho és: el token vigent el manté fins que caduca (≈1 h). Si `remove` avisa que no ha pogut tancar les sessions, torna'l a executar. Deshabilitar el compte o revocar-ne les sessions també el fa fora a l'instant **[FET]**.
 - Ampliacions possibles (no implementades): més rols (`moderator`), auditoria de canvis de rol, Cloud Function per gestionar rols des d'un super-admin.

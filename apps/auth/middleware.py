@@ -8,6 +8,7 @@ from rest_framework import status
 from django.http import JsonResponse
 
 from apps.auth.authentication import FirebaseUser
+from apps.core.rls_hook import is_admin_claims
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,10 @@ class FirebaseAuthenticationMiddleware(MiddlewareMixin):
         try:
             # Verifica el token amb Firebase Admin SDK
             decoded_token = auth.verify_id_token(token)
+            if is_admin_claims(decoded_token):
+                # Un admin retirat o deshabilitat perd l'accés ara, no quan caduca el token (~1 h). És una crida a
+                # Firebase: només es fa per als admins. Si falla, cap `except` deixa passar la petició.
+                decoded_token = auth.verify_id_token(token, check_revoked=True)
             
             # Afegeix la informació de l'usuari a la request
             request.firebase_user = decoded_token
@@ -82,8 +87,13 @@ class FirebaseAuthenticationMiddleware(MiddlewareMixin):
             logger.warning("Token JWT revocat")
             return self._unauthorized_response('Token revocat')
             
+        except auth.UserDisabledError:
+            logger.warning("Token JWT d'un compte deshabilitat")
+            return self._unauthorized_response('Token revocat')
+            
         except auth.InvalidIdTokenError as e:
-            logger.warning(f"Token JWT invàlid: {str(e)}")
+            # Mai el text de l'error: porta camps d'un token sense verificar, que pot escriure qualsevol
+            logger.warning(f"Token JWT invàlid ({type(e).__name__})")
             return self._unauthorized_response('Token invàlid')
             
         except Exception as e:

@@ -10,6 +10,9 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# El SDK espera 120 s per defecte; la comprovació dels admins (`check_revoked`) es fa dins de la petició
+HTTP_TIMEOUT_SECONDS = 5
+
 
 def _is_testing_environment():
     import sys
@@ -74,7 +77,7 @@ def _initialize_firebase_emulator():
         or 'demo-refugis-lliures'
     )
     logger.info(f"Entorn: Firebase Auth Emulator ({_auth_emulator_host()}), projectId={project_id}")
-    firebase_admin.initialize_app(options={'projectId': project_id})
+    firebase_admin.initialize_app(options={'projectId': project_id, 'httpTimeout': HTTP_TIMEOUT_SECONDS})
 
 
 def _initialize_firebase_service_account():
@@ -89,7 +92,8 @@ def _initialize_firebase_service_account():
     cred = credentials.Certificate(cred_dict)
 
     firebase_admin.initialize_app(cred, {
-        'projectId': cred_dict.get('project_id')
+        'projectId': cred_dict.get('project_id'),
+        'httpTimeout': HTTP_TIMEOUT_SECONDS,
     })
     logger.info(f"✅ Firebase inicialitzat amb project_id: {cred_dict.get('project_id')}")
 
