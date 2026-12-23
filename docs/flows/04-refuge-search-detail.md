@@ -75,4 +75,4 @@ sequenceDiagram
 
 ## Altitud (RGPD)
 
-`GET /api/refuges/elevation/?lat=&lng=` (autenticat) retorna `{elevation: <m>|null}`. La crida a Open-Elevation la fa el servidor (`apps/refuges/elevation.py`, timeout de 3 s per operació de xarxa i com a molt 64 KiB de resposta) perquè el client no exposi la seva IP a tercers; només s'hi envien les coordenades. **[FET]**
+`GET /api/refuges/elevation/?lat=&lng=` (autenticat) retorna `{elevation: <m>|null}`. La crida a Open-Elevation la fa el servidor (`apps/refuges/elevation.py`, timeout de 3 s per operació de xarxa, 5 s per a tota la crida i com a molt 64 KiB de resposta) perquè el client no exposi la seva IP a tercers; només s'hi envien les coordenades. **[FET]**
