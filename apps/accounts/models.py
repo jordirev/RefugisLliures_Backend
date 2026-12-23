@@ -132,9 +132,10 @@ class _UserRefugeList(models.Model):
     """
     Base abstracta de les llistes d'un usuari (preferits i visitats): PK composta `(user_uid, refuge_id)`, sense `id`.
 
-    Afegir dues vegades és un `INSERT ... ON CONFLICT DO NOTHING` (no una carrera); `created_at` conserva l'ordre
-    d'inserció (decisió del PO, com l'`ArrayUnion` de Firestore). Les FK reals (`ON DELETE CASCADE`) i la RLS són a
-    la migració per `RunSQL` (§6.3).
+    Afegir dues vegades és un `INSERT ... ON CONFLICT` (no una carrera): als preferits no fa res i als visitats es queda
+    la data de visita més recent (`services.add_visited`). `created_at` conserva l'ordre d'inserció
+    (decisió del PO, com l'`ArrayUnion` de Firestore). Les FK reals (`ON DELETE CASCADE`) i la RLS són a la migració per
+    `RunSQL` (§6.3).
     """
 
     pk = models.CompositePrimaryKey('user', 'refuge')

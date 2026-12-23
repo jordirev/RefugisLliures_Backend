@@ -107,7 +107,7 @@ def test_delete_de_files_de_u1(world, kind, ctx):
 @pytest.mark.parametrize('kind', [FAV, VIS])
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_app_no_te_update(world, kind, ctx):
-    """§7.2: sense `UPDATE` (el grant no existeix: error de permisos, no 0 files)."""
+    """§7.2: sense `UPDATE`, tret de `visited_on` als visitats (error de permisos, no 0 files)."""
     r1, _ = world
     add_list_row(kind, 'u1', r1)
     _denied(lambda: _run(ctx, f'UPDATE {TABLES[kind]} SET created_at = now()'))
@@ -126,7 +126,7 @@ def test_sense_context_tot_es_invisible(world, kind):
 
 @pytest.mark.parametrize('kind', [FAV, VIS])
 def test_on_conflict_do_nothing_amb_returning_sota_rls_per_al_propi(world, kind):
-    """§7.5 #8: el flux d'escriptura real (`POST .../favorite-refuges/`) funciona amb el rol `app`."""
+    """§7.5 #8: el flux de `POST .../favorite-refuges/` amb el rol `app` (el dels visitats: `add_visited`)."""
     r1, _ = world
     stmt = (f'INSERT INTO {TABLES[kind]} (user_uid, refuge_id) VALUES (%s, %s) '
             'ON CONFLICT (user_uid, refuge_id) DO NOTHING RETURNING refuge_id')

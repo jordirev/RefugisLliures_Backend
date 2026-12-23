@@ -39,9 +39,9 @@ sequenceDiagram
     participant M as apps/uploads (flux 3)
     participant R2 as R2
 
-    C->>V: POST JSON {refuge_id, comment, condition}
+    C->>V: POST JSON {refuge_id, comment, condition, visited_on?}
     V->>V: permisos (IsNotBlocked, IsAgeConfirmed) · serializer (400)
-    V->>SV: create_experience(refuge_id, uid, comment, condition)
+    V->>SV: create_experience(refuge_id, uid, comment, condition, visited_on)
     SV->>DB: refuge_exists (404 «Refuge not found»)
     SV->>DB: savepoint · INSERT experiences · SET CONSTRAINTS … IMMEDIATE
     Note over DB: trigger BEFORE INSERT: vota a la mitjana del refugi (FOR NO KEY UPDATE)
@@ -62,7 +62,7 @@ sequenceDiagram
 ## Passos
 - **Llistar** (`selectors.list_experiences`): **2 consultes** amb qualsevol nombre de files (experiències + `Prefetch('media', to_attr='media_list')`). Ordre `(modified_at, id)` descendent; mitjans de més recent a menys, per `(uploaded_at DESC, key DESC)`. Els mitjans amb `status ≠ visible` només els veuen el seu autor i els admins (`refuges.selectors.media_visible_to` + la RLS de `refuge_media`). La vista comprova abans l'existència del refugi (`refuge_selectors.refuge_exists`; un id no UUID també és 404). Sense cache.
 - **Crear** (`services.create_experience`): existència del refugi → `INSERT` dins de `fk_checked_now` (`apps/core/db_errors.py`: *savepoint* + `SET CONSTRAINTS … IMMEDIATE` de les FK del refugi i del creador) perquè una FK diferida que falla (refugi esborrat entre la lectura i l'`INSERT`) surti com a `IntegrityError` d'aquí (`constraint_name == 'experiences_refuge_id_fk'` → `RefugeNotFound` → 404) i no al `COMMIT` com a 500. Qualsevol altra violació es propaga (500).
-- **Editar** (`services.update_experience`): `get_experience` (404 si no existeix o id no UUID) → `_check_owner` (403 `not_owner`) → `UPDATE` de `comment`/`condition` i sempre `modified_at = TransactionNow()`. Si canvia la `condition`, el trigger `BEFORE UPDATE OF condition` ajusta la mitjana del refugi. La resposta recarrega `modified_at` i torna a llegir els mitjans visibles.
+- **Editar** (`services.update_experience`): `get_experience` (404 si no existeix o id no UUID) → `_check_owner` (403 `not_owner`) → `UPDATE` de `comment`/`condition`/`visited_on` (només els que arriben; `visited_on: null` la buida) i sempre `modified_at = TransactionNow()`. Si canvia la `condition`, el trigger `BEFORE UPDATE OF condition` ajusta la mitjana del refugi. La resposta recarrega els camps canviats i torna a llegir els mitjans visibles.
 - **Esborrar** (`services.delete_experience`): `get_experience` → `_check_owner` → dins `transaction.atomic()`: bloqueja l'experiència (`SELECT … FOR UPDATE`; una confirmació concurrent que hi insereixi un mitjà necessita `KEY SHARE` de la fila i s'espera, així no pot colar-s'hi un mitjà que la cascada esborri sense esborrar-ne el fitxer) → llegeix `key`/`thumb_key` dels mitjans de l'experiència amb `system_context()` (un mitjà amagat d'un altre no és visible per al creador, però la cascada l'esborra igualment i el fitxer no pot quedar orfe) → `DELETE` de l'experiència (la BD cascadeja `refuge_media` i `moderation.upload_intents`; abans se'n llegeixen les claus de `quarantine/`, perquè sense la fila la purga ja no les trobaria) i `delete_files(keys)` a R2. Si R2 llança o informa de `failed` → `MediaStorageError` → es desfà el `DELETE` (500 `{error, error_id}`, es conserven fila i mitjans, D38). Les miniatures i els fitxers de `quarantine/` (menys el d'un intent `moderation_blocked`, que pot ser l'única còpia de l'evidència) s'esborren després amb `delete_best_effort`: si fallen només queda un warning (`Fitxers orfes a R2`). **No toca la mitjana del refugi** (esborrar un vot no el retira). Retorna 200, no 204. En acabar escriu una entrada `media.delete` a l'auditoria per cada mitjà esborrat **[FET]**.
 
 ## Errors

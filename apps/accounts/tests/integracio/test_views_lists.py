@@ -3,7 +3,8 @@ Contracte HTTP de `GET/POST /users/{uid}/favorite-refuges/` i `visited-refuges/`
 
 Forma d'una llista (§5.2): `{count, results: [{id, name, region, places, coord: {lat, long}, images_metadata}]}` amb
 `images_metadata` = `[primera foto visible]` o `null`, `places` `null` si no hi ha dada. Ordre: `created_at` (afegit).
-Idempotencia: `INSERT ... ON CONFLICT DO NOTHING`. Nomes el propi usuari (IsSameUser, sense bypass d'admin).
+Idempotencia: `INSERT ... ON CONFLICT` (els visitats conserven la data mes recent). Nomes el propi usuari
+(IsSameUser, sense bypass d'admin).
 """
 import uuid
 from datetime import timedelta
