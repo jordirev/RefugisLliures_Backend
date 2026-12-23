@@ -10,6 +10,7 @@ Emmagatzema fotos/vídeos de refugis i avatars d'usuari. Bucket **privat**: l'ac
 | `apps/uploads/media/r2_config.py` | `get_r2_client()` (boto3 `s3`, `region_name='auto'`, `signature_version='s3v4'`, `addressing_style='path'`; connexió 3 s, lectura 10 s, 2 intents: sempre per sota dels 30 s del worker), `get_r2_bucket_name()` |
 | `apps/uploads/media/r2_media_service.py` | `R2MediaService(base_path)` + factories, `presign(key)`, `quarantine_key()` / `moderation_hold_key()` |
 | `apps/uploads/media/image_processing_service.py` | Processament autoritatiu abans de publicar (vegeu [flux 3](../flows/03-refuge-media-upload.md)) |
+| `apps/uploads/media/heif_boxes.py` | Píxels que cal descodificar d'un HEIC, per al límit de memòria |
 | `apps/uploads/serializers.py` | `MediaItemSerializer`: la forma **MediaItem** del contracte. Els antics `MediaMetadata`/`RefugeMediaMetadata` (Firestore) s'han eliminat |
 
 ## Configuració
@@ -63,7 +64,7 @@ La llista blanca **autoritativa** és la d'`image_processing_service` (imatges j
 ## Fluxos que l'usen
 [Fotos de refugi](../flows/03-refuge-media-upload.md) · [Avatar](../flows/02-user-avatar.md) · [Experiències](../flows/08-experiences.md) · [Moderació](../flows/12-media-moderation.md) · esborrat d'usuari i de refugi.
 
-**Chunk 7** [FET]: les pujades (`apps/uploads`) i l'esborrat d'experiències (`apps/experiences/services.py: delete_experience`, claus de `refuge_media` per `experience_id`) criden `delete_files`/`delete_file` comprovant el resultat; si R2 no esborra un fitxer principal es desfà l'esborrat de la fila i la resposta és 500 `{error, error_id}` (D38); una miniatura que falla només queda al log. El job `purge_upload_intents` **no** toca R2: la neteja de `quarantine/` és només el lifecycle d'1 dia (no hi ha cap «TTL» de Firestore). L'esborrat d'usuari també elimina els fitxers dels mitjans de les seves experiències pujats per altri.
+**Chunk 7** [FET]: les pujades (`apps/uploads`) i l'esborrat d'experiències (`apps/experiences/services.py: delete_experience`, claus de `refuge_media` per `experience_id`) criden `delete_files`/`delete_file` comprovant el resultat; si R2 no esborra un fitxer principal es desfà l'esborrat de la fila i la resposta és 500 `{error, error_id}` (D38); una miniatura que falla només queda al log. El job `purge_upload_intents` esborra amb `delete_files` els fitxers de `quarantine/` dels intents caducats, i `delete_experience` i `delete_user` els dels intents que cauen per cascada; el lifecycle d'1 dia n'és la segona xarxa. L'esborrat d'usuari també elimina els fitxers dels mitjans de les seves experiències pujats per altri.
 
 ## Estructura del bucket
 ```

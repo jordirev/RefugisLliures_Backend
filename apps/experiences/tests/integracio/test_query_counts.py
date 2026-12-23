@@ -109,6 +109,6 @@ def test_delete_constant_i_un_sol_delete(client, world):
         assert resp.status_code == 200
         sizes.append(q.count)
         deletes.append([s for s in q.queries if s.lstrip().upper().startswith('DELETE')])
-    assert sizes[0] == sizes[1] <= 5, sizes
+    assert sizes[0] == sizes[1] <= 6, sizes                                       # una és per a `quarantine/`
     assert all(len(d) == 1 and 'experiences' in d[0] for d in deletes), deletes   # els mitjans cauen per la FK
     assert exp_ids() == []

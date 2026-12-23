@@ -7,7 +7,7 @@ CONTRACTE per a l'implementador (`apps/accounts/services.py` i `views.py`):
   `rls_context`) i fixa el seu context de RLS (no depèn del hook de la petició). Fa, dins UNA transacció i en aquest ordre:
   (1) `SELECT ... FOR UPDATE` de la fila de `users.users` (primera sentència de contingut); si no hi és, no fa res i salta
   directament a Firebase (camí idempotent: sense auditoria ni R2); (2) recull les claus d'R2 (avatar+miniatura, mitjans
-  propis+miniatures, mitjans de les seves experiències, `quarantine/<upload_id>` dels seus intents `pending`) amb un nombre
+  propis+miniatures, mitjans de les seves experiències, `quarantine/<upload_id>` dels seus intents) amb un nombre
   constant de consultes; (3) reformes vigents fora; (4) pas 2 de §8.4 (denúncia automàtica); (5) `comment` de les propostes
   a NULL; (6) esborra les claus a R2 (`delete_files`/`delete_file`; qualsevol fallada → `UserDeletionError`, tot desfet);
   (7) `DELETE users.users`; (8) auditoria `user.deleted` (actor/subjecte/target NULL, `metadata {}`).
@@ -228,7 +228,7 @@ def test_si_falla_r2_no_es_toca_firebase(client, world, r2, firebase_accounts):
 
 # =================================== R2: claus i atomicitat ===================================
 
-def test_claus_esborrades_a_r2_avatar_mitjans_experiencies_i_quarantine_dels_pendents(client, world, r2):
+def test_claus_esborrades_a_r2_avatar_mitjans_experiencies_i_quarantine(client, world, r2):
     from apps.experiences.tests.helpers import make_exp_media, make_experience
     r = world[0]
     make_avatar('u1', key='a/u1.webp', thumb_key='a/u1_t.webp')
@@ -573,7 +573,7 @@ def test_mapa_d_impacte_complet_un_usuari_amb_contingut_a_tots_els_dominis(clien
     assert hold['legal_hold'] is True and hold['actor_uid'] is None and hold['subject_uid'] is None
     # R2
     assert set(r2_deleted(r2)) == {'a/u1.webp', 'a/u1_t.webp', 'k/adm-exp.webp', 'k/u1.webp', 'k/u1_t.webp',
-                                   f'quarantine/{i_pending}'}
+                                   f'quarantine/{i_pending}', f'quarantine/{i_done}'}
     assert sql('SELECT count(*) FROM refuges.refuges')[0][0] == 2
 
 

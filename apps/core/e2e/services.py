@@ -17,6 +17,9 @@ from .tokens import PROJECT
 
 AUTH_PORT, STORAGE_PORT, SERVER_PORT = 9099, 9010, 8020
 BUCKET = 'refugis-e2e'
+# El servidor i les comandes (`manage`) fan servir l'R2 simulat, mai el de debò
+STORAGE_ENV = {'R2_ACCESS_KEY_ID': 'e2e', 'R2_SECRET_ACCESS_KEY': 'e2e',
+               'R2_ENDPOINT': f'http://127.0.0.1:{STORAGE_PORT}', 'R2_BUCKET_NAME': BUCKET}
 
 
 class ServiceError(Exception):
@@ -72,8 +75,8 @@ class Stack:
     def __enter__(self):
         try:
             self._start_auth()
-            storage = self._start_storage()
-            self._start_server(storage)
+            self._start_storage()
+            self._start_server()
         except BaseException:
             self.__exit__()
             raise
@@ -105,20 +108,17 @@ class Stack:
 
     def _start_storage(self):
         """S3 simulat (`moto`) en lloc de R2: buit a cada execució i sense credencials de debò."""
-        endpoint = f'http://127.0.0.1:{STORAGE_PORT}'
+        endpoint = STORAGE_ENV['R2_ENDPOINT']
         process = self._spawn('r2', [sys.executable, '-m', 'moto.server', '-H', '127.0.0.1', '-p', str(STORAGE_PORT)])
         _wait(f'{endpoint}/moto-api/', 60, "L'R2 simulat", process)
-        storage = {'R2_ACCESS_KEY_ID': 'e2e', 'R2_SECRET_ACCESS_KEY': 'e2e', 'R2_ENDPOINT': endpoint,
-                   'R2_BUCKET_NAME': BUCKET}
         boto3.client('s3', endpoint_url=endpoint, aws_access_key_id='e2e', aws_secret_access_key='e2e',
                      region_name='us-east-1').create_bucket(Bucket=BUCKET)
-        return storage
 
-    def _start_server(self, storage):
+    def _start_server(self):
         if _listening(SERVER_PORT):
             raise ServiceError(f'El port {SERVER_PORT} està ocupat')
         # L'emulador accepta tokens sense signar: el servidor només escolta a 127.0.0.1.
-        env = {**os.environ, **storage, 'FIREBASE_AUTH_EMULATOR_HOST': self.auth_host, 'GCLOUD_PROJECT': PROJECT,
+        env = {**os.environ, **STORAGE_ENV, 'FIREBASE_AUTH_EMULATOR_HOST': self.auth_host, 'GCLOUD_PROJECT': PROJECT,
                'PYTHONUTF8': '1', 'PYTHONUNBUFFERED': '1'}
         env.pop('TESTING', None)
         process = self._spawn('servidor', [

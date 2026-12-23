@@ -66,7 +66,7 @@ def test_no_es_pot_inscriure_dues_vegades(user, refuge):
 | `login(uid)` | Token d'un UID sense perfil a l'API |
 | `refuge` / `make_refuge()` | Refugi nou, creat amb una proposta aprovada |
 | `upload(client, 'refuge', refuge_id=…)` | Pujada completa: intent, `PUT` i confirmació |
-| `manage('process_yesterday_visits')` | Executa una comanda; només en local |
+| `manage('process_yesterday_visits')` | Executa una comanda (amb l'R2 simulat); només en local |
 
 Regles:
 - **Les seeds es llegeixen; el que un test modifica ho crea ell mateix.** Així l'ordre no importa.
