@@ -23,7 +23,7 @@ Passos de la comanda (`apps/core/management/commands/e2e.py`) **[FET]**:
 3. Carrega les [seeds](seeds.md) de les apps demanades.
 4. Engega, tot a `127.0.0.1`: el Firebase Auth Emulator (port 9099; si ja n'hi ha un, el reaprofita), un R2 simulat (`moto`, 9010) i l'API (8020).
 5. Executa pytest.
-6. Esborra les dades de prova, compara l'empremta amb la inicial i atura el que ha engegat. Si una sola fila ha canviat, falla i diu a quina taula.
+6. Esborra les dades de prova, compara l'empremta amb la inicial i atura el que ha engegat. Si una sola fila ha canviat, falla i diu a quina taula. Si l'execució passa per mitjanit, les dates de les seeds i les dels tests no coincideixen i `visits` pot fallar: repeteix-la.
 
 Els logs de cada servei queden en una carpeta temporal que la comanda escriu a l'inici.
 
