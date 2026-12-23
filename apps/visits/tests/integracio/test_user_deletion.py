@@ -2,7 +2,7 @@
 Esborrat d'usuari i visites (chunk 4; §8.4/§8.5; M3).
 
 - L'esborrat d'usuari no toca Firestore (D42): ho fa la cascada de la FK
-  `refuge_visit_participants.user_uid -> users.users ON DELETE CASCADE`. Despres d'aquest chunk
+  `visit_participants.user_uid -> users.users ON DELETE CASCADE`. Despres d'aquest chunk
   `RefugeVisitController.remove_user_from_all_visits` ja no existeix.
 - `DELETE /users/{uid}/` deixa els totals correctes: es resta el `num_visitors` de l'usuari (M3: avui es resta 1).
 """
@@ -31,7 +31,7 @@ def test_delete_usuari_cascadeja_els_participants_i_deixa_els_totals_correctes(c
     assert participant_rows(v) == {'u2': 2} and participant_rows(other) == {}
     assert total_of(v) == 2                                              # M3: -3 (num_visitors), no -1
     assert total_of(other) == 0
-    assert [r[0] for r in visit_rows()] == [v]                           # la que s'ha quedat buida s'esborra (trigger)
+    assert visit_rows() == [v]                                           # on era sol, ja no hi ha visita
 
 
 def test_el_total_visible_a_l_api_despres_d_esborrar_un_usuari(client):

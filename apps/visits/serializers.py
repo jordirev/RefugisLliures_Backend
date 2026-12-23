@@ -1,7 +1,7 @@
 """Serializers de `visits`: entrada (`num_visitors`) i sortida (la visita tal com la veu l'usuari)."""
 from rest_framework import serializers
 
-# D27: tope per evitar valors absurds (§2.11); el CHECK de la BD només exigeix >= 1.
+# D27: tope per evitar valors absurds (§2.10); el CHECK de la BD només exigeix >= 1.
 MAX_NUM_VISITORS = 100
 
 

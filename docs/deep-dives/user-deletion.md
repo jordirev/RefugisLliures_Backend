@@ -94,7 +94,7 @@ La finestra que deixava el procediment provisional (Firebase dins el *savepoint*
 | `moderation-hold/` (R2) | **Es conserva** (clau `moderation-hold/<upload_id>` o `<clau original>`, sense l'UID) | Evidència retinguda per obligació legal |
 | `audit.audit_logs` (chunk 9) | **Cascada** per `actor_uid`/`subject_uid` (FK), excepte les files `legal_hold` (accions CSAM): el trigger les deixa amb `actor_uid`/`subject_uid` NULL i es conserven fins a `expire_at` (5 anys). No és retroactiu (`app` no té `UPDATE`). Les altres caduquen als 365 dies (`purge_audit_logs`, sense planificar, R18) | Registre art. 32 RGPD; l'UID afectat mai és a `target_id`/`metadata` |
 | `visitors` dels refugis visitats | **Cascada** (`user_visited_refuges`; ja no hi ha array `visitors`) | No deixar referències |
-| Participacions en visites (`activity.refuge_visit_participants`, PostgreSQL) | **Cascada** de `DELETE users.users`; el total (vista `refuge_visit_totals`) es recalcula sol | No deixar referències |
+| Participacions en visites (`activity.visit_participants`, PostgreSQL) | **Cascada** de `DELETE users.users`; el total (vista `refuge_visit_totals`) es recalcula sol | No deixar referències |
 | Preferits i visitats (`user_*_refuges`), perfil públic i avatar (PostgreSQL) | **Cascada** de `DELETE users.users` | — |
 | Intents de pujada (`quarantine/` a R2) | **Esborrar** l'objecte (de qualsevol estat) i la fila (cascada) | **[RGPD]** Pot dur una imatge de l'usuari |
 | `users.users` | **Esborrar** | — |

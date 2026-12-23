@@ -6,7 +6,7 @@ from apps.visits.tests.helpers import visit_models
 
 @pytest.fixture
 def VM():
-    """Mòdul `apps.visits.models` (falla amb ModuleNotFoundError fins que l'implementador el creï)."""
+    """Mòdul `apps.visits.models`."""
     return visit_models()
 
 

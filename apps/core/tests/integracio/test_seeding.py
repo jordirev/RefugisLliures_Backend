@@ -62,7 +62,7 @@ def test_netejar_una_app_no_toca_les_altres(before):
     seeding.load(['visits', 'doubts'])
     seeding.cleanup(['visits'])
     after = {t: rows for t, (rows, _) in seeding.fingerprint().items()}
-    assert after['activity.refuge_visits'] == before['activity.refuge_visits'][0]
+    assert after['activity.visit_participants'] == before['activity.visit_participants'][0]
     assert after['activity.doubts'] > before['activity.doubts'][0]
 
 

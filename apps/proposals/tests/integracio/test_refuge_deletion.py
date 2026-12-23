@@ -2,7 +2,7 @@
 Aprovar una proposta `delete` (A5, R15, R17, §8.5): en **una** transacció (1) es rebutgen les altres propostes pendents
 del refugi, (2) es llegeixen les claus d'R2 dels seus mitjans (tots: ocults, d'altres usuaris, d'experiències, amb
 miniatura) amb `system_context()` i s'esborren els fitxers, (3) s'esborra el refugi i la BD cascadeja amb els privilegis
-del propietari: serveis, enllaços, mitjans, visites (+ participants), reformes (+ participants, expulsats, enllaç),
+del propietari: serveis, enllaços, mitjans, visites, reformes (+ participants, expulsats, enllaç),
 experiències, dubtes (+ respostes), preferits, visitats i intents de pujada. Si R2 falla, 500 i es desfà tot (com
 `delete_media` i l'esborrat d'experiència, D38). `media_deletion_queue` és del chunk 9.
 """
@@ -27,9 +27,7 @@ CHILD_COUNTS = {
     'amenities': 'SELECT count(*) FROM refuges.refuge_amenities WHERE refuge_id = %s',
     'links': 'SELECT count(*) FROM refuges.refuge_links WHERE refuge_id = %s',
     'media': 'SELECT count(*) FROM refuges.refuge_media WHERE refuge_id = %s',
-    'visits': 'SELECT count(*) FROM activity.refuge_visits WHERE refuge_id = %s',
-    'visit_participants': 'SELECT count(*) FROM activity.refuge_visit_participants p JOIN activity.refuge_visits v '
-                          'ON v.id = p.visit_id WHERE v.refuge_id = %s',
+    'visits': 'SELECT count(*) FROM activity.visit_participants WHERE refuge_id = %s',
     'renovations': 'SELECT count(*) FROM activity.renovations WHERE refuge_id = %s',
     'renovation_participants': 'SELECT count(*) FROM activity.renovation_participants p JOIN activity.renovations r '
                                'ON r.id = p.renovation_id WHERE r.refuge_id = %s',
