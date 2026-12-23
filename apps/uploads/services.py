@@ -35,6 +35,7 @@ from apps.accounts import selectors as account_selectors
 from apps.accounts import services as account_services
 from apps.accounts.serializers import avatar_to_dict
 from apps.core.db_functions import TransactionNow
+from apps.core.ids import parse_uuid
 from apps.core.rls import system_context
 from apps.experiences import selectors as experience_selectors
 from apps.moderation import selectors as moderation_selectors
@@ -115,13 +116,13 @@ def create_upload_intents(*, uid: str, target: str, files: List[Dict[str, Any]],
         experience = experience_selectors.get_experience(experience_id)
         if experience is None:
             raise ExperienceNotFound('Experience not found')
-        if refuge_id and str(experience_selectors.parse_id(refuge_id)) != str(experience.refuge_id):
+        if refuge_id and str(parse_uuid(refuge_id)) != str(experience.refuge_id):
             raise InvalidRefuge("refuge_id no correspon a l'experiència")
         if not is_admin and experience.creator_id != uid:
             raise NotOwner('No ets el creador')
         refuge_pk, experience_pk = experience.refuge_id, experience.pk
     elif target == UploadTarget.REFUGE:
-        refuge_pk = refuge_selectors.parse_refuge_id(refuge_id)
+        refuge_pk = parse_uuid(refuge_id)
         if refuge_pk is None or not refuge_selectors.refuge_exists(refuge_pk):
             raise RefugeNotFound('Refugi not found')
 
@@ -167,7 +168,7 @@ def confirm_upload_intents(*, uid: str, upload_ids: List[str]) -> Dict[str, Any]
     for upload_id in upload_ids:
         # Un UUID es pot escriure de moltes maneres (majúscules, sense guions, `{...}`, `urn:uuid:`): es deduplica pel
         # valor canònic perquè el mateix intent no es processi (ni es retorni) més d'una vegada.
-        pk = experience_selectors.parse_id(upload_id)
+        pk = parse_uuid(upload_id)
         canonical = pk or upload_id
         if canonical in seen:
             continue
@@ -190,7 +191,7 @@ def _lock_intents(uid: str, upload_ids: List[str]) -> Dict[uuid.UUID, UploadInte
     dues confirmacions simultànies de `[a, b]` i `[b, a]` no fan *deadlock*, i la segona del mateix intent s'espera i el
     veu `confirmed` (idempotent) en lloc de publicar dos mitjans. Els bloquejos duren fins al final de la transacció.
     """
-    pks = {pk for pk in map(experience_selectors.parse_id, upload_ids) if pk is not None}
+    pks = {pk for pk in map(parse_uuid, upload_ids) if pk is not None}
     expired = ExpressionWrapper(Q(expire_at__lt=TransactionNow()), output_field=BooleanField())
     intents = (UploadIntent.objects.select_for_update().filter(pk__in=pks, user_id=uid)
                .annotate(is_expired=expired).order_by('pk'))

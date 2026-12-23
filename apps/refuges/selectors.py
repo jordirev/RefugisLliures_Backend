@@ -5,7 +5,6 @@ Totes les consultes van amb el rol `app`: la RLS ja filtra els mitjans (visibles
 admin) i, a més, es filtra explícitament (defensa en profunditat). Cap N+1: el pressupost de consultes és constant
 (llista sense filtres 1; amb filtres 1 + 1 de mitjans si és autenticat; detall 1 + 1 de mitjans + visitants d'admin).
 """
-import uuid
 from typing import Iterable, Optional
 
 from django.contrib.postgres.expressions import ArraySubquery
@@ -16,18 +15,9 @@ from django.db.models.functions import Cast
 from django.db.models.functions import Coalesce, Greatest
 
 from apps.accounts.models import VisitedRefuge
+from apps.core.ids import parse_uuid
 
 from .models import Refuge, RefugeLink, RefugeMedia, RefugeType, norm_name
-
-
-def parse_refuge_id(value) -> Optional[uuid.UUID]:
-    """Els IDs són UUID; qualsevol altra cosa (p. ex. un ID antic de Firestore) no existeix (404, no 500)."""
-    if isinstance(value, uuid.UUID):
-        return value
-    try:
-        return uuid.UUID(str(value))
-    except (ValueError, AttributeError, TypeError):
-        return None
 
 
 def media_visible_to(viewer_uid: Optional[str], is_admin: bool) -> Q:
@@ -40,7 +30,7 @@ def media_visible_to(viewer_uid: Optional[str], is_admin: bool) -> Q:
     return q
 
 
-def _ordered_media(viewer_uid: Optional[str], is_admin: bool) -> QuerySet:
+def ordered_media(viewer_uid: Optional[str], is_admin: bool) -> QuerySet:
     return RefugeMedia.objects.filter(media_visible_to(viewer_uid, is_admin)).order_by('-uploaded_at', '-key')
 
 
@@ -55,20 +45,20 @@ def _with_links(qs: QuerySet) -> QuerySet:
 
 def get_refuge(refuge_id) -> Optional[Refuge]:
     """Refugi amb serveis i enllaços (1 consulta); `None` si no existeix o l'ID no és un UUID."""
-    pk = parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None:
         return None
     return _with_links(Refuge.objects.filter(pk=pk)).first()
 
 
 def refuge_exists(refuge_id) -> bool:
-    pk = parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     return pk is not None and Refuge.objects.filter(pk=pk).exists()
 
 
 def get_refuge_media(refuge_id, viewer_uid: Optional[str] = None, is_admin: bool = False) -> list:
     """Mitjans d'un refugi de més recent a menys, per `(uploaded_at DESC, key DESC)` (determinista)."""
-    return list(_ordered_media(viewer_uid, is_admin).filter(refuge_id=refuge_id))
+    return list(ordered_media(viewer_uid, is_admin).filter(refuge_id=refuge_id))
 
 
 def get_visitor_uids_by_refuge(refuge_ids: Iterable) -> dict:
@@ -90,7 +80,7 @@ def get_visitor_uids(refuge_id) -> list:
 
     La RLS només deixa veure totes les files a admin/sistema; un usuari normal només veuria la pròpia.
     """
-    pk = parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None:
         return []
     return get_visitor_uids_by_refuge([pk]).get(pk, [])
@@ -98,7 +88,7 @@ def get_visitor_uids(refuge_id) -> list:
 
 def get_media_by_key(refuge_id, key: str) -> Optional[RefugeMedia]:
     """Un mitjà del refugi (la RLS només deixa veure'l si és visible, propi o l'espectador és admin)."""
-    pk = parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or chr(0) in key:                 # Postgres no admet NUL en un `text`: seria un 500, no un «no existeix»
         return None
     return RefugeMedia.objects.filter(pk=key, refuge_id=pk).first()
@@ -187,7 +177,7 @@ def search_refuges(filters: dict, viewer_uid: Optional[str] = None, authenticate
     """Cerca amb filtres: 1 consulta (+1 de mitjans en bloc, amb `Prefetch`, si l'espectador és autenticat)."""
     qs = search_queryset(filters)
     if authenticated:
-        qs = qs.prefetch_related(Prefetch('media', queryset=_ordered_media(viewer_uid, is_admin),
+        qs = qs.prefetch_related(Prefetch('media', queryset=ordered_media(viewer_uid, is_admin),
                                           to_attr='media_list'))
     return list(qs)
 

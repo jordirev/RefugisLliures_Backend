@@ -6,7 +6,7 @@ refugi són columnes `jsonb`: no cal cap consulta addicional per mostrar-los.
 """
 from typing import Optional
 
-from apps.refuges.selectors import parse_refuge_id
+from apps.core.ids import parse_uuid
 
 from .models import RefugeProposal
 
@@ -20,7 +20,7 @@ def list_proposals(*, status: Optional[str] = None, refuge_id=None, creator_uid:
     if status:
         queryset = queryset.filter(status=status)
     if refuge_id is not None:
-        pk = parse_refuge_id(refuge_id)
+        pk = parse_uuid(refuge_id)
         if pk is None:
             return []
         queryset = queryset.filter(refuge_id=pk)

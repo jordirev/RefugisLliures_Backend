@@ -19,7 +19,8 @@ from firebase_admin import auth as firebase_auth
 from apps.audit import services as audit
 from apps.uploads.media import r2_media_service
 from apps.core.age_utils import is_old_enough
-from apps.core.timezone_utils import get_madrid_timezone
+from apps.core.ids import parse_uuid
+from apps.core.timezone_utils import isoformat_madrid
 from apps.core.rls import rls_context, system_context
 from apps.experiences.models import Experience
 from apps.refuges import selectors as refuge_selectors
@@ -153,7 +154,7 @@ def confirm_age(uid: str, birth_date: date) -> None:
 # ---------- Preferits i visitats ----------
 
 def _refuge_pk(refuge_id) -> uuid.UUID:
-    pk = refuge_selectors.parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound(f'Refugi amb ID {refuge_id} no trobat')
     return pk
@@ -238,7 +239,7 @@ def update_avatar_metadata(uid: str, metadata: Dict[str, Any]) -> bool:
             content_type=metadata['content_type'], width=metadata.get('width'), height=metadata.get('height'),
             size_bytes=metadata.get('size'), blurhash=metadata.get('blurhash'))
     # El valor real (rellotge de la BD, recuperat amb `RETURNING`) torna a `metadata` per a la resposta de la pujada
-    metadata['uploaded_at'] = avatar.uploaded_at.astimezone(get_madrid_timezone()).isoformat()
+    metadata['uploaded_at'] = isoformat_madrid(avatar.uploaded_at)
     return True
 
 

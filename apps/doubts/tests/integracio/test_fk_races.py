@@ -1,6 +1,6 @@
 """
 Revisió SQL del chunk 6: carreres amb les FK diferides. Un pare (refugi, dubte o resposta) esborrat entre la lectura del
-service i l'`INSERT` no pot acabar en un 500 al `COMMIT`: el service ho converteix en 404 a l'acte (`_insert_checked`).
+service i l'`INSERT` no pot acabar en un 500 al `COMMIT`: el service ho converteix en 404 a l'acte (`fk_checked_now`).
 Es simula amb un pare «vell» (lectura feta abans de l'esborrat), sense necessitat de dos fils.
 """
 from unittest.mock import patch

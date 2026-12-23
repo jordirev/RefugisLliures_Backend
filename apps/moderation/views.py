@@ -31,7 +31,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_ADMIN_MEDIA_REPORTS_LIST, EXAMPLE_MEDIA_REPORT_REQUEST, EXAMPLE_MEDIA_REPORT_RESPONSE,
     EXAMPLE_MODERATION_NOTICES)
 from apps.audit import services as audit
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 
 from . import selectors, services
 from .serializers import (
@@ -49,10 +49,6 @@ ERR_NOTICES = 'Error de base de dades en obtenir els avisos de moderació'
 
 def _uid(request):
     return getattr(request, 'user_uid', None) or getattr(getattr(request, 'user', None), 'uid', None)
-
-
-def _invalid_data(errors):
-    return Response({'error': 'Dades invàlides', 'details': errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 # ========== /api/media/reports/ ==========
@@ -88,7 +84,7 @@ class MediaReportsAPIView(APIView):
     def post(self, request):
         serializer = MediaReportCreateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid_data(serializer.errors)
+            return invalid_data(serializer.errors)
         data = serializer.validated_data
         try:
             result = services.create_report(
@@ -139,7 +135,7 @@ class AdminMediaReportsAPIView(APIView):
     def get(self, request):
         query = MediaReportListQuerySerializer(data=request.query_params)
         if not query.is_valid():
-            return _invalid_data(query.errors)
+            return invalid_data(query.errors)
         report_status = query.validated_data['status']
         try:
             rows = selectors.list_reports(report_status)
@@ -182,7 +178,7 @@ class AdminMediaReportDetailAPIView(APIView):
     def patch(self, request, id):
         serializer = MediaReportResolveSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid_data(serializer.errors)
+            return invalid_data(serializer.errors)
         try:
             result = services.resolve_report(
                 report_id=id, action=serializer.validated_data['action'],

@@ -6,11 +6,12 @@ Excepcions de domini en lloc de tuples: la vista les tradueix a HTTP. Els errors
 (`EXCLUDE` de solapaments, *trigger* de guarda de participants) es tradueixen per `constraint_name`, mai pel text.
 """
 import logging
-from contextlib import contextmanager
 from typing import Optional
 
 from django.db import IntegrityError, connection, transaction
 
+from apps.core.db_errors import constraint_name, fk_checked_now
+from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import get_madrid_today
 from apps.refuges import selectors as refuge_selectors
 
@@ -23,7 +24,7 @@ OVERLAP_CONSTRAINT = 'renovations_no_overlap'
 EXPELLED_CONSTRAINT = 'renovation_participants_not_expelled_ck'
 CREATOR_CONSTRAINT = 'renovation_participants_not_creator_ck'
 
-# FK diferides (§6.3) que s'han de comprovar a l'acte: `(nom qualificat, excepció de «el pare ha desaparegut»)`.
+# FK diferides (§6.3) que s'han de comprovar a l'acte (`fk_checked_now`).
 FK_REFUGE = 'activity.renovations_refuge_id_fk'
 FK_PARTICIPANT_RENOVATION = 'activity.renovation_participants_renovation_id_fk'
 
@@ -72,31 +73,6 @@ class NotAParticipant(Exception):
     """L'usuari que es vol treure no és participant."""
 
 
-def _constraint_name(exc: IntegrityError) -> Optional[str]:
-    return getattr(getattr(exc.__cause__, 'diag', None), 'constraint_name', None)
-
-
-@contextmanager
-def _fk_checked_now(constraint: str):
-    """
-    Dins d'un *savepoint*, comprova **ara** la FK diferida `constraint` (`SET CONSTRAINTS ... IMMEDIATE`) en lloc de
-    deixar-la per al `COMMIT` d'`ATOMIC_REQUESTS`, on un `IntegrityError` seria un 500 fora de la vista. Si el pare
-    (refugi o reforma) s'ha esborrat entre la lectura i l'escriptura, surt aquí com a `RefugeNotFound` /
-    `RenovationNotFound` (404); a més, la comprovació agafa un `FOR KEY SHARE` sobre el pare, que bloqueja
-    l'esborrat concurrent fins al `COMMIT` (i la cascada veurà la fila nova). Només es fa immediata `constraint`:
-    el *constraint trigger* `renovations_requires_link` continua diferit. Qualsevol altra violació es propaga.
-    """
-    try:
-        with transaction.atomic():
-            yield
-            with connection.cursor() as cur:
-                cur.execute(f'SET CONSTRAINTS {constraint} IMMEDIATE')       # nom fix del codi, mai de l'usuari
-    except IntegrityError as exc:
-        if _constraint_name(exc) == constraint.split('.')[1]:
-            raise (RefugeNotFound() if constraint == FK_REFUGE else RenovationNotFound()) from exc
-        raise
-
-
 def _advisory_lock(key: str) -> None:
     """Bloqueig assessor de transacció: s'allibera al `COMMIT`/`ROLLBACK` i és compatible amb PgBouncer."""
     with connection.cursor() as cur:
@@ -122,7 +98,7 @@ def _lock_member(renovation_pk, member_uid: str) -> None:
 
 
 def _renovation_pk(renovation_id):
-    pk = selectors.parse_renovation_id(renovation_id)
+    pk = parse_uuid(renovation_id)
     if pk is None:
         raise RenovationNotFound()
     return pk
@@ -147,7 +123,7 @@ def create_renovation(uid: str, *, refuge_id, ini_date, fin_date, description: s
     Crea la reforma i el seu enllaç a la mateixa transacció (el *constraint trigger* diferit exigeix l'enllaç).
     `RefugeNotFound`, `OverlappingRenovation` (comprovació prèvia sota bloqueig; l'`EXCLUDE` de la BD hi és de reserva).
     """
-    pk = refuge_selectors.parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound()
     with transaction.atomic():
@@ -156,13 +132,13 @@ def create_renovation(uid: str, *, refuge_id, ini_date, fin_date, description: s
         if overlap is not None:
             raise OverlappingRenovation(overlap)
         try:
-            with _fk_checked_now(FK_REFUGE):
+            with fk_checked_now({FK_REFUGE: RefugeNotFound}):
                 renovation = Renovation.objects.create(
                     refuge_id=pk, creator_id=uid, ini_date=ini_date, fin_date=fin_date, description=description,
                     materials_needed=materials_needed)
                 RenovationGroupLink.objects.create(renovation=renovation, group_link=group_link)
         except IntegrityError as exc:
-            if _constraint_name(exc) == OVERLAP_CONSTRAINT:
+            if constraint_name(exc) == OVERLAP_CONSTRAINT:
                 raise _overlap_error(pk, ini_date, fin_date) from exc
             raise
         return selectors.get_renovation(renovation.pk)
@@ -199,7 +175,7 @@ def update_renovation(renovation_id, uid: str, **fields) -> Renovation:
                 with transaction.atomic():
                     renovation.save(update_fields=changed)
             except IntegrityError as exc:
-                if _constraint_name(exc) == OVERLAP_CONSTRAINT:
+                if constraint_name(exc) == OVERLAP_CONSTRAINT:
                     raise _overlap_error(renovation.refuge_id, ini_date, fin_date, exclude_id=pk) from exc
                 raise
         if 'group_link' in fields:
@@ -227,13 +203,13 @@ def add_participant(renovation_id, uid: str) -> Renovation:
             raise CreatorCannotJoin()
         _lock_member(pk, uid)
         try:
-            with _fk_checked_now(FK_PARTICIPANT_RENOVATION):
+            with fk_checked_now({FK_PARTICIPANT_RENOVATION: RenovationNotFound}):
                 with connection.cursor() as cur:
                     cur.execute('INSERT INTO activity.renovation_participants (renovation_id, user_uid) '
                                 'VALUES (%s, %s) ON CONFLICT DO NOTHING', [pk, uid])
                     inserted = cur.rowcount
         except IntegrityError as exc:
-            name = _constraint_name(exc)
+            name = constraint_name(exc)
             if name == EXPELLED_CONSTRAINT:
                 raise UserExpelled() from exc
             if name == CREATOR_CONSTRAINT:

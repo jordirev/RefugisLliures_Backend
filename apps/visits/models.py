@@ -9,12 +9,9 @@ Les FK són `DO_NOTHING` + `db_constraint=False`: la restricció real (`ON DELET
 vista són a la migració per `RunSQL` (§6.3).
 """
 from django.db import models
-from django.db.models import Func, Q
+from django.db.models import Q
 
-from apps.core.db_functions import TransactionNow
-
-# `DEFAULT uuidv7()` de Postgres 18: l'únic generador d'ID (Django el recupera amb `RETURNING`).
-UUIDV7 = Func(function='uuidv7', output_field=models.UUIDField())
+from apps.core.db_functions import UUIDV7, TransactionNow
 
 
 class RefugeVisit(models.Model):

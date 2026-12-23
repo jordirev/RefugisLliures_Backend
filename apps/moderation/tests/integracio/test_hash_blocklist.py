@@ -5,7 +5,7 @@ la comanda `load_hash_blocklist`.
 Contracte:
 - `moderation.fn_hash_match(p_sha256 text, p_phash bigint, p_max_distance int DEFAULT 6)` -> `(entry_id uuid, category
   text, match_type text)`, com a màxim una fila: `sha256` exacte o `bit_count((phash # p_phash)::bit(64)) <= distància`.
-- `apps.moderation.services.phash_hex_to_signed(hex) -> int`: 64 bits en hexadecimal -> enter amb signe (`n - 2**64` si
+- `apps.moderation.hashing.phash_hex_to_signed(hex) -> int`: 64 bits en hexadecimal -> enter amb signe (`n - 2**64` si
   `n >= 2**63`); `ValueError` si no és hexadecimal o supera els 64 bits.
 - `apps.moderation.selectors.hash_match(sha256=None, phash_hex=None) -> HashMatch | None` (`entry_id: str`, `category`,
   `match_type`), només via `fn_hash_match` (cap SELECT a la taula). Un `phash_hex` invàlid no coincideix (no llança).
@@ -20,6 +20,7 @@ from django.core.management import call_command, get_commands
 from django.core.management.base import CommandError
 
 from apps.core.testing import fetch_all, fetch_one
+from apps.moderation import hashing
 from apps.moderation.tests.helpers import make_hash
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.integration, pytest.mark.real_permissions]
@@ -51,14 +52,14 @@ def match(sha=None, phash=None, dist=None):
     ('8000000000000000', -2 ** 63), ('ffffffffffffffff', -1), ('FFFFFFFFFFFFFFFE', -2),
     ('a5a5a5a5a5a5a5a5', signed(0xa5a5a5a5a5a5a5a5)), (' d1d1d1d1d1d1d1d1 ', signed(0xd1d1d1d1d1d1d1d1)),
 ])
-def test_conversio_phash_hex_a_bigint_amb_signe(services, hex_value, expected):
-    assert services.phash_hex_to_signed(hex_value) == expected
+def test_conversio_phash_hex_a_bigint_amb_signe(hex_value, expected):
+    assert hashing.phash_hex_to_signed(hex_value) == expected
 
 
 @pytest.mark.parametrize('bad', ['', 'xyz', '0x1f', '1' * 17, '-1', None, 'g' * 16])
-def test_conversio_rebutja_el_que_no_es_hex_de_64_bits(services, bad):
+def test_conversio_rebutja_el_que_no_es_hex_de_64_bits(bad):
     with pytest.raises((ValueError, TypeError)):
-        services.phash_hex_to_signed(bad)
+        hashing.phash_hex_to_signed(bad)
 
 
 # =================================== fn_hash_match ===================================

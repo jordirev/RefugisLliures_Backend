@@ -12,15 +12,12 @@ Model de `proposals` (schema `proposals`), docs/design/postgres-schema.md §2.18
   (`pg_column_size`) només els sap crear la migració per `RunSQL`.
 """
 from django.db import models
-from django.db.models import F, Func, IntegerField, Q, UUIDField
+from django.db.models import Q
 from django.db.models.lookups import LessThanOrEqual
 
 from apps.accounts.models import UserAccount
-from apps.core.db_functions import TransactionNow
+from apps.core.db_functions import UUIDV7, TransactionNow, char_length
 from apps.refuges.models import Refuge
-
-# `DEFAULT uuidv7()` de Postgres 18: l'únic generador d'ID.
-UUIDV7 = Func(function='uuidv7', output_field=UUIDField())
 
 COMMENT_MAX_LENGTH = 4000
 REASON_MAX_LENGTH = 2000
@@ -40,8 +37,7 @@ class Status(models.TextChoices):
 
 def _max_length(field, limit):
     """`field IS NULL OR char_length(field) <= limit` (mateixa regla al DDL i al serializer)."""
-    length = Func(F(field), function='char_length', output_field=IntegerField())
-    return Q(**{f'{field}__isnull': True}) | Q(LessThanOrEqual(length, limit))
+    return Q(**{f'{field}__isnull': True}) | Q(LessThanOrEqual(char_length(field), limit))
 
 
 class RefugeProposal(models.Model):

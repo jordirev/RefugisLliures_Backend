@@ -2,7 +2,6 @@
 `apps.experiences.selectors` i `apps.experiences.services` (chunk 7; substitueixen `ExperienceDAO`/`ExperienceController`).
 
 Contracte (HackSoft, igual que `apps.doubts`):
-- `selectors.parse_id(value) -> UUID | None`.
 - `selectors.get_experience(experience_id) -> Experience | None` (1 consulta; `None` si no existeix o no és UUID).
 - `selectors.list_experiences(refuge_id, viewer_uid=None, is_admin=False) -> [Experience]` per `(modified_at, id)`
   descendent, amb `experience.media_list` = mitjans visibles per a qui mira (`status = 'visible'` o autor o admin) per
@@ -15,8 +14,6 @@ Contracte (HackSoft, igual que `apps.doubts`):
   `apps.refuges.services.delete_media`).
 La propietat es comprova al service (a més de la RLS); les cascades són de la BD.
 """
-import uuid
-
 import pytest
 
 from apps.core.rls import rls_context
@@ -28,16 +25,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integrati
 
 
 # =================================== selectors ===================================
-
-@pytest.mark.parametrize('value', ['x', '', None, 'a' * 100, 'a\x00b', 12, '0190aaaa-bbbb'])
-def test_parse_id_invalid(selectors, value):
-    assert selectors.parse_id(value) is None
-
-
-def test_parse_id_valid(selectors):
-    u = uuid.uuid4()
-    assert selectors.parse_id(str(u)) == u and selectors.parse_id(u) == u
-
 
 def test_get_experience(selectors, world):
     e = make_experience(world[0], 'u1')
@@ -104,6 +91,13 @@ def test_create_a_un_refugi_esborrat_alhora_es_not_found_i_no_deixa_fila(service
         with rls_context(uid='u1'), pytest.raises(services.RefugeNotFound):
             services.create_experience(refuge_id=refuge.pk, creator_uid='u1', comment='x', condition=1)
     assert exp_ids() == []
+
+
+def test_create_amb_el_creador_esborrat_alhora_es_propaga_a_l_acte(services, world):
+    """La FK del creador també es comprova ara (500 amb `error_id` a la vista), però no és un «no trobat»."""
+    from django.db import IntegrityError
+    with rls_context(uid='fantasma'), pytest.raises(IntegrityError):
+        services.create_experience(refuge_id=world[0].pk, creator_uid='fantasma', comment='x', condition=1)
 
 
 def test_create_no_pot_crear_en_nom_d_un_altre(services, world):

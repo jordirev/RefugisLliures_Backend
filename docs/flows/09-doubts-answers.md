@@ -14,7 +14,7 @@
 | POST | `/api/doubts/{doubt_id}/answers/{answer_id}/` (rèplica) | `AnswerReplyAPIView.post` | + IsNotBlocked + IsAgeConfirmed | 201 resposta amb `parent_answer_id = answer_id` |
 | DELETE | `/api/doubts/{doubt_id}/answers/{answer_id}/` | `AnswerReplyAPIView.delete` | IsAuthenticated + HasProfile; propietat al service | 204 |
 
-**Permisos [FET]** (`_ContentPermissionsMixin` i `WRITE_PERMISSIONS` a `apps/doubts/views.py`): els tres `POST` exigeixen `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` (decisió del PO 26/10, [D30](../migration/DECISIONS_AUTONOMES.md)); `GET` i `DELETE` només `IsAuthenticated, HasProfile`, de manera que un usuari bloquejat o sense edat confirmada pot llegir i esborrar el que és seu (RGPD).
+**Permisos [FET]** (`ContentWritePermissionsMixin`, `apps/auth/permissions.py`): els tres `POST` exigeixen `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` (decisió del PO 26/10, [D30](../migration/DECISIONS_AUTONOMES.md)); `GET` i `DELETE` només `IsAuthenticated, HasProfile`, de manera que un usuari bloquejat o sense edat confirmada pot llegir i esborrar el que és seu (RGPD).
 
 ## Forma JSON [FET] (`apps/doubts/serializers.py`)
 - **Dubte**: `{id, refuge_id, creator_uid, message, created_at, answers_count, answers: [...]}`. **`answers` surt sempre**, `[]` si no n'hi ha (D30: abans s'ometia la clau; el frontend té `answers?`, no es trenca). `answers_count` no es desa: és el nombre de respostes precarregades (al `POST` surt `0`).
@@ -77,6 +77,6 @@ Ordre de comprovacions: permisos (401/403) → cos (400) → existència (404) �
 | DELETE OK | 204 |
 
 ## Gotchas
-- Els IDs de dubtes i respostes són UUID: un ID antic de Firestore no existeix (404 o llista buida, mai 500) **[FET]** (`selectors.parse_id`).
+- Els IDs de dubtes i respostes són UUID: un ID antic de Firestore no existeix (404 o llista buida, mai 500) **[FET]** (`apps.core.ids.parse_uuid`).
 - El CHECK del missatge retalla tots els blancs ASCII, no només espais (D31) **[FET]**.
 - Les dades de Firestore no es migren (decisió del PO): Postgres comença sense dubtes ni respostes **[FET]**.

@@ -7,24 +7,13 @@ Serializers d'`experiences` (contracte JSON d'abans amb el camp nou `condition`,
 - Sortida: `experience_to_dict` converteix una `Experience` i els seus mitjans a la forma de l'API;
   `ExperienceResponseSerializer` i `ExperienceListResponseSerializer` només documenten la resposta.
 """
-from django.core.validators import ProhibitNullCharactersValidator
 from rest_framework import serializers
 
-from apps.refuges.serializers import isoformat_madrid, media_to_dict
+from apps.core.timezone_utils import isoformat_madrid
+from apps.refuges.serializers import RefugeIdField, media_to_dict
 from apps.uploads.serializers import MediaItemSerializer
 
 from .models import COMMENT_MAX_LENGTH, CONDITION_MAX, CONDITION_MIN
-
-
-class RefugeIdField(serializers.CharField):
-    """
-    `refuge_id` del cos: un valor que no és un UUID (NUL inclòs) no és una dada invàlida sinó un refugi que no existeix
-    (404), com ja passava amb els IDs antics de Firestore; per això no s'hi aplica la prohibició de NUL.
-    """
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.validators = [v for v in self.validators if not isinstance(v, ProhibitNullCharactersValidator)]
 
 
 class ExperienceCreateSerializer(serializers.Serializer):

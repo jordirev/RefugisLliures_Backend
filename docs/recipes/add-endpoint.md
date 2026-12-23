@@ -2,7 +2,7 @@
 
 > ## Features migrades a PostgreSQL (`apps/<feature>/`) — patró nou
 > Referència: `apps/refuges` (chunk 2). Per a una feature nova o existent, el flux és:
-> 1. **Ruta** — `apps/<feature>/urls.py` amb `path(...)`/`name=` (mateixos paths i noms que tenia); `refugis_lliures/urls.py` només l'inclou: `path('<prefix>/', include('apps.<feature>.urls'))`. Les rutes niades d'altres features (p. ex. `refuges/<id>/renovations/`) es queden a `refugis_lliures/urls.py` fins que aquestes es migrin. Id de refugi: `<str:id>` i `selectors.parse_refuge_id` (un id que no sigui UUID → 404, no 500).
+> 1. **Ruta** — `apps/<feature>/urls.py` amb `path(...)`/`name=` (mateixos paths i noms que tenia); `refugis_lliures/urls.py` només l'inclou: `path('<prefix>/', include('apps.<feature>.urls'))`. Les rutes niades d'altres features (p. ex. `refuges/<id>/renovations/`) es queden a `refugis_lliures/urls.py` fins que aquestes es migrin. Id de refugi: `<str:id>` i `apps.core.ids.parse_uuid` (un id que no sigui UUID → 404, no 500).
 > 2. **Serializers** — `apps/<feature>/serializers.py`: entrada (`XSearchFiltersSerializer`, `XCreateSerializer`) i sortida (forma exacta del contracte JSON); sense `ModelSerializer`.
 > 3. **Selectors** — `apps/<feature>/selectors.py` (lectures: ORM amb `select_related`/`Prefetch`/`ArraySubquery`/`annotate`, **una consulta per cas d'ús**; filtres al `WHERE`; sense cache de dades). Afegeix un test de recompte de consultes (`QueryCounter`).
 > 4. **Services** — `apps/<feature>/services.py` (escriptures: `transaction.atomic`, `select_for_update` si hi ha carreres, R2 comprovant el booleà de `delete_file`); llança excepcions de domini (`MediaForbidden`, `MediaNotFound`…).
@@ -10,7 +10,7 @@
 > 6. **Tests** — `apps/<feature>/tests/`: contracte HTTP contra Postgres real (rol `app`), anònim/propi/aliè/admin, errors 400/401/403/404, `QueryCounter`. `pytest.ini` ja inclou `apps` a `testpaths`.
 > 7. **Docs** — `docs/ARCHITECTURE.md §4`, el flux a `docs/flows/` i `docs/recipes/`.
 
-> Exemple de referència: `apps/renovations/` (views fines, `selectors`, `services` amb excepcions de domini, `constraint_name`, `get_permissions()` per mètode) o `apps/refuges/`. Després de la neteja (chunk 11, D43) no queda cap domini amb el patró Controller/DAO/Firestore: el que descriuen els passos de dalt és l'únic patró.
+> Exemple de referència: `apps/renovations/` (views fines, `selectors`, `services` amb excepcions de domini, `constraint_name`, permisos per mètode) o `apps/refuges/`. Després de la neteja (chunk 11, D43) no queda cap domini amb el patró Controller/DAO/Firestore: el que descriuen els passos de dalt és l'únic patró.
 
 ## 0. Abans de començar
 - Decideix la feature (`apps/<feature>/`). Si és nova, primer [add-model.md](add-model.md).
@@ -18,7 +18,7 @@
 - Convencions de ruta: paràmetres `<str:...>`, `name` en snake_case, URL en anglès amb barra final.
 
 ## Detalls de la vista
-- Permisos per mètode: `get_permissions()` (vegeu `apps/renovations/views.py`). Admin: `IsFirebaseAdmin`. Recurs propi per `uid` a la URL: `IsSameUser`.
+- Escriptura de contingut (bloqueig i edat): `ContentWritePermissionsMixin` amb `permission_classes` i `write_methods` (vegeu `apps/renovations/views.py`). Admin: `IsFirebaseAdmin`. Recurs propi per `uid` a la URL: `IsSameUser`.
 - Exemples Swagger a `apps/core/swagger/examples.py`; respostes d'error a `apps/core/swagger/error_responses.py`.
 - **Propietat**: comprova-la al service (`has_object_permission` no s'executa).
 - El mapatge error→HTTP el fan les excepcions de domini (i `constraint_name`), mai el text del missatge.

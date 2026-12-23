@@ -7,27 +7,17 @@ Serializers de `refuges`: contracte JSON de l'API (el frontend no canvia; docs/d
   el mateix que `core.round_half_even` a SQL).
 - `surname` no s'emet mai; `visitors` només per als admins; `images_metadata` només per als autenticats.
 """
-from datetime import date, datetime
-
+from django.core.validators import ProhibitNullCharactersValidator
 from rest_framework import serializers
 
 from apps.uploads.serializers import MediaItemSerializer
-from apps.core.timezone_utils import get_madrid_timezone
+from apps.core.timezone_utils import isoformat_madrid
 
 from .models import RefugeAmenities, RefugeType
 CONDITION_VALUES = (0, 1, 2, 3)
 
 
 # ---------- Model -> diccionari (forma del contracte) ----------
-
-def isoformat_madrid(value):
-    """`datetime` -> ISO 8601 amb l'offset d'`Europe/Madrid` (com ara); `None` es manté."""
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.astimezone(get_madrid_timezone()).isoformat()
-    return value.isoformat() if isinstance(value, date) else str(value)
-
 
 def media_to_dict(media, presign):
     """Fila de `refuge_media` -> `MediaItem` `{key, url, thumb_url, media_type, ...}`; `presign(key)` -> URL."""
@@ -160,6 +150,19 @@ class RefugeMediaDeleteResponseSerializer(serializers.Serializer):
     success = serializers.BooleanField()
     message = serializers.CharField()
     key = serializers.CharField()
+
+
+# ---------- Camp d'entrada compartit (dubtes i experiències) ----------
+
+class RefugeIdField(serializers.CharField):
+    """
+    `refuge_id` del cos: un valor que no és un UUID (NUL inclòs) no és una dada invàlida sinó un refugi que no existeix
+    (404), com ja passava amb els IDs antics de Firestore; per això no s'hi aplica la prohibició de NUL.
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.validators = [v for v in self.validators if not isinstance(v, ProhibitNullCharactersValidator)]
 
 
 # ---------- Serializer d'entrada (query params de la cerca) ----------

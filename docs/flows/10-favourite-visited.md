@@ -27,7 +27,7 @@ sequenceDiagram
 
     C->>V: POST /api/users/{uid}/visited-refuges/ {refuge_id}
     V->>S: add_visited(uid, refuge_id)
-    S->>SEL: parse_refuge_id + refuge_exists (404 si no és UUID o no existeix)
+    S->>SEL: parse_uuid + refuge_exists (404 si no és UUID o no existeix)
     S->>DB: INSERT ... ON CONFLICT DO NOTHING (bulk_create ignore_conflicts)
     V->>SEL: get_refuge_with_first_media (2 consultes)
     V-->>C: 200 {id, name, type, region, places, coord, images_metadata:[1a foto visible] | null}

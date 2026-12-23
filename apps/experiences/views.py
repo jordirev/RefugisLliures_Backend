@@ -18,7 +18,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.auth.permissions import HasProfile, IsAgeConfirmed, IsNotBlocked, coded_error, is_firebase_admin
+from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile, coded_error, is_firebase_admin
 from apps.uploads.media import r2_media_service
 from apps.core.swagger.error_responses import (
     ERROR_400_INVALID_DATA,
@@ -26,7 +26,7 @@ from apps.core.swagger.error_responses import (
     ERROR_403_FORBIDDEN,
     ERROR_500_INTERNAL_ERROR,
 )
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 from apps.refuges import selectors as refuge_selectors
 
 from . import selectors, services
@@ -39,9 +39,6 @@ from .serializers import (
 )
 
 logger = logging.getLogger(__name__)
-
-PERMISSIONS = [IsAuthenticated, HasProfile]
-WRITE_PERMISSIONS = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
 
 ERR_LIST = "Error de base de dades en obtenir les experiències"
 ERR_PRESIGN = 'Error en generar la URL de la imatge'
@@ -62,29 +59,22 @@ def _not_found(message):
     return Response({'error': message}, status=status.HTTP_404_NOT_FOUND)
 
 
-def _invalid(serializer):
-    return Response({'error': 'Dades invàlides', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
-
-
 def _not_owner():
     return Response(coded_error('not_owner', NOT_OWNER_MESSAGE), status=status.HTTP_403_FORBIDDEN)
-
-
-class _ContentPermissionsMixin:
-    """POST/PATCH (escriptura de contingut): bloqueig i edat; la resta de mètodes només perfil."""
-
-    parser_classes = [JSONParser]
-
-    def get_permissions(self):
-        classes = WRITE_PERMISSIONS if self.request.method in ('POST', 'PATCH') else PERMISSIONS
-        return [permission() for permission in classes]
 
 
 def _path_param(name, description):
     return openapi.Parameter(name, openapi.IN_PATH, description=description, type=openapi.TYPE_STRING, required=True)
 
 
-class ExperienceListAPIView(_ContentPermissionsMixin, APIView):
+class _ExperiencesAPIView(ContentWritePermissionsMixin, APIView):
+    """Només JSON. Permisos comuns: perfil i, per a `POST`/`PATCH` (escriptura de contingut), també bloqueig i edat."""
+    parser_classes = [JSONParser]
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('POST', 'PATCH')
+
+
+class ExperienceListAPIView(_ExperiencesAPIView):
     """GET /api/experiences/?refuge_id={id} i POST /api/experiences/."""
 
     @swagger_auto_schema(
@@ -128,7 +118,7 @@ class ExperienceListAPIView(_ContentPermissionsMixin, APIView):
     def post(self, request):
         serializer = ExperienceCreateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, _ = _actor(request)
         data = serializer.validated_data
         try:
@@ -141,7 +131,7 @@ class ExperienceListAPIView(_ContentPermissionsMixin, APIView):
         return Response({'experience': experience_to_dict(experience, [], None)}, status=status.HTTP_201_CREATED)
 
 
-class ExperienceDetailAPIView(_ContentPermissionsMixin, APIView):
+class ExperienceDetailAPIView(_ExperiencesAPIView):
     """PATCH i DELETE /api/experiences/{experience_id}/: el creador o un admin."""
 
     @swagger_auto_schema(
@@ -157,7 +147,7 @@ class ExperienceDetailAPIView(_ContentPermissionsMixin, APIView):
     def patch(self, request, experience_id):
         serializer = ExperienceUpdateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, admin = _actor(request)
         try:
             experience = services.update_experience(experience_id=experience_id, actor_uid=uid, is_admin=admin,

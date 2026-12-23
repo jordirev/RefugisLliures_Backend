@@ -22,6 +22,7 @@ from datetime import date, timedelta
 
 from django.db import connection, transaction
 
+from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import get_madrid_today
 from apps.core.rls import system_context
 from apps.refuges import selectors as refuge_selectors
@@ -80,7 +81,7 @@ def parse_visit_date(value) -> date:
 
 
 def _existing_refuge(refuge_id) -> uuid.UUID:
-    pk = refuge_selectors.parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     if pk is None or not refuge_selectors.refuge_exists(pk):
         raise RefugeNotFound(f'Refugi amb ID {refuge_id} no trobat')
     return pk
@@ -101,7 +102,7 @@ def _existing_visit(refuge_id, visit_date, lock: bool = False) -> tuple:
     `(refuge_pk, date, visit_id)` d'una visita existent; `VisitNotFound` (sense mirar la data) si no.
     Amb `lock=True` agafa abans el bloqueig de la visita (dins d'una transacció) i després en busca l'`id`.
     """
-    pk = refuge_selectors.parse_refuge_id(refuge_id)
+    pk = parse_uuid(refuge_id)
     try:
         d = parse_visit_date(visit_date)
     except InvalidDateFormat:

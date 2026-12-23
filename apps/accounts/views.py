@@ -38,7 +38,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_USER_UPDATED,
     EXAMPLE_USER_WITH_DATA,
 )
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 
 from . import selectors, services
 from .serializers import (
@@ -72,10 +72,6 @@ ERR_AGE = "Error de base de dades en confirmar l'edat"
 ERR_LIST_DB = 'Error de base de dades en obtenir els refugis de la llista'
 ERR_LIST_WRITE = 'Error de base de dades en modificar la llista de refugis'
 ERR_LIST_PRESIGN = 'Error en generar la URL de la imatge'
-
-
-def _invalid(serializer):
-    return Response({'error': 'Dades invàlides', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _own_profile_response(user, uid, http_status=status.HTTP_200_OK):
@@ -136,7 +132,7 @@ class UsersCollectionAPIView(APIView):
             return Response(NOT_AUTHENTICATED, status=status.HTTP_401_UNAUTHORIZED)
         serializer = UserCreateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         data = serializer.validated_data
         try:
             user = services.create_user(uid=uid, username=data.get('username', ''), language=data.get('language'),
@@ -233,7 +229,7 @@ class UserDetailAPIView(APIView):
     def patch(self, request, uid):
         serializer = UserUpdateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         try:
             services.update_user(uid, **serializer.validated_data)
         except services.UserNotFound:
@@ -309,7 +305,7 @@ class UserAgeConfirmationAPIView(APIView):
     def patch(self, request, uid):
         serializer = AgeConfirmationSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         try:
             services.confirm_age(uid, serializer.validated_data['birth_date'])
         except services.UserUnderage:
@@ -344,7 +340,7 @@ class _RefugeListAPIView(APIView):
     def _add(self, request, uid):
         serializer = RefugeIdSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         try:
             getattr(services, self.add)(uid, serializer.validated_data['refuge_id'])
             found = selectors.get_refuge_with_first_media(serializer.validated_data['refuge_id'])

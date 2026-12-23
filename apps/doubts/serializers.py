@@ -7,19 +7,9 @@ Serializers de `doubts` (contracte JSON idèntic a l'anterior; `answers` surt se
   `selectors.list_doubts`) o acabat de crear (`services.create_doubt`, `answers_count = 0`); `AnswerSerializer`, una
   `Answer`. Les dates surten en ISO 8601 amb el desplaçament de Madrid.
 """
-from django.core.validators import ProhibitNullCharactersValidator
 from rest_framework import serializers
 
-
-class RefugeIdField(serializers.CharField):
-    """
-    `refuge_id` del cos: un valor que no és un UUID (NUL inclòs) no és una dada invàlida sinó un refugi que no existeix
-    (404), com ja passava amb els IDs antics de Firestore; per això no s'hi aplica la prohibició de NUL.
-    """
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.validators = [v for v in self.validators if not isinstance(v, ProhibitNullCharactersValidator)]
+from apps.refuges.serializers import RefugeIdField
 
 
 class AnswerSerializer(serializers.Serializer):

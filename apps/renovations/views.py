@@ -7,7 +7,7 @@ les excepcions de domini a HTTP. El context de RLS el fixa el hook d'`apps/core/
 Permisos (gotcha 15): `IsAuthenticated, HasProfile` a tot; l'**escriptura de contingut** (`POST /renovations/`,
 `PATCH /renovations/{id}/`, unir-se) exigeix a més `IsNotBlocked` i `IsAgeConfirmed` (decisió del PO, 26/10). Els
 `GET` i els `DELETE` (esborrar la reforma pròpia, sortir-ne o expulsar algú) no: un usuari bloquejat pot llegir i
-esborrar el que és seu. Es decideix per mètode a `get_permissions()`.
+esborrar el que és seu. Es decideix per mètode (`ContentWritePermissionsMixin`).
 """
 import logging
 
@@ -18,7 +18,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.auth.permissions import HasProfile, IsAgeConfirmed, IsNotBlocked
+from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile
 from apps.core.swagger.error_responses import (
     ERROR_400_ALREADY_PARTICIPANT,
     ERROR_400_CREATOR_CANNOT_JOIN,
@@ -39,7 +39,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_RENOVATION_WITH_PARTICIPANTS,
     EXAMPLE_RENOVATIONS_LIST,
 )
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 
 from . import selectors, services
 from .serializers import RenovationCreateSerializer, RenovationSerializer, RenovationUpdateSerializer
@@ -49,7 +49,6 @@ logger = logging.getLogger(__name__)
 TAGS = ['Renovations']
 
 # Missatges de domini (els 4xx poden dir què ha passat; els 500 són textos fixos per punt, sense `str(e)`)
-MSG_INVALID = 'Dades invàlides'
 MSG_RENOVATION_NOT_FOUND = 'Reforma no trobada'
 MSG_REFUGE_NOT_FOUND = 'Refugi no trobat'
 MSG_NOT_CREATOR_EDIT = 'Només el creador pot editar la reforma'
@@ -71,22 +70,9 @@ ERR_DELETE = 'Error de base de dades en esborrar la reforma'
 ERR_JOIN = 'Error de base de dades en afegir el participant'
 ERR_LEAVE = 'Error de base de dades en treure el participant'
 
-READ_PERMISSIONS = (IsAuthenticated, HasProfile)
-WRITE_PERMISSIONS = (IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed)
-
-
-def _permissions(request, write_methods):
-    """Permisos de lectura, o d'escriptura de contingut si el mètode és d'`write_methods`."""
-    classes = WRITE_PERMISSIONS if request.method in write_methods else READ_PERMISSIONS
-    return [cls() for cls in classes]
-
 
 def _json(renovation, http_status=status.HTTP_200_OK):
     return Response(RenovationSerializer(renovation).data, status=http_status)
-
-
-def _validation_error(serializer):
-    return Response({'error': MSG_INVALID, 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _overlap_response(exc):
@@ -107,11 +93,10 @@ def _truthy(value) -> bool:
 
 # ========== /renovations/ ==========
 
-class RenovationListAPIView(APIView):
+class RenovationListAPIView(ContentWritePermissionsMixin, APIView):
     """GET: reformes vigents (`fin_date >= avui`); POST: crea una reforma (bloquejats i menors no)."""
-
-    def get_permissions(self):
-        return _permissions(self.request, write_methods=('POST',))
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('POST',)
 
     @swagger_auto_schema(
         tags=TAGS,
@@ -138,7 +123,7 @@ class RenovationListAPIView(APIView):
     def post(self, request):
         serializer = RenovationCreateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _validation_error(serializer)
+            return invalid_data(serializer.errors)
         try:
             renovation = services.create_renovation(request.user_uid, **serializer.validated_data)
         except services.RefugeNotFound:
@@ -152,11 +137,10 @@ class RenovationListAPIView(APIView):
 
 # ========== /renovations/{id}/ ==========
 
-class RenovationAPIView(APIView):
+class RenovationAPIView(ContentWritePermissionsMixin, APIView):
     """GET: detall; PATCH: edita (només el creador); DELETE: esborra (només el creador)."""
-
-    def get_permissions(self):
-        return _permissions(self.request, write_methods=('PATCH',))
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('PATCH',)
 
     @swagger_auto_schema(
         tags=TAGS, operation_description='Obté una reforma (també les acabades).', manual_parameters=[_id_param()],
@@ -182,7 +166,7 @@ class RenovationAPIView(APIView):
     def patch(self, request, id):
         serializer = RenovationUpdateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _validation_error(serializer)
+            return invalid_data(serializer.errors)
         try:
             renovation = services.update_renovation(id, request.user_uid, **serializer.validated_data)
         except services.RenovationNotFound:
@@ -215,11 +199,10 @@ class RenovationAPIView(APIView):
 
 # ========== /renovations/{id}/participants/ ==========
 
-class RenovationParticipantsAPIView(APIView):
+class RenovationParticipantsAPIView(ContentWritePermissionsMixin, APIView):
     """POST: l'usuari autenticat s'uneix a la reforma (bloquejats i menors no)."""
-
-    def get_permissions(self):
-        return _permissions(self.request, write_methods=('POST',))
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('POST',)
 
     @swagger_auto_schema(
         tags=TAGS, operation_description="Afegeix l'usuari autenticat com a participant (el creador no pot; un "

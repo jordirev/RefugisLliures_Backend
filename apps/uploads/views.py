@@ -33,7 +33,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_UPLOAD_INTENT_REQUEST,
     EXAMPLE_UPLOAD_INTENT_RESPONSE,
 )
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 
 from . import services
 from .serializers import (
@@ -51,10 +51,6 @@ ERR_CONFIRM = 'Error en confirmar les pujades'
 NOT_OWNER_MESSAGE = "No ets el creador d'aquesta experiència"
 TOO_MANY_PENDING_MESSAGE = (
     'Tens massa pujades pendents. Espera que acabin (o que caduquin) abans de començar-ne de noves')
-
-
-def _invalid(serializer):
-    return Response({'error': 'Dades invàlides', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class UploadIntentsAPIView(APIView):
@@ -89,7 +85,7 @@ class UploadIntentsAPIView(APIView):
     def post(self, request):
         serializer = UploadIntentCreateSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         data = serializer.validated_data
         try:
             result = services.create_upload_intents(
@@ -141,7 +137,7 @@ class UploadIntentsConfirmAPIView(APIView):
     def post(self, request):
         serializer = UploadConfirmSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         try:
             result = services.confirm_upload_intents(uid=getattr(request, 'user_uid', None),
                                                      upload_ids=serializer.validated_data['upload_ids'])

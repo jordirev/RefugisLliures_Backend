@@ -16,7 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.auth.permissions import HasProfile, IsAgeConfirmed, IsNotBlocked, coded_error, is_firebase_admin
+from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile, coded_error, is_firebase_admin
 from apps.core.swagger.error_responses import (
     ERROR_400_INVALID_DATA,
     ERROR_401_UNAUTHORIZED,
@@ -27,24 +27,13 @@ from apps.core.swagger.error_responses import (
     ERROR_500_INTERNAL_ERROR,
 )
 from apps.core.swagger.examples import EXAMPLE_ANSWER_DETAIL, EXAMPLE_DOUBT_DETAIL, EXAMPLE_DOUBT_LIST
-from apps.core.errors import server_error
+from apps.core.errors import invalid_data, server_error
 from apps.refuges import selectors as refuge_selectors
 
 from . import selectors, services
 from .serializers import AnswerSerializer, CreateAnswerSerializer, CreateDoubtSerializer, DoubtSerializer
 
 logger = logging.getLogger(__name__)
-
-PERMISSIONS = [IsAuthenticated, HasProfile]
-WRITE_PERMISSIONS = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
-
-
-class _ContentPermissionsMixin:
-    """POST (escriptura de contingut): bloqueig i edat; la resta de mètodes només perfil."""
-
-    def get_permissions(self):
-        classes = WRITE_PERMISSIONS if self.request.method == 'POST' else PERMISSIONS
-        return [permission() for permission in classes]
 
 ERR_LIST = 'Error de base de dades en obtenir els dubtes'
 ERR_CREATE_DOUBT = 'Error de base de dades en crear el dubte'
@@ -60,10 +49,6 @@ def _not_found(message):
     return Response({'error': message}, status=status.HTTP_404_NOT_FOUND)
 
 
-def _invalid(serializer):
-    return Response({'error': 'Dades invàlides', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
-
-
 def _not_owner(message):
     return Response(coded_error('not_owner', message), status=status.HTTP_403_FORBIDDEN)
 
@@ -76,7 +61,13 @@ def _path_param(name, description):
     return openapi.Parameter(name, openapi.IN_PATH, description=description, type=openapi.TYPE_STRING, required=True)
 
 
-class DoubtListAPIView(_ContentPermissionsMixin, APIView):
+class _DoubtsAPIView(ContentWritePermissionsMixin, APIView):
+    """Permisos comuns: perfil i, per a `POST` (escriptura de contingut), també bloqueig i edat."""
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('POST',)
+
+
+class DoubtListAPIView(_DoubtsAPIView):
     """GET /api/doubts/?refuge_id={id} i POST /api/doubts/."""
 
     @swagger_auto_schema(
@@ -117,7 +108,7 @@ class DoubtListAPIView(_ContentPermissionsMixin, APIView):
     def post(self, request):
         serializer = CreateDoubtSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, _ = _actor(request)
         try:
             doubt = services.create_doubt(refuge_id=serializer.validated_data['refuge_id'], creator_uid=uid,
@@ -129,7 +120,7 @@ class DoubtListAPIView(_ContentPermissionsMixin, APIView):
         return Response(DoubtSerializer(doubt).data, status=status.HTTP_201_CREATED)
 
 
-class DoubtDetailAPIView(_ContentPermissionsMixin, APIView):
+class DoubtDetailAPIView(_DoubtsAPIView):
     """DELETE /api/doubts/{doubt_id}/: el creador o un admin (esborra també les respostes)."""
 
     @swagger_auto_schema(
@@ -153,7 +144,7 @@ class DoubtDetailAPIView(_ContentPermissionsMixin, APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class AnswerListAPIView(_ContentPermissionsMixin, APIView):
+class AnswerListAPIView(_DoubtsAPIView):
     """POST /api/doubts/{doubt_id}/answers/: resposta directa al dubte."""
 
     @swagger_auto_schema(
@@ -169,7 +160,7 @@ class AnswerListAPIView(_ContentPermissionsMixin, APIView):
     def post(self, request, doubt_id):
         serializer = CreateAnswerSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, _ = _actor(request)
         try:
             answer = services.create_answer(doubt_id=doubt_id, creator_uid=uid,
@@ -181,7 +172,7 @@ class AnswerListAPIView(_ContentPermissionsMixin, APIView):
         return Response(AnswerSerializer(answer).data, status=status.HTTP_201_CREATED)
 
 
-class AnswerReplyAPIView(_ContentPermissionsMixin, APIView):
+class AnswerReplyAPIView(_DoubtsAPIView):
     """POST /api/doubts/{doubt_id}/answers/{answer_id}/ (rèplica) i DELETE (resposta i subarbre)."""
 
     @swagger_auto_schema(
@@ -198,7 +189,7 @@ class AnswerReplyAPIView(_ContentPermissionsMixin, APIView):
     def post(self, request, doubt_id, answer_id):
         serializer = CreateAnswerSerializer(data=request.data)
         if not serializer.is_valid():
-            return _invalid(serializer)
+            return invalid_data(serializer.errors)
         uid, _ = _actor(request)
         try:
             answer = services.create_answer(doubt_id=doubt_id, creator_uid=uid,

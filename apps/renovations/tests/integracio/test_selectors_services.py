@@ -3,8 +3,6 @@ Selectors i serveis de reformes (chunk 5), contra Postgres amb el rol `app`. Els
 `rls_context(uid=...)`, com ho farien dins una petició.
 
 Contracte de `apps/renovations/selectors.py` (lectures, una consulta per cas d'ús, sense cache):
-- `parse_renovation_id(value) -> uuid.UUID | None`: `None` si no és un UUID (inclosos IDs antics de Firestore i valors
-  amb un byte NUL).
 - `get_renovation(renovation_id) -> Renovation | None`: una consulta; la instància duu `participants_uids` (llista
   ordenada per `created_at, user_id`) i `group_link` (cadena o `None`: la RLS el deixa a `None` a qui no hi té dret).
 - `list_active_renovations() -> list[Renovation]`: `fin_date >= get_madrid_today()` ordenades per `(ini_date, id)`.
@@ -52,17 +50,6 @@ def SV():
 
 
 # =============================================== selectors ===============================================
-
-@pytest.mark.parametrize('value', ['', 'abc', '12345', 'a' * 40, 'nul\x00byte', None])
-def test_parse_renovation_id_invalid(SEL, value):
-    assert SEL.parse_renovation_id(value) is None
-
-
-def test_parse_renovation_id_valid(SEL):
-    u = uuid.uuid4()
-    assert SEL.parse_renovation_id(str(u)) == u
-    assert SEL.parse_renovation_id(u) == u
-
 
 def test_get_renovation_anotada_en_una_consulta(SEL, world):
     rid = make_renovation(world.refuge, 'u1', participants=['u3', 'u2'], link='https://t.me/x')
