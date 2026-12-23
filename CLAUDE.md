@@ -88,7 +88,7 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 - `docs/ARCHITECTURE.md` — stack, capes, taula de rutes i permisos, auth, health check, convencions, excepcions, tests.
 - `docs/GOTCHAS.md` — què NO fer · `docs/TECH_DEBT.md` — bugs i deute per severitat.
 - `docs/flows/` — 00 auth · 01 perfil · 02 avatar · 03 fotos refugi · 04 cerca/detall · 05 propostes · 06 visites · 07 renovations · 08 experiències · 09 dubtes · 10 preferits/visitats · 11 health check · 12 denúncies/moderació/edat/auditoria.
-- `docs/integrations/` — firebase-auth · cloudflare-r2 · neon · render-deploy-ci (`firestore` i `redis-cache` eliminats: només història a `docs/migration/`).
+- `docs/integrations/` — firebase-auth · cloudflare-r2 · neon · docker · render-deploy-ci (`firestore` i `redis-cache` eliminats: només història a `docs/migration/`).
 - `docs/recipes/` — add-endpoint · add-service · add-model (patró `apps/<feature>/`).
 - `docs/guides/` — passos per executar/configurar: local-setup · testing · seeds · e2e · firebase-credentials · r2-render-setup · admin-management · client-auth-usage · daily-visits-process · hash-blocklist (`load_hash_blocklist` + purgues) · cloudflare-domain-csam (futur: domini + CSAM).
 - `docs/design/` — patterns (detall dels patrons) · decisions (ADR: APIView, auth DRF+middleware, custom claims) · postgres-schema (disseny físic de la BD PostgreSQL/Neon de la migració).
@@ -105,7 +105,7 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 | Servei nou o canvi als serveis de media (`apps/uploads/media/r2_media_service.py`, `apps/uploads/media/image_processing_service.py`) | `docs/recipes/add-service.md` si canvia el patró; l'`docs/integrations/` corresponent |
 | Canvi a middleware, autenticació, permisos o claims | `docs/flows/00-auth-request-pipeline.md`, `docs/integrations/firebase-auth.md`, `docs/ARCHITECTURE.md §5`, `docs/guides/client-auth-usage.md`, i ADR a `docs/design/decisions.md` si és una decisió d'arquitectura |
 | Nou patró, excepció al patró de capes o convenció | `docs/design/patterns.md`, `docs/ARCHITECTURE.md §7–9` |
-| Canvi a deploy, CI, GitHub Actions, variables d'entorn, `render.yaml`, `tox.ini` | `docs/integrations/render-deploy-ci.md`, `docs/guides/local-setup.md`, `docs/guides/r2-render-setup.md`, `docs/guides/firebase-credentials.md` (només noms de variables) |
+| Canvi a deploy, CI, GitHub Actions, variables d'entorn, `Dockerfile`, `render.yaml`, `tox.ini` | `docs/integrations/docker.md`, `docs/integrations/render-deploy-ci.md`, `docs/guides/local-setup.md`, `docs/guides/r2-render-setup.md`, `docs/guides/firebase-credentials.md` (només noms de variables) |
 | Canvi a proves (markers, fixtures, estructura de tests) | `docs/guides/testing.md`, `docs/ARCHITECTURE.md §10` |
 | Canvi a scripts o al procés diari (`process_yesterday_visits`, `manage_admins.py`) | `docs/guides/daily-visits-process.md` / `docs/guides/admin-management.md`, `docs/flows/06-refuge-visits.md` |
 | Descobreixes un comportament perillós o contraintuïtiu | Afegeix-lo a `docs/GOTCHAS.md` (i al "Top gotchas" d'aquest fitxer si és crític) |

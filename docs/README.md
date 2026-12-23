@@ -39,6 +39,7 @@ Les línies poden desplaçar-se amb canvis futurs; si una cita no quadra, busca 
 - [integrations/firebase-auth.md](integrations/firebase-auth.md)
 - [integrations/cloudflare-r2.md](integrations/cloudflare-r2.md)
 - [integrations/neon.md](integrations/neon.md) (Neon Postgres + PostGIS: BD `default`, rols, migracions, RLS; migració acabada)
+- [integrations/docker.md](integrations/docker.md) (imatge de producció i servidor d'Oracle)
 - [integrations/render-deploy-ci.md](integrations/render-deploy-ci.md) (Render, GitHub Actions, SonarCloud, Codecov)
 
 ### Receptes (canvis al codi)

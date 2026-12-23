@@ -281,6 +281,15 @@ SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=False, cast=bool)
 SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=False, cast=bool)
 CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=False, cast=bool)
 
+# Darrere d'un proxy que acaba el TLS (Cloudflare Tunnel, Cloud Run) Django rep HTTP: amb TRUST_PROXY_SSL_HEADER
+# es fia de `X-Forwarded-Proto` per saber que la petició original era HTTPS (si no, SECURE_SSL_REDIRECT fa un bucle).
+# Només si l'origen és inabastable sense passar pel proxy: qualsevol client directe podria falsejar la capçalera.
+if config('TRUST_PROXY_SSL_HEADER', default=False, cast=bool):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Orígens HTTPS des d'on s'accepta un POST amb CSRF (admin de Django), p. ex. `https://api.refugislliures.com`.
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in config('CSRF_TRUSTED_ORIGINS', default='').split(',') if o.strip()]
+
 # Cache: Django en necessita una per defecte (D43). Local a cada procés; l'aplicació no desa dades a la cache.
 CACHES = {
     'default': {

@@ -1,0 +1,57 @@
+# Context de `docker build`: només el codi necessari. Mai secrets (env/, .env*).
+
+# Secrets i entorns locals
+env/
+.env
+.env.*
+.neon
+.venv/
+venv/
+
+# Git, IDE i eines locals
+.git/
+.github/
+.gitignore
+.gitattributes
+.vs/
+.vscode/
+.idea/
+.claude/
+graphify-out/
+node_modules/
+package.json
+package-lock.json
+neon.ts
+skills-lock.json
+
+# Python, tests i cobertura
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.tox/
+.coverage
+.coverage.*
+.coveragerc
+coverage.xml
+htmlcov/
+conftest.py
+pytest.ini
+tox.ini
+sonar-project.properties
+**/tests/
+
+# Dades i sortides locals
+db.sqlite3
+*.log
+staticfiles/
+
+# Docs, scripts de desenvolupament i fitxers de desplegament antics
+docs/
+scripts/dev/
+scripts/e2e/
+*.md
+render.yaml
+build.sh
+run_process_visits.*
+Dockerfile
+.dockerignore
