@@ -27,7 +27,7 @@ api_urlpatterns = [
     path('refuges/', include(refuge_renovations_urlpatterns)),                  # /refuges/{id}/renovations/
     path('', include('apps.visits.urls')),                                      # /refuges/{id}/visits/..., /users/{uid}/visits/
     path('', include('apps.uploads.urls')),                                     # /media/upload-intents/[confirm/]
-    path('', include('apps.moderation.urls')),                                  # /media/reports/, /admin/media-reports/, /users/{uid}/moderation-notices/
+    path('', include('apps.moderation.urls')),                                  # /media/reports/, /text-reports/, /admin/{media,text}-reports/, /users/{uid}/moderation-notices/
     path('experiences/', include('apps.experiences.urls')),
     path('doubts/', include('apps.doubts.urls')),
     path('users/', include('apps.accounts.urls')),

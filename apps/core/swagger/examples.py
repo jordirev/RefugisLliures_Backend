@@ -418,6 +418,62 @@ EXAMPLE_ADMIN_MEDIA_REPORT_RESOLVE_RESPONSE = {
     'user_blocked': False,
 }
 
+EXAMPLE_TEXT_REPORT_REQUEST = {
+    'content_type': 'doubt',
+    'content_id': '019b1c2d-3e4f-7a5b-8c6d-7e8f9a0b1c2d',
+    'reason': 'harassment_bullying',
+    'details': None
+}
+
+EXAMPLE_TEXT_REPORT_RESPONSE = {
+    'id': '019b1c30-0a1b-7c2d-9e3f-4a5b6c7d8e9f',
+    'content_type': 'doubt',
+    'content_id': '019b1c2d-3e4f-7a5b-8c6d-7e8f9a0b1c2d',
+    'refuge_id': '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000',
+    'reason': 'harassment_bullying',
+    'details': None,
+    'status': 'pending',
+    'priority': 'normal',
+    'created_at': '2026-12-10T09:00:00+01:00',
+}
+
+EXAMPLE_ADMIN_TEXT_REPORTS_LIST = {
+    'count': 1,
+    'reports': [
+        {
+            'id': '019b1c30-0a1b-7c2d-9e3f-4a5b6c7d8e9f',
+            'content_type': 'doubt',
+            'content_id': '019b1c2d-3e4f-7a5b-8c6d-7e8f9a0b1c2d',
+            'text': 'Text denunciat',
+            'current_text': 'Text denunciat',
+            'refuge_id': '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000',
+            'refuge_name': 'Refugi de Colomers',
+            'reporter_uid': 'uid_reporter',
+            'content_creator_uid': 'uid_123abc',
+            'reason': 'harassment_bullying',
+            'details': None,
+            'status': 'pending',
+            'priority': 'normal',
+            'created_at': '2026-12-10T09:00:00+01:00',
+            'resolved_at': None,
+            'resolved_by': None,
+            'action': None,
+            'statement': None,
+        }
+    ]
+}
+
+EXAMPLE_ADMIN_TEXT_REPORT_RESOLVE_RESPONSE = {
+    'report': dict({k: v for k, v in EXAMPLE_ADMIN_TEXT_REPORTS_LIST['reports'][0].items()
+                    if k not in ('current_text', 'refuge_name')},
+                   status='resolved', resolved_at='2026-12-10T12:00:00+01:00', resolved_by='uid_admin', action='remove',
+                   statement='El text insulta una altra persona.'),
+    'resolved_report_ids': ['019b1c30-0a1b-7c2d-9e3f-4a5b6c7d8e9f'],
+    'content_removed': True,
+    'strikes': None,
+    'user_blocked': False,
+}
+
 EXAMPLE_MODERATION_NOTICES = {
     'notices': [
         {
@@ -427,6 +483,8 @@ EXAMPLE_MODERATION_NOTICES = {
             'statement': "La foto mostra una persona identificable sense el seu consentiment (dret a la pròpia imatge).",
             'created_at': '2025-12-10T12:00:00+01:00',
             'refuge_id': 'refugi_colomers',
+            'content_type': 'media',
+            'content_id': None,
             'media_key': 'refugis-lliures/refugi_colomers/3f2b8c1e-6a7d-4e0f-9b1a-2c3d4e5f6a7b.webp',
             'reason': 'my_image',
             'action': 'remove_and_strike',

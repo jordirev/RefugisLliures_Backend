@@ -1,4 +1,4 @@
-# Flux 12 — Denúncies, moderació de mitjans, edat i auditoria
+# Flux 12 — Denúncies, moderació de mitjans i textos, edat i auditoria
 
 > **[FET]** comprovat al codi · **[INFERÈNCIA]** deducció · **[NO VERIFICAT]** depèn de config externa.
 >
@@ -13,6 +13,9 @@ Cobreix la part RGPD/DSA de la feature *images*: notificació i retirada (art. 1
 | POST | `/api/media/reports/` | `apps.moderation.views.MediaReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | GET | `/api/admin/media-reports/?status=pending\|resolved` | `AdminMediaReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | PATCH | `/api/admin/media-reports/{id}/` | `AdminMediaReportDetailAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
+| POST | `/api/text-reports/` | `TextReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
+| GET | `/api/admin/text-reports/?status=pending\|resolved` | `AdminTextReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
+| PATCH | `/api/admin/text-reports/{id}/` | `AdminTextReportDetailAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | GET | `/api/users/{uid}/moderation-notices/` | `UserModerationNoticesAPIView` | IsAuthenticated + HasProfile + IsSameUser (**només el mateix usuari; l'admin rep 403**, D41) |
 | POST | `/api/users/` (+ `birth_date`) | `apps.accounts.views.UsersCollectionAPIView` | IsAuthenticated |
 | PATCH | `/api/users/{uid}/age-confirmation/` | `apps.accounts.views.UserAgeConfirmationAPIView` | IsAuthenticated + HasProfile + IsSameUser |
@@ -33,14 +36,32 @@ GET   /api/admin/media-reports/?status=pending|resolved  → 200 {count, reports
 PATCH /api/admin/media-reports/{id}/  {action: dismiss|remove|remove_and_strike, statement}
   → 200 {report, resolved_report_ids, media_status, strikes, user_blocked}
   · 404 `Report not found` (inexistent o id no UUID) · 409 already_resolved · 500 si R2 falla en una retenció CSAM
+POST /api/text-reports/  {content_type: experience|doubt|answer, content_id, reason, details?}
+  → 201 {id, content_type, content_id, refuge_id, reason, details, status, priority, created_at}
+  · 400 dades invàlides · 403 own_content · 403 age_not_confirmed / user_blocked / profile_required
+  · 404 not_found (inexistent, id no UUID o d'un altre tipus) · 409 already_reported
+GET   /api/admin/text-reports/?status=pending|resolved
+  → 200 {count, reports:[{id, content_type, content_id, text, current_text, refuge_id, refuge_name, reporter_uid,
+        content_creator_uid, reason, details, status, priority, created_at, resolved_at, resolved_by, action, statement}]}
+PATCH /api/admin/text-reports/{id}/  {action: dismiss|remove|remove_and_strike, statement}
+  → 200 {report (sense current_text ni refuge_name), resolved_report_ids, content_removed, strikes, user_blocked}
+  · 404 `Report not found` (també si és la d'un mitjà) · 409 already_resolved · 500 si R2 falla
 GET   /api/users/{uid}/moderation-notices/  → 200 {notices:[{id, uid, type, statement, created_at, refuge_id,
-        media_key, reason, action, report_id, automated, strikes, redress}]}   (més recents primer; 403 si uid ≠ propi)
+        content_type, content_id, media_key, reason, action, report_id, automated, strikes, redress}]}   (més recents primer; 403 si uid ≠ propi)
 POST  /api/users/  + birth_date (YYYY-MM-DD, opcional) → 403 underage si < 16
 PATCH /api/users/{uid}/age-confirmation/ {birth_date} → 200 (usuari) / 403 underage
 ```
 Errors amb codi: `{"error": "<codi>", "code": "<codi>", "message": "<text>"}`. Els 500 porten `{error, error_id}` (`server_error`).
 
 **Camps d'una denúncia a l'admin**: `id, refuge_id, media_key, reporter_uid, reason, details, media_creator_uid, status, priority, created_at, resolved_at, resolved_by, action, statement, source, media`. `reporter_uid` és `'system'` si `source = automatic` i `'unknown'` si la denúncia s'ha anonimitzat (denunciant esborrat, `legal_hold`); `refuge_id` pot ser `null` si el refugi s'ha esborrat. `media` és el MediaItem (URL presignada d'1 h) amb `status`, o `null` si el mitjà ja no existeix; l'evidència a `moderation-hold/` no es previsualitza.
+
+### Textos (experiències, dubtes i respostes)
+- Comparteixen taula, motius, decisions, *strikes* i avisos amb els mitjans, però tenen rutes i cua pròpies: la dels mitjans no canvia. A l'avís, `content_type` (`media`, `experience`, `doubt` o `answer`) diu de què parla; `content_id` és `null` als mitjans i `media_key`, als textos.
+- **Una denúncia no oculta mai el text**: ni pel motiu ni pel nombre de denunciants (els textos no tenen estat). Els motius greus només donen `priority=high`, que els posa primer a la cua.
+- `text` és una còpia del moment de la denúncia: l'autor pot editar l'experiència o esborrar-la, i el moderador ha de veure què es va denunciar. `current_text` és el d'ara, o `null` si ja no existeix.
+- `dismiss` no canvia res i no avisa l'autor. `remove` i `remove_and_strike` **esborren** el text: amb un dubte o una resposta cauen també les respostes que en pengen, encara que siguin d'altres persones (sense avís per a elles), i amb una experiència, les fotos. El vot de l'experiència a la condició del refugi no canvia, com quan l'esborra l'autor.
+- Amb `child_sexual_abuse` en alguna denúncia, retirar el text bloqueja l'autor (`csam_confirmed`), la denúncia passa a `legal_hold` amb el text i les fotos de l'experiència es copien a `moderation-hold/` abans d'esborrar-les. Una foto amb una denúncia pendent d'aquest motiu també s'hi copia, sigui quin sigui el motiu de la del text.
+- En esborrar l'autor, les denúncies dels seus textos s'esborren (porten una còpia del text), tret de les `legal_hold`.
 
 ### Motius (`REPORT_REASONS`, `apps/moderation/models.py`)
 `child_sexual_abuse`, `child_endangerment`, `sexual_nonconsensual`, `violence_gore`, `terrorism_extremism`, `hate_speech`, `harassment_bullying`, `animal_cruelty`, `self_harm`, `illegal_goods`, `my_image`, `privacy_personal_data`, `intellectual_property`, `fraud_scam_spam`, `misleading_irrelevant`, `other`.
@@ -50,8 +71,8 @@ Errors amb codi: `{"error": "<codi>", "code": "<codi>", "message": "<text>"}`. E
 ## Model de dades [FET]
 | Taula (PostgreSQL) | Columnes principals | Notes |
 |---|---|---|
-| `moderation.media_reports` | `id` (UUID), `refuge_id` (FK `CASCADE`), `media_key`, `reporter_uid` (FK `CASCADE`), `reason`, `details`, `media_creator_uid`, `status`, `priority`, `source`, `legal_hold`, `anonymized_at`, `resolved_*`, `action`, `statement` | RLS. Les files `legal_hold` no cauen en cascada: un *trigger* les desvincula abans. `UNIQUE (refuge, media_key, reporter)` (parcial) → 409; una sola automàtica **pendent** per mitjà. Els `CHECK` de la BD i els serializers coincideixen (GOTCHAS #5) |
-| `moderation.moderation_notices` | `user_id`, `type`, `statement`, `refuge_id`, `media_key`, `reason`, `action`, `report_id`, `automated`, `strikes` | RLS: cada usuari només veu els seus. `type ∈ content_hidden, content_restored, content_removed, strike, account_blocked, upload_blocked`. `redress` és un text constant de l'API (art. 20 DSA), no es desa |
+| `moderation.media_reports` | `id` (UUID), `refuge_id` (FK `CASCADE`), `content_type`, `media_key` (mitjans) o `content_id` i `content_text` (textos), `reporter_uid` (FK `CASCADE`), `reason`, `details`, `media_creator_uid`, `status`, `priority`, `source`, `legal_hold`, `anonymized_at`, `resolved_*`, `action`, `statement` | RLS. Les files `legal_hold` no cauen en cascada: un *trigger* les desvincula abans. `UNIQUE (refuge, media_key, reporter)` (parcial) → 409; una sola automàtica **pendent** per mitjà. Els `CHECK` de la BD i els serializers coincideixen (GOTCHAS #5) |
+| `moderation.moderation_notices` | `user_id`, `type`, `statement`, `refuge_id`, `content_type`, `content_id`, `media_key`, `reason`, `action`, `report_id`, `automated`, `strikes` | RLS: cada usuari només veu els seus. `type ∈ content_hidden, content_restored, content_removed, strike, account_blocked, upload_blocked`. `redress` és un text constant de l'API (art. 20 DSA), no es desa |
 | `moderation.moderation_hash_blocklist` | `sha256?`, `phash?` (bigint amb signe), `category`, `source`, `added_at` | **Il·legible per a `app`**: només s'hi accedeix amb `moderation.fn_hash_match(sha256, phash, distància)` (`SECURITY DEFINER`). S'alimenta amb `load_hash_blocklist` ([guia](../guides/hash-blocklist.md)). Comença buida (PO, 28/10) |
 | `audit.audit_logs` | `actor_uid` (NULL = sistema), `action`, `target_type`, `target_id`, `subject_uid`, `metadata`, `legal_hold`, `expire_at` | Sense `UPDATE` per a `app`; `DELETE` només amb `system_context()` (la purga `purge_audit_logs`) |
 | `users.users` (chunk 3) | `age_confirmed_at`, `age_threshold` (16), `moderation_strikes`, `is_blocked`, `blocked_reason` (`csam_confirmed`/`strikes`/`moderation_hash_match`), `blocked_at` | **Mai** es desa la data de naixement |

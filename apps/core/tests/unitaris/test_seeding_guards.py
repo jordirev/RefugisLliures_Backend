@@ -52,7 +52,7 @@ def test_sense_connexio_de_migrator_es_rebutja(settings):
 
 
 def test_les_dependencies_van_primer_i_una_app_desconeguda_falla():
-    assert seeding.closure(['moderation']) == ['core', 'refuges', 'moderation']
+    assert seeding.closure(['moderation']) == ['core', 'refuges', 'experiences', 'moderation']
     with pytest.raises(seeding.SeedError, match='no té seeds'):
         seeding.closure(['inexistent'])
 

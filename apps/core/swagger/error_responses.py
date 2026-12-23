@@ -362,6 +362,18 @@ ERROR_403_REPORT_FORBIDDEN = openapi.Response(
     examples={"application/json": _coded('own_media', "No pots denunciar un contingut que has publicat tu")}
 )
 
+ERROR_403_TEXT_REPORT_FORBIDDEN = openapi.Response(
+    description="age_not_confirmed | user_blocked | own_content (l'autor no pot denunciar el seu text)",
+    schema=ERROR_SCHEMA_CODED,
+    examples={"application/json": _coded('own_content', "No pots denunciar un contingut que has publicat tu")}
+)
+
+ERROR_404_TEXT_NOT_FOUND = openapi.Response(
+    description="not_found: l'experiència, el dubte o la resposta no existeix",
+    schema=ERROR_SCHEMA_CODED,
+    examples={"application/json": _coded('not_found', "El contingut no existeix")}
+)
+
 ERROR_403_UNDERAGE = openapi.Response(
     description="L'usuari té menys de 16 anys",
     schema=ERROR_SCHEMA_CODED,
@@ -375,7 +387,7 @@ ERROR_404_REPORT_NOT_FOUND = openapi.Response(
 )
 
 ERROR_409_ALREADY_REPORTED = openapi.Response(
-    description="Ja has denunciat aquest mitjà",
+    description="Ja has denunciat aquest contingut",
     schema=ERROR_SCHEMA_CODED,
     examples={"application/json": _coded('already_reported', "Ja has denunciat aquest contingut")}
 )

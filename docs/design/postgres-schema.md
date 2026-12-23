@@ -263,6 +263,8 @@ Grants: `GRANT SELECT, INSERT, UPDATE, DELETE ON users.users TO app;`
 CREATE FUNCTION users.fn_users_detach_legal_hold() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, moderation, audit AS $$
 BEGIN
+  DELETE FROM moderation.media_reports                                    -- textos denunciats (moderation.0003)
+   WHERE media_creator_uid = OLD.uid AND content_type <> 'media' AND NOT legal_hold;
   UPDATE moderation.media_reports SET reporter_uid = NULL, anonymized_at = now()
    WHERE reporter_uid = OLD.uid AND legal_hold;
   UPDATE audit.audit_logs SET actor_uid = NULL   WHERE actor_uid = OLD.uid   AND legal_hold;
@@ -1007,17 +1009,20 @@ Grants: `SELECT, INSERT, UPDATE, DELETE`. Retenció: purga diària `DELETE … W
 
 ### 2.20 `moderation.media_reports` (app `moderation`; **RLS sí**, privada: denunciant + admin)
 
-Denúncies de mitjans (DSA art. 16). L'id determinista SHA-256 desapareix: la unicitat és una restricció (`UNIQUE`); l'`id` passa a ser `uuid` opac (l'admin l'usa a `PATCH /admin/media-reports/{id}/`).
+Denúncies de mitjans i de textos (DSA art. 16; els textos, a la migració `moderation.0003`, a la mateixa taula: el cicle de vida, la RLS, la retenció i els *triggers* són els mateixos). L'id determinista SHA-256 desapareix: la unicitat és una restricció (`UNIQUE`); l'`id` passa a ser `uuid` opac (l'admin l'usa a `PATCH /admin/media-reports/{id}/`).
 
 | Columna | Tipus | Null | Default | Notes |
 |---|---|---|---|---|
 | `id` | `uuid` | NO | `uuidv7()` (BD) | PK |
 | `refuge_id` | `uuid` | SÍ | — | FK → `refuges.refuges` `CASCADE`. `NULL` a les denúncies **automàtiques** d'un avatar (el codi hi posava el `target` com a pseudo-refugi) |
-| `media_key` | `varchar(500)` | NO | — | **sense FK** (pot ser `moderation-hold/...` o un mitjà ja esborrat) |
+| `content_type` | `varchar(10)` | NO | `'media'` | `media`/`experience`/`doubt`/`answer` |
+| `media_key` | `varchar(500)` | SÍ | — | només als mitjans; **sense FK** (pot ser `moderation-hold/...` o un mitjà ja esborrat) |
+| `content_id` | `uuid` | SÍ | — | només als textos; **sense FK** (retirar un text és esborrar-lo) |
+| `content_text` | `text` | SÍ | — | només als textos: còpia del moment de la denúncia |
 | `reporter_uid` | `varchar(128)` | SÍ | — | FK → `users.users` **`CASCADE`**. `NULL` ⇔ `source='automatic'` (abans `'system'`) **o** denúncia amb `legal_hold` anonimitzada en esborrar el denunciant (`anonymized_at`) |
 | `reason` | `varchar(32)` | NO | — | 16 motius (§3) |
 | `details` | `text` | SÍ | — | ≤ 1000 |
-| `media_creator_uid` | `varchar(128)` | SÍ | — | FK → `users.users` **`SET NULL`**: la denúncia es conserva anonimitzada |
+| `media_creator_uid` | `varchar(128)` | SÍ | — | autor del contingut (també d'un text). FK → `users.users` **`SET NULL`**: la denúncia es conserva anonimitzada; la d'un text no `legal_hold` s'esborra (*trigger* `users_detach_legal_hold`), perquè en porta una còpia |
 | `status` | `varchar(8)` | NO | `'pending'` | `pending`/`resolved` |
 | `priority` | `varchar(6)` | NO | `'normal'` | `high`/`normal` |
 | `created_at` | `timestamptz` | NO | `now()` | |
@@ -1031,6 +1036,8 @@ Denúncies de mitjans (DSA art. 16). L'id determinista SHA-256 desapareix: la un
 
 Restriccions (nom `media_reports_*`):
 - **Unicitat**: `media_reports_unique_reporter_uq` — `UNIQUE (refuge_id, media_key, reporter_uid) WHERE reporter_uid IS NOT NULL` (**una denúncia per (refugi, mitjà, denunciant)**; el 409 «already_reported» és un `IntegrityError` d'aquesta restricció) i `media_reports_unique_auto_uq` — `UNIQUE NULLS NOT DISTINCT (refuge_id, media_key) WHERE source = 'automatic' AND status = 'pending'` (una automàtica **pendent** per mitjà: una de resolta no impedeix que el mitjà torni a la cua, §8.4; `moderation.0002`; `UniqueConstraint(..., condition=Q(...), nulls_distinct=False)`, PG ≥ 15). Les denúncies desvinculades (`reporter_uid IS NULL`, `source='user'`) queden **fora** d'ambdues perquè dues d'anonimitzades sobre el mateix mitjà no col·lisionin.
+- `media_reports_unique_text_uq`: `UNIQUE (content_type, content_id, reporter_uid) WHERE content_id IS NOT NULL AND reporter_uid IS NOT NULL` (el mateix 409 per als textos).
+- `media_reports_content_ck`: `media` té `media_key` i cap camp de text; un text, `content_id` i `content_text` i cap `media_key`.
 - `reason IN (…16…)`; `status`, `priority`, `action`, `source` amb els seus `IN`.
 - `media_reports_other_details_ck`: `reason <> 'other' OR (details IS NOT NULL AND btrim(details) <> '')`; `details IS NULL OR char_length(details) <= 1000`.
 - `media_reports_source_ck`: `(source = 'user' AND (reporter_uid IS NOT NULL OR anonymized_at IS NOT NULL)) OR (source = 'automatic' AND reporter_uid IS NULL)`; `media_reports_hold_ck`: `anonymized_at IS NULL OR legal_hold`.
@@ -1089,6 +1096,8 @@ Declaració de motius (art. 17 DSA) adreçada a un usuari.
 | `statement` | `text` | NO | — | |
 | `created_at` | `timestamptz` | NO | `now()` | |
 | `refuge_id` | `uuid` | SÍ | — | FK → `refuges.refuges` **`SET NULL`** (l'avís s'ha de poder consultar encara que el refugi desaparegui) |
+| `content_type` | `varchar(10)` | NO | `'media'` | de què parla l'avís: `media`/`experience`/`doubt`/`answer` |
+| `content_id` | `uuid` | SÍ | — | ID del text (`moderation_notices_content_ck`: `NULL` ⇔ `media`) |
 | `media_key` | `varchar(500)` | SÍ | — | sense FK |
 | `reason` | `varchar(32)` | SÍ | — | motius de §3 |
 | `action` | `varchar(20)` | SÍ | — | `dismiss`/`remove`/`remove_and_strike`/`auto_hide`/`upload_blocked` |
@@ -2154,7 +2163,10 @@ classDiagram
             <<table RLS private>>
             uuid id PK
             uuid refuge_id FK
-            varchar500 media_key NN
+            varchar10 content_type NN
+            varchar500 media_key
+            uuid content_id
+            text content_text
             varchar128 reporter_uid FK
             varchar32 reason NN
             text details
@@ -2184,7 +2196,9 @@ classDiagram
             text statement NN
             timestamptz created_at NN
             uuid refuge_id FK
+            varchar10 content_type NN
             varchar500 media_key
+            uuid content_id
             varchar32 reason
             varchar20 action
             uuid report_id FK

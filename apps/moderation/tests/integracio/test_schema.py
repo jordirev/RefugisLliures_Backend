@@ -107,10 +107,14 @@ def test_columnes_de_media_reports(migrator_db):
     c = _columns(migrator_db, REPORTS)
     assert set(c) == {'id', 'refuge_id', 'media_key', 'reporter_uid', 'reason', 'details', 'media_creator_uid',
                       'status', 'priority', 'created_at', 'resolved_at', 'resolved_by', 'action', 'statement',
-                      'source', 'legal_hold', 'anonymized_at'}
+                      'source', 'legal_hold', 'anonymized_at', 'content_type', 'content_id', 'content_text'}
+    assert (c['content_type'][1], c['content_type'][2], c['content_type'][4]) == ('varchar', 'NO', 10)
+    assert "'media'" in c['content_type'][3]
+    assert (c['content_id'][1], c['content_id'][2]) == ('uuid', 'YES')
+    assert (c['content_text'][1], c['content_text'][2]) == ('text', 'YES')
     assert (c['id'][1], c['id'][2]) == ('uuid', 'NO') and c['id'][3].lower().startswith('uuidv7()')
     assert (c['refuge_id'][1], c['refuge_id'][2]) == ('uuid', 'YES')
-    assert (c['media_key'][1], c['media_key'][2], c['media_key'][4]) == ('varchar', 'NO', 500)
+    assert (c['media_key'][1], c['media_key'][2], c['media_key'][4]) == ('varchar', 'YES', 500)
     assert (c['reporter_uid'][1], c['reporter_uid'][2], c['reporter_uid'][4]) == ('varchar', 'YES', 128)
     assert (c['reason'][1], c['reason'][2], c['reason'][4]) == ('varchar', 'NO', 32)
     assert (c['details'][1], c['details'][2]) == ('text', 'YES')
@@ -143,6 +147,7 @@ def test_pk_uuid_a_id(migrator_db):
     ('media_reports_hold_ck', ['anonymized_at', 'legal_hold']),
     ('media_reports_resolution_ck', ['status', 'pending', 'resolved', 'resolved_at', 'action', 'statement']),
     ('media_reports_not_own_ck', ['reporter_uid', 'media_creator_uid']),
+    ('media_reports_content_ck', ['content_type', 'media_key', 'content_id', 'content_text', 'doubt', 'answer']),
 ])
 def test_check_amb_el_nom_del_disseny(migrator_db, name, needles):
     checks = _constraints(migrator_db, REPORTS, 'c')
@@ -167,6 +172,9 @@ def test_unicitats_de_media_reports(migrator_db):
     assert 'media_reports_unique_reporter_uq' in by_name, sorted(by_name)
     unique, cols, where, _ = by_name['media_reports_unique_reporter_uq']
     assert unique and cols == 'refuge_id, media_key, reporter_uid' and 'reporter_uid IS NOT NULL' in where
+    unique, cols, where, _ = by_name['media_reports_unique_text_uq']
+    assert unique and cols == 'content_type, content_id, reporter_uid'
+    assert 'content_id IS NOT NULL' in where and 'reporter_uid IS NOT NULL' in where
     assert 'media_reports_unique_auto_uq' in by_name, sorted(by_name)
     unique, cols, where, nulls_not_distinct = by_name['media_reports_unique_auto_uq']
     assert unique and cols == 'refuge_id, media_key'
@@ -198,7 +206,9 @@ def test_fk_de_media_reports(migrator_db):
 def test_columnes_de_moderation_notices(migrator_db):
     c = _columns(migrator_db, NOTICES)
     assert set(c) == {'id', 'user_uid', 'type', 'statement', 'created_at', 'refuge_id', 'media_key', 'reason',
-                      'action', 'report_id', 'automated', 'strikes'}
+                      'action', 'report_id', 'automated', 'strikes', 'content_type', 'content_id'}
+    assert (c['content_type'][1], c['content_type'][2]) == ('varchar', 'NO') and "'media'" in c['content_type'][3]
+    assert (c['content_id'][1], c['content_id'][2]) == ('uuid', 'YES')
     assert (c['user_uid'][1], c['user_uid'][2], c['user_uid'][4]) == ('varchar', 'NO', 128)
     assert (c['type'][1], c['type'][2], c['type'][4]) == ('varchar', 'NO', 20)
     assert (c['statement'][1], c['statement'][2]) == ('text', 'NO')
