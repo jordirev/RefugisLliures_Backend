@@ -58,7 +58,7 @@ Cap des del chunk 11: `CacheService` i `FirestoreService` han desaparegut.
 - **Funcions factory** de R2: `get_refugi_media_service()` → `R2MediaService('refugis-lliures')`; `get_user_avatar_service()` → `R2MediaService('users-avatars')` (només canvia el prefix de les claus).
 
 ### Template Method (+ hook)
-- (Eliminat al chunk 3: `UserController._manage_refugi_list` i el seu hook de `visitors`. Els preferits i els visitats comparteixen ara la classe abstracta `_UserRefugeList` i les funcions `_add`/`_remove` d'`apps/accounts/services.py`; no hi ha hook: `visitors` surt de `user_visited_refuges`.)
+- (Eliminat al chunk 3: `UserController._manage_refugi_list` i el seu hook de `visitors`. Els preferits i els visitats comparteixen ara la classe abstracta `_UserRefugeList` i la funció `_remove` d'`apps/accounts/services.py` (`add_visited` té el seu `INSERT`, amb la data de visita); no hi ha hook: `visitors` surt de `user_visited_refuges`.)
 - (Eliminat: `RefugeMediaMetadata.to_dict()` cridava `super().to_dict()`; les classes `MediaMetadata`/`RefugeMediaMetadata` ja no existeixen i l'àlies buit del serializer de mitjans també: s'usa `MediaItemSerializer` directament.)
 
 ### Decorator

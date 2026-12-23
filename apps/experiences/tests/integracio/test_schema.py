@@ -112,7 +112,8 @@ def test_taula_amb_rls_sense_force_i_propietat_del_migrator(migrator_db):
 def test_columnes_d_experiences(migrator_db):
     c = _columns(migrator_db, 'activity', 'experiences')
     assert set(c) == {'id', 'refuge_id', 'creator_uid', 'comment', 'created_at', 'modified_at', 'condition',
-                      'condition_counted_at'}
+                      'condition_counted_at', 'visited_on'}
+    assert (c['visited_on'][1], c['visited_on'][2], c['visited_on'][3]) == ('date', 'YES', None)
     assert (c['id'][1], c['id'][2]) == ('uuid', 'NO') and c['id'][3].lower().startswith('uuidv7()')
     assert (c['refuge_id'][1], c['refuge_id'][2]) == ('uuid', 'NO')
     assert (c['creator_uid'][1], c['creator_uid'][2], c['creator_uid'][4]) == ('varchar', 'NO', 128)

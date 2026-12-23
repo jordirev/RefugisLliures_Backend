@@ -1,4 +1,6 @@
 """Seed d'`accounts`: avatar, refugis preferits i refugis visitats."""
+from datetime import date
+
 from apps.accounts.models import FavouriteRefuge, UserAvatar, VisitedRefuge
 from apps.core.seeding import OF_SEED_REFUGE, seed_id, seed_uid
 
@@ -17,5 +19,5 @@ def load(s):
              size_bytes=2048)
     for user, refuge in (('anna', 'llac'), ('anna', 'cim'), ('biel', 'llac')):
         s.create(FavouriteRefuge, user_id=seed_uid(user), refuge_id=seed_id(refuge))
-    for user, refuge in (('anna', 'vall'), ('biel', 'llac')):
-        s.create(VisitedRefuge, user_id=seed_uid(user), refuge_id=seed_id(refuge))
+    for user, refuge, visited_on in (('anna', 'vall', date(2026, 7, 4)), ('biel', 'llac', None)):
+        s.create(VisitedRefuge, user_id=seed_uid(user), refuge_id=seed_id(refuge), visited_on=visited_on)

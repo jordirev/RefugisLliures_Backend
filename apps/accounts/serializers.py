@@ -12,6 +12,7 @@ from datetime import datetime
 from rest_framework import serializers
 
 from apps.uploads.serializers import MediaItemSerializer
+from apps.core.serializers import PastDateField
 from apps.core.timezone_utils import get_madrid_today, isoformat_madrid
 from apps.refuges.serializers import CoordinatesSerializer, media_to_dict
 
@@ -76,8 +77,14 @@ class AgeConfirmationSerializer(serializers.Serializer):
 
 
 class RefugeIdSerializer(serializers.Serializer):
-    """Cos de `POST /users/{uid}/favorite-refuges/` i `.../visited-refuges/`."""
+    """Cos de `POST /users/{uid}/favorite-refuges/`."""
     refuge_id = serializers.CharField(max_length=255, help_text='Identificador del refugi (UUID)')
+
+
+class VisitedRefugeSerializer(RefugeIdSerializer):
+    """Cos de `POST /users/{uid}/visited-refuges/`."""
+    visited_on = PastDateField(required=False, allow_null=True,
+                               help_text='Dia de la visita (YYYY-MM-DD), no futur; es conserva el més recent')
 
 
 # ---------- Model -> diccionari (forma del contracte) ----------
@@ -185,3 +192,12 @@ class UserRefugeInfoSerializer(serializers.Serializer):
 class UserRefugeListSerializer(serializers.Serializer):
     count = serializers.IntegerField()
     results = UserRefugeInfoSerializer(many=True)
+
+
+class VisitedRefugeInfoSerializer(UserRefugeInfoSerializer):
+    visited_on = serializers.DateField(allow_null=True, help_text="Dia de l'última visita coneguda; null si no se sap")
+
+
+class VisitedRefugeListSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    results = VisitedRefugeInfoSerializer(many=True)

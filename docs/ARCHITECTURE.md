@@ -137,7 +137,7 @@ Detall amb diagrames i motivació: [design/patterns.md](design/patterns.md).
 |---|---|
 | Cerca de refugis | una sola consulta SQL (`apps/refuges/selectors.py: search_queryset`), sense estratègies |
 | Aprovació de propostes | `apps/proposals/services.py: approve_proposal`: una transacció amb bloqueig `FOR UPDATE` i `_apply_create/_apply_update/_apply_delete` (les estratègies de Firestore han desaparegut al chunk 8) |
-| Llistes d'usuari (preferits/visitats) | `_UserRefugeList` abstracta amb PK composta + funcions `_add`/`_remove` compartides (`apps/accounts/models.py`, `services.py`); el Template method d'`UserController` ha desaparegut |
+| Llistes d'usuari (preferits/visitats) | `_UserRefugeList` abstracta amb PK composta + `_remove` compartida (`apps/accounts/models.py`, `services.py`); `add_favourite` no fa res si ja hi era i `add_visited` conserva la data més recent; el Template method d'`UserController` ha desaparegut |
 
 ## 8. Convencions
 

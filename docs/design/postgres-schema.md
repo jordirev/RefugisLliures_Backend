@@ -371,7 +371,7 @@ Grants: `SELECT, INSERT, DELETE`.
 
 Única font de veritat de «refugis visitats d'un usuari» **i** de `refuge.visitors` (decisió del PLAN). S'omple per `POST /users/{uid}/visited-refuges/` i pel job diari (`process_yesterday_visits`).
 
-Columnes: `user_uid` FK `users` `CASCADE`, `refuge_id` FK `refuges` `CASCADE`, `created_at timestamptz DEFAULT now()` (sense `id`).
+Columnes: `user_uid` FK `users` `CASCADE`, `refuge_id` FK `refuges` `CASCADE`, `created_at timestamptz DEFAULT now()`, `visited_on date` (`NULL` si no se sap; migració `accounts.0003`): dia de l'última visita coneguda (sense `id`).
 Restriccions: **PK `(user_uid, refuge_id)`** (`visited_pk`; `CompositePrimaryKey('user', 'refuge')`).
 Índexs: PK `(user_uid, refuge_id)` (perfil i llista); `(user_uid, created_at DESC, refuge_id)` (keyset); **`(refuge_id, user_uid)`** (llista `visitors` del refugi i FK/cascada).
 
@@ -382,10 +382,12 @@ CREATE POLICY visited_select ON users.user_visited_refuges FOR SELECT TO app
   USING (user_uid = {U} OR {ADM} OR {SYS});
 CREATE POLICY visited_insert ON users.user_visited_refuges FOR INSERT TO app
   WITH CHECK (user_uid = {U} OR {SYS});                 -- el job diari insereix per a molts usuaris amb {SYS}
+CREATE POLICY visited_update ON users.user_visited_refuges FOR UPDATE TO app
+  USING (user_uid = {U} OR {SYS}) WITH CHECK (user_uid = {U} OR {SYS});
 CREATE POLICY visited_delete ON users.user_visited_refuges FOR DELETE TO app
   USING (user_uid = {U} OR {SYS});
 ```
-Grants: `SELECT, INSERT, DELETE`.
+Grants: `SELECT, INSERT, DELETE` i `UPDATE (visited_on)`.
 
 ---
 
@@ -794,6 +796,7 @@ Grants: participants `SELECT, INSERT, DELETE`; expelled `SELECT, INSERT`. (`expe
 | `modified_at` | `timestamptz` | NO | `now()` | l'aplicació l'actualitza en editar (com ara) |
 | `condition` | `smallint` | NO | — | **obligatòria** (decisió del PO), 0–3: valoració de l'estat del refugi. API: camp `condition` de l'experiència |
 | `condition_counted_at` | `timestamptz` | NO | `now()` | instant en què el valor de `condition` es va comptar a la mitjana del refugi (§2.9); el posa el *trigger*, **no** l'aplicació |
+| `visited_on` | `date` | SÍ | — | dia de la visita, si l'autor el diu (migració `experiences.0003`). Que no sigui futur ho valida l'API: un `CHECK` no pot dependre d'avui |
 
 Restriccions addicionals: `experiences_condition_ck`: `condition BETWEEN 0 AND 3`. *Triggers* `experiences_condition_ins` / `experiences_condition_upd` (§2.9) mantenen `refuges.condition`/`num_contributed_conditions`; **esborrar** l'experiència (o el compte) no els toca. Contracte: `POST` exigeix `condition`; `PATCH` l'accepta opcionalment (el frontend l'envia sempre).
 
@@ -1360,10 +1363,10 @@ GRANT SELECT ON activity.refuge_visit_totals TO app;
 | **Llista sense filtres** `{count, results:[{id, name, coord, geohash}]}` | consulta directa a `refuges` (recepta 5) | **ja no porta `surname`** (avui l'emetia si existia) |
 | **Llista amb filtres** `{count, results:[Refugi]}` | consulta única de §5.3 | el filtre `condition` accepta `0–3` sobre el valor arrodonit; la cerca per nom és parcial i sense accents (B2) |
 | **Usuari** `{uid, username, avatar_metadata, language, favourite_refuges[], visited_refuges[], uploaded_photos_keys[], num_shared_experiences, num_renovated_refuges, created_at, age_confirmed}` | `users` + `user_public_profiles` + `user_avatars` (avatar → `MediaItem` amb URL prefirmada) + subconsultes de §4. NOTA: el serializer declara `num_uploaded_photos` però `to_representation` torna `uploaded_photos_keys` **[FET]** | **Perfil d'un altre usuari**: només `{uid, username, avatar_metadata}` (decisió del PO); el propi, sense canvis |
-| **Refugis d'una llista d'usuari** `{count, results:[{id, name, type, region, places, coord, images_metadata:[1a foto visible]\|null}]}` | `user_favourite_refuges`/`user_visited_refuges` JOIN `refuges` + 1a imatge visible per `LATERAL`/`Prefetch` | `places` `null` si no hi ha dada (avui el mapper posava `0`) |
+| **Refugis d'una llista d'usuari** `{count, results:[{id, name, type, region, places, coord, images_metadata:[1a foto visible]\|null}]}` | `user_favourite_refuges`/`user_visited_refuges` JOIN `refuges` + 1a imatge visible per `LATERAL`/`Prefetch` | `places` `null` si no hi ha dada (avui el mapper posava `0`); els visitats porten també `visited_on` |
 | **Visita** `{date, refuge_id?, total_visitors, is_visitor, num_visitors}` | `refuge_visit_totals` + fila de l'usuari a `visit_participants` | idèntic |
 | **Reforma** `{id, creator_uid, refuge_id, ini_date, fin_date, description, materials_needed, group_link?, participants_uids[]}` | `renovations` + `ArraySubquery` de participants; `creator_uid` `NULL` → `'unknown'`; `group_link` ← `LEFT JOIN renovation_group_links` (només creador/participants; **clau absent** per als altres); **`expelled_uids` no s'emet mai** | `group_link` opcional, `expelled_uids` absent |
-| **Experiència** `{id, refuge_id, creator_uid, modified_at, comment, condition, images_metadata[]}` | `experiences` + `refuge_media` per `experience_id` visibles per a l'espectador | **nou `condition`** (0–3; obligatori en crear) |
+| **Experiència** `{id, refuge_id, creator_uid, modified_at, comment, condition, visited_on, images_metadata[]}` | `experiences` + `refuge_media` per `experience_id` visibles per a l'espectador | **nou `condition`** (0–3; obligatori en crear) |
 | **Dubte** `{id, refuge_id, creator_uid, message, created_at, answers_count, answers[{id, creator_uid, message, created_at, parent_answer_id}]}` | `doubts` + `Prefetch('answers')` ordenat `created_at, id`; l'arbre el munta el client amb `parent_answer_id` com ara | idèntic |
 | **Proposta** `{id, refuge_id, refuge_snapshot, action, payload, comment, status, creator_uid, created_at, reviewer_uid, reviewed_at, rejection_reason}` | columnes directes; `creator_uid` `NULL` → `'unknown'` | `created_at`/`reviewed_at` amb offset `Europe/Madrid` |
 | **MediaItem** `{key, url, thumb_url, media_type, width, height, blurhash, creator_uid, uploaded_at, taken_at, experience_id}` | `refuge_media` + `R2MediaService.generate_presigned_url(key)`; `thumb_url = presign(thumb_key) or url` | idèntic |
@@ -1463,9 +1466,9 @@ Refuge.objects.filter(Q(coord__dwithin=(Point(lng, lat, srid=4326), D(m=200))) |
 
 **9. Procés diari d'ahir (set-based, `system_context()`)**
 ```sql
-INSERT INTO users.user_visited_refuges (user_uid, refuge_id)
-SELECT user_uid, refuge_id FROM activity.visit_participants WHERE visit_date = :ahir
-ON CONFLICT (user_uid, refuge_id) DO NOTHING;
+INSERT INTO users.user_visited_refuges AS v (user_uid, refuge_id, visited_on)
+SELECT user_uid, refuge_id, visit_date FROM activity.visit_participants WHERE visit_date = :ahir
+ON CONFLICT (user_uid, refuge_id) DO UPDATE SET visited_on = greatest(v.visited_on, EXCLUDED.visited_on);
 ```
 Una sentència en lloc d'un bucle de crides per visita/usuari. (Les visites processades **no** s'esborren; vegeu decisió 13 sobre retenció.)
 
@@ -1659,7 +1662,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBL
 | `users.user_public_profiles` | ✔ | ✔ | ✔ | — | esborrat només per cascada |
 | `users.user_avatars` | ✔ | ✔ | — | ✔ | canvi = `DELETE` + `INSERT` |
 | catàlegs `users.languages`, `refuges.refuge_types` | ✔ | — | — | — | només el `migrator` hi escriu |
-| `users.user_favourite_refuges`, `users.user_visited_refuges` | ✔ | ✔ | — | ✔ | |
+| `users.user_favourite_refuges` | ✔ | ✔ | — | ✔ | |
+| `users.user_visited_refuges` | ✔ | ✔ | `visited_on` | ✔ | |
 | `refuges.refuges`, `refuge_amenities`, `refuge_links` | ✔ | ch. 8 | ch. 8 | ch. 8 | chunk 2: només `SELECT`; el chunk 8 concedeix l'escriptura, limitada a `{ADM}/{SYS}` per RLS |
 | `refuges.refuge_media` | ✔ | ✔ | ✔ | ✔ | |
 | vista `refuge_visit_totals` | ✔ | — | — | — | |
@@ -1948,6 +1952,7 @@ classDiagram
             varchar128 user_uid PK FK
             uuid refuge_id PK FK
             timestamptz created_at NN
+            date visited_on
         }
     }
 
@@ -2082,6 +2087,7 @@ classDiagram
             timestamptz modified_at NN
             smallint condition NN
             timestamptz condition_counted_at NN
+            date visited_on
             CHECK comment length 1 to 2000
             CHECK condition 0 to 3
             TRIGGER updates refuges condition and n

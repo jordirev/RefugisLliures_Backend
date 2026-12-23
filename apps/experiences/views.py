@@ -107,8 +107,8 @@ class ExperienceListAPIView(_ExperiencesAPIView):
 
     @swagger_auto_schema(
         tags=['Refuge Experiences'],
-        operation_description=("Crea una experiència (`refuge_id`, `comment`, `condition` 0-3) i la fa comptar a la "
-                               "mitjana de condició del refugi. Les fotos es pugen després amb "
+        operation_description=("Crea una experiència (`refuge_id`, `comment`, `condition` 0-3, `visited_on` opcional) i "
+                               "la fa comptar a la mitjana de condició del refugi. Les fotos es pugen després amb "
                                "POST /api/media/upload-intents/ (target=experience) + confirm. Requereix autenticació."),
         request_body=ExperienceCreateSerializer,
         responses={201: openapi.Response(description='Experiència creada', schema=ExperienceWrapperSerializer),
@@ -123,7 +123,8 @@ class ExperienceListAPIView(_ExperiencesAPIView):
         data = serializer.validated_data
         try:
             experience = services.create_experience(refuge_id=data['refuge_id'], creator_uid=uid,
-                                                    comment=data['comment'], condition=data['condition'])
+                                                    comment=data['comment'], condition=data['condition'],
+                                                    visited_on=data.get('visited_on'))
         except services.RefugeNotFound as exc:
             return _not_found(str(exc))
         except Exception as exc:
@@ -136,7 +137,8 @@ class ExperienceDetailAPIView(_ExperiencesAPIView):
 
     @swagger_auto_schema(
         tags=['Refuge Experiences'],
-        operation_description=("Edita el comentari i/o la condició d'una experiència. Només el creador o un admin. "
+        operation_description=("Edita el comentari, la condició i/o la data de la visita (`visited_on`; null "
+                               "l'esborra). Només el creador o un admin. "
                                "Per treure fotos: DELETE /api/refuges/{id}/media/{key}/. Requereix autenticació."),
         manual_parameters=[_path_param('experience_id', "ID de l'experiència")],
         request_body=ExperienceUpdateSerializer,
