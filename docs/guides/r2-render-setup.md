@@ -1,12 +1,12 @@
 # Guia — Configurar Cloudflare R2 (Render i local)
 
 > **[FET]** comprovat al codi · **[INFERÈNCIA]** deducció · **[NO VERIFICAT]** depèn de config externa.
-> Com l'usa el codi (estratègies de path, API del servei, gotchas): [integrations/cloudflare-r2.md](../integrations/cloudflare-r2.md).
+> Com l'usa el codi (prefixos de les claus, API del servei, gotchas): [integrations/cloudflare-r2.md](../integrations/cloudflare-r2.md).
 
 ## Variables necessàries (només noms)
-`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` (format `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`), `R2_BUCKET_NAME`. Es llegeixen amb `os.getenv` a `api/r2_config.py`.
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` (format `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`), `R2_BUCKET_NAME`. Es llegeixen amb `os.getenv` a `apps/uploads/media/r2_config.py`.
 
-> ⚠️ Mai posis valors reals en fitxers versionats (docs, `render.yaml`, `run_process_visits.*`).
+> ⚠️ Mai posis valors reals en fitxers versionats (docs, `render.yaml`).
 
 ## 1. Render
 1. https://dashboard.render.com/ → servei del backend → pestanya **Environment**.
@@ -16,10 +16,10 @@
    curl https://refugislliures-backend.onrender.com/api/health/
    curl -X POST "https://refugislliures-backend.onrender.com/api/media/upload-intents/"      -H "Authorization: Bearer <firebase-token>" -H "Content-Type: application/json"      -d '{"target":"refuge","refuge_id":"<id>","rights_confirmed":true,"files":[{"content_type":"image/jpeg","size":12345}]}'
    ```
-   El health check torna 503 si falta config R2 ([flux 11](../flows/11-admin-cache-health.md)). La segona crida torna 201 amb `put_url` si el backend pot signar URLs R2 (l'usuari ha de tenir l'edat confirmada); la pujada completa (`PUT` + `confirm`) és al [flux 3](../flows/03-refuge-media-upload.md) **[INFERÈNCIA]**.
+   El health check ja **no** depèn d'R2: torna 503 només si Postgres o Firebase Admin fallen ([flux 11](../flows/11-admin-cache-health.md)), així que ja no serveix per comprovar la config R2; per això cal provar `upload-intents`. La segona crida torna 201 amb `put_url` si el backend pot signar URLs R2 (l'usuari ha de tenir l'edat confirmada); la pujada completa (`PUT` + `confirm`) és al [flux 3](../flows/03-refuge-media-upload.md) **[INFERÈNCIA]**.
 
 ## 2. GitHub Actions
-El procés diari (`process-visits.yml`) necessita les mateixes `R2_*` com a **secrets** del repositori.
+El workflow diari (`process-visits.yml`) només fa servir R2 a `purge_upload_intents` (esborra `quarantine/`): abans de crear la variable `PURGES_ENABLED`, defineix les 4 `R2_*` com a *secrets* del repositori.
 
 ## 3. Local
 Exporta-les a la shell abans de `runserver` (no n'hi ha prou amb `env/.env.development`): vegeu [local-setup.md §3](local-setup.md#3-exportar-les-variables-r2).
@@ -55,4 +55,4 @@ Exporta-les a la shell abans de `runserver` (no n'hi ha prou amb `env/.env.devel
 | `R2 configuration is incomplete` | Falta alguna `R2_*` a l'entorn |
 | 403 de R2 | Credencials incorrectes, bucket inexistent o key sense permisos |
 | La URL d'una foto dona 403 | URL presignada caducada (1 h): torna a demanar el recurs |
-| Fitxer a R2 però no a Firestore | Error en actualitzar `media_metadata`; revisa logs (el controller intenta rollback, però vegeu [TECH_DEBT A4](../TECH_DEBT.md)) |
+| Fitxer a R2 però sense fila a `refuge_media` | Error en confirmar la pujada; revisa logs (`apps/uploads/services.py` intenta desfer-ho, vegeu [TECH_DEBT A4](../TECH_DEBT.md)) |

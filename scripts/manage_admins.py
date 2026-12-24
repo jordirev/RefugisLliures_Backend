@@ -12,35 +12,42 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'refugis_lliures.settings')
 django.setup()
 
 from firebase_admin import auth
-import firebase_admin
 
-# Inicialitzar Firebase (si no està ja inicialitzat)
-if not firebase_admin._apps:
-    from django.conf import settings
-    import firebase_admin
-    from firebase_admin import credentials
-    
-    cred = credentials.Certificate(settings.GOOGLE_APPLICATION_CREDENTIALS)
-    firebase_admin.initialize_app(cred)
+# `django.setup()` ja ha inicialitzat Firebase Admin (`FirebaseAuthConfig.ready()`) amb FIREBASE_SERVICE_ACCOUNT_KEY:
+# `PRODUCTION=true python scripts/manage_admins.py ...` usa el service account de `env/.env.production`.
 
 
 def add_admin(uid):
     """Afegeix permisos d'administrador a un usuari"""
     try:
-        # Obtenir claims actuals
         user = auth.get_user(uid)
-        current_claims = user.custom_claims or {}
-        
-        # Afegir rol admin
-        current_claims['role'] = 'admin'
-        auth.set_custom_user_claims(uid, current_claims)
-        
-        print(f"✓ Usuari {uid} ({user.email}) ara és administrador")
-        print("⚠️  L'usuari ha de renovar el seu token (logout/login)")
-        return True
     except auth.UserNotFoundError:
         print(f"✗ Error: Usuari {uid} no trobat")
         return False
+    except Exception as e:
+        print(f"✗ Error: {str(e)}")
+        return False
+
+    # Tot endpoint autenticat exigeix perfil (403 `profile_required`): primer es crea la fila de `users` + perfil
+    # públic (idempotent; no trepitja un perfil existent) i només després el claim, perquè cap admin quedi sense perfil.
+    try:
+        from apps.accounts import services
+        from apps.core.rls import system_context
+        with system_context():
+            services.ensure_user(uid)
+        print(f"✓ Perfil de {uid} assegurat a PostgreSQL")
+    except Exception as e:
+        print(f"✗ Error creant el perfil a PostgreSQL ({type(e).__name__}); torna a executar 'add'")
+        return False
+
+    try:
+        current_claims = user.custom_claims or {}
+        current_claims['role'] = 'admin'
+        auth.set_custom_user_claims(uid, current_claims)
+        auth.revoke_refresh_tokens(uid)
+        print(f"✓ Usuari {uid} ({user.email}) ara és administrador")
+        print("⚠️  Les seves sessions s'han tancat: ha de tornar a iniciar sessió")
+        return True
     except Exception as e:
         print(f"✗ Error: {str(e)}")
         return False
@@ -56,9 +63,16 @@ def remove_admin(uid):
         if 'role' in current_claims:
             del current_claims['role']
         auth.set_custom_user_claims(uid, current_claims)
+        try:
+            # Després de treure el claim: l'API rebutja els tokens d'admin emesos abans d'aquest moment
+            auth.revoke_refresh_tokens(uid)
+        except Exception as e:
+            print(f"✗ Rol retirat, però les sessions continuen obertes (fins a 1 h) ({type(e).__name__}); "
+                  "torna a executar 'remove'")
+            return False
         
         print(f"✓ Permisos d'admin eliminats per {uid} ({user.email})")
-        print("⚠️  L'usuari ha de renovar el seu token (logout/login)")
+        print("⚠️  Les seves sessions s'han tancat: ha de tornar a iniciar sessió")
         return True
     except auth.UserNotFoundError:
         print(f"✗ Error: Usuari {uid} no trobat")
