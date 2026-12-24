@@ -76,7 +76,7 @@ def test_cap_vista_als_schemas_del_chunk(migrator_db):
 
 
 @pytest.mark.parametrize('table,codes', [
-    ('users.languages', {'ca', 'es', 'en', 'fr'}),
+    ('users.languages', {'ca', 'es', 'en', 'fr', 'eu'}),
     ('refuges.refuge_types', {'non gardé', 'fermée', 'cabane ouverte mais ocupee par le berger l ete', 'orri',
                               'emergence', 'key_needed'}),
 ])
