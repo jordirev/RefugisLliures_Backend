@@ -180,7 +180,7 @@ def test_tots_els_refugis_tenen_municipi_i_departament(full, mig):
 
 def test_cada_descripcio_te_totes_les_traduccions(full, mig):
     assert fetch_one(mig, "SELECT count(*) FROM refuges.refuges WHERE description <> '' "
-                          "AND NOT description_translations ?& array['ca', 'es', 'en']")[0] == 0
+                          "AND NOT description_translations ?& array['ca', 'es', 'en', 'eu']")[0] == 0
 
 
 def test_places_sense_dada_son_null_i_no_zero(full, mig):
