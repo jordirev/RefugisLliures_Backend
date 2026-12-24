@@ -79,7 +79,7 @@ ERROR_400_INVALID_DATA = openapi.Response(
         "application/json": {
             "error": "Dades invàlides",
             "details": {
-                "language": ["Idioma no vàlid. Opcions vàlides: ca, es, en, eu, fr"]
+                "language": ["Idioma no vàlid. Opcions vàlides: ca, es, en, fr"]
             }
         }
     }

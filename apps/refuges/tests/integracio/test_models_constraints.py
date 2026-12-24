@@ -362,7 +362,7 @@ def test_username_curt_rebutjat_pero_buit_permes(username):
 
 def test_el_cataleg_d_idiomes_te_els_valors_inicials_i_un_idioma_nou_es_un_insert():
     am = account_models()
-    assert set(am.Language.objects.values_list('code', flat=True)) == {'ca', 'es', 'en', 'fr', 'eu'}
+    assert set(am.Language.objects.values_list('code', flat=True)) == {'ca', 'es', 'en', 'fr'}
     with as_owner():
         am.Language.objects.create(code='pt-br')
     make_user('u1', language_id='pt-br')
