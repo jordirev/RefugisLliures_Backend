@@ -2,17 +2,27 @@
 
 > **[FET]** comprovat al codi · **[INFERÈNCIA]** deducció · **[NO VERIFICAT]** depèn de config externa.
 
-L'usuari es registra a **Firebase Auth des del client** (el backend no crea comptes d'Auth). Després el client crida `POST /api/users/` per crear el perfil a Firestore.
+> **Migrat a PostgreSQL (chunk 3).** L'usuari, el perfil públic, l'avatar, els preferits i els visitats viuen a PostgreSQL (`apps/accounts/`); ja no hi ha `UserController`, `UserDAO`, `UserMapper`, `User` (dataclass) ni cache Redis d'usuari (`user_detail`). Des del chunk 7 els dos comptadors són SQL i, des del chunk 10, l'esborrat és un procediment únic transaccional sense Firestore (D42). Decisions: [DECISIONS_AUTONOMES D19–D23, D42](../migration/DECISIONS_AUTONOMES.md); disseny: [postgres-schema §2.1–2.4, §5.2](../design/postgres-schema.md).
 
-## Endpoints (`api/views/user_views.py`)
+L'usuari es registra a **Firebase Auth des del client** (el backend no crea comptes d'Auth, però sí que els esborra a `DELETE /users/{uid}/`). Després el client crida `POST /api/users/` per crear la fila de `users.users` + `users.user_public_profiles`. **Fins que no ho fa, tot endpoint autenticat (excepte `POST /users/`) respon 403 `profile_required`** (vegeu [flux 12](12-media-moderation.md#permisos-apipermissionspy)).
+
+## Endpoints (`apps/accounts/views.py`, rutes a `apps/accounts/urls.py`, incloses des d'`refugis_lliures/urls.py` sota `users/`)
 | Mètode | URL | Vista | Permisos |
 |---|---|---|---|
-| POST | `/api/users/` | `UsersCollectionAPIView.post` (L101) | IsAuthenticated (L74) |
-| GET | `/api/users/{uid}/` | `UserDetailAPIView.get` (L175) | IsAuthenticated |
-| PATCH | `/api/users/{uid}/` | `.patch` (L221) | IsAuthenticated + IsSameUser |
-| DELETE | `/api/users/{uid}/` | `.delete` (L262) | IsAuthenticated + IsSameUser |
+| POST | `/api/users/` | `UsersCollectionAPIView.post` | `IsAuthenticated` (**sense** `HasProfile`: és l'única via per crear-lo) |
+| GET | `/api/users/{uid}/` | `UserDetailAPIView.get` | `IsAuthenticated` + `HasProfile` |
+| PATCH | `/api/users/{uid}/` | `.patch` | `IsAuthenticated` + `HasProfile` + `IsSameUser` |
+| DELETE | `/api/users/{uid}/` | `.delete` | `IsAuthenticated` + `IsSameUser` (sense `HasProfile`, D42; vista `non_atomic_requests`) |
 
-Col·lecció: **`users/{uid}`** (`api/daos/user_dao.py:19`). Model: `api/models/user.py:11-23` (camps: `uid, username, avatar_metadata, language='ca', favourite_refuges, visited_refuges, uploaded_photos_keys, num_shared_experiences, num_renovated_refuges, created_at`). A Firestore l'avatar es desa com a `media_metadata: {key, uploaded_at}` (sense URL); `to_dict()` retorna tant `media_metadata` com `avatar_metadata` (amb URL presignada) (`api/models/user.py:30-52`).
+Taules (schema `users`, [postgres-schema §2.1–2.4](../design/postgres-schema.md)): `users` (`uid` = UID de Firebase, `language`, `created_at`, `age_confirmed_at`, `age_threshold`, `moderation_strikes`, `is_blocked`, `blocked_reason`, `blocked_at`), `user_public_profiles` (`username`, `updated_at`), `user_avatars`, `user_favourite_refuges`, `user_visited_refuges`, i el catàleg `languages`. **No es desa mai la data de naixement ni l'email** **[FET]**.
+
+## Forma de la resposta
+- **Perfil propi** (`uid == token`): `{uid, username, avatar_metadata, language, favourite_refuges[], visited_refuges[], uploaded_photos_keys[], num_shared_experiences, num_renovated_refuges, created_at, age_confirmed}` (`own_profile_to_dict`). Una sola consulta (`selectors.get_own_profile`: JOIN al perfil + `ArraySubquery` per a llistes i claus de fotos + subconsulta JSON per a l'avatar) **[FET]**.
+- **Perfil d'un altre usuari** (també si qui crida és admin, D23): només `{uid, username, avatar_metadata}` (`selectors.get_public_profile`, 1 consulta). Ja no exposa llistes, claus de fotos ni comptadors (abans: [TECH_DEBT B3](../TECH_DEBT.md), resolt) **[FET]**.
+- `favourite_refuges`/`visited_refuges`: IDs (UUID com a string) ordenats de més recent a menys per `(created_at DESC, refuge_id DESC)`; `uploaded_photos_keys`: claus de `refuges.refuge_media` amb `creator_uid = uid` (tots els estats), ordenades de més recent a menys per `(uploaded_at DESC, key DESC)` (D19).
+- `num_renovated_refuges` (chunk 5): **SQL**, `apps.renovations.selectors.RENOVATED_REFUGES_SQL` (reformes creades + reformes on participa, passades incloses, expulsats no), subconsulta de `selectors.get_profile_counts`. Pressupost del perfil propi: ≤ 3 consultes (D35).
+- `num_shared_experiences` (chunk 7): `count(*)` d'`activity.experiences` del creador (totes, de qualsevol refugi). `selectors.get_profile_counts` calcula els **dos comptadors en una sola consulta SQL** (subconsulta d'experiències + `RENOVATED_REFUGES_SQL`); el perfil propi (GET, PATCH) ja no toca Firestore. Si la BD falla → 500 «Error de base de dades en obtenir els comptadors de l'usuari» (no es mostren zeros falsos). El `POST` retorna 0/0 sense consultar-los (usuari nou). Resol [TECH_DEBT U1](../TECH_DEBT.md) **[FET]**.
+- `avatar_metadata`: `MediaItem` amb URL presignada (1 h) o `null`; sense miniatura, `thumb_url = url`.
 
 ## Alta — diagrama
 
@@ -22,105 +32,92 @@ sequenceDiagram
     participant C as Client
     participant V as UsersCollectionAPIView
     participant S as UserCreateSerializer
-    participant UC as UserController
-    participant D as UserDAO
-    participant K as CacheService
-    participant F as Firestore users/{uid}
+    participant SV as services.create_user
+    participant DB as PostgreSQL (rol app, RLS)
 
-    C->>V: POST /api/users/ {username, language?} + Bearer
+    C->>V: POST /api/users/ {username?, language?, birth_date?} + Bearer
     V->>V: uid = request.user_uid (401 si falta)
-    V->>S: is_valid()
+    V->>S: is_valid() (idioma contra users.languages)
     S-->>V: errors → 400 {error, details}
-    V->>UC: create_user(data, uid)
-    UC->>D: get_user_by_uid(uid)
-    D->>K: get user_detail:uid:{uid}
-    alt existeix
-        UC-->>V: (False, None, "...ja existeix")
-        V-->>C: 409
-    else no existeix
-        UC->>UC: afegeix uid, created_at=get_madrid_now()
-        UC->>D: create_user(data)
-        D->>F: set({username, language, uid, created_at})
-        UC-->>V: (True, User, None)
-        V-->>C: 201 UserSerializer(user)
+    V->>SV: create_user(uid, ...)
+    alt birth_date < 16 anys
+        SV-->>V: UserUnderage → 403 underage (no es crea res)
+    else compte de Firebase ja esborrat (firebase_auth.get_user → UserNotFoundError)
+        SV-->>V: FirebaseAccountNotFound → 401 account_not_found
+    else
+        SV->>DB: savepoint: INSERT users + INSERT user_public_profiles
+        alt UID ja existeix (IntegrityError + exists)
+            SV-->>V: UserAlreadyExists → 409
+        else
+            V-->>C: 201 perfil propi (comptadors 0/0)
+        end
     end
 ```
 
 ## Passos clau
-- **Alta**: `UserCreateSerializer` (`api/serializers/user_serializer.py:131-143`) — `username` (≥2 caràcters), `language` ∈ `ca|es|en|fr` (default `ca`). `UserController.create_user` (`api/controllers/user_controller.py:29-62`) → `UserDAO.create_user` (`api/daos/user_dao.py:27-50`). Només es desen `username, language, uid, created_at` **[FET]**; comptadors i llistes s'afegeixen més tard amb `ArrayUnion`/`Increment`.
-- **Consulta**: `UserDAO.get_user_by_uid` (`api/daos/user_dao.py:52-92`), cache `user_detail:uid:{uid}` (600 s). `User.from_dict` presigna l'avatar (`api/models/user.py:54-79`).
-- **Edició**: `UserUpdateSerializer` (`api/serializers/user_serializer.py:145-163`) → `UserController.update_user` (`api/controllers/user_controller.py:88-123`) → `UserDAO.update_user` (`api/daos/user_dao.py:94-126`, `update()` + invalida `user_detail`). Fa 3 lectures (exists, update llegeix, re-get).
+- **Alta** (`services.create_user`): només `uid`, `language` (per defecte, `en`, el posa la BD) i, si hi ha `birth_date` ≥ 16, `age_confirmed_at` + `age_threshold=16`. `username` buit per defecte (la BD permet `''`). Usuari + perfil públic en un `transaction.atomic()` (savepoint). L'idioma es valida contra el catàleg `users.languages` (no una llista fixa) **[FET]**. Un duplicat concurrent el resol la PK: `IntegrityError` → 409 (ja no hi ha *check-then-set*).
+- **Consulta**: vegeu «Forma de la resposta». Un UID inexistent: 404.
+- **Edició** (`services.update_user`): `UserUpdateSerializer` accepta `username` i/o `language` **sense cap `default=`** i exigeix almenys un camp (un cos buit o camps desconeguts → 400; `username=''` és vàlid, D23). Resol [TECH_DEBT M1](../TECH_DEBT.md). Respon 200 amb el perfil propi.
+- **`ensure_user`** (`services.ensure_user`, `INSERT … ON CONFLICT DO NOTHING`): el fa servir `scripts/manage_admins.py add` per crear la fila d'un admin (vegeu [admin-management](../guides/admin-management.md)).
 
-## Esborrat en cascada — diagrama
+## Esborrat: procediment únic (D42)
+
+`DELETE /api/users/{uid}/` → `services.delete_user(uid)`. Detall, fallades i què es conserva: [deep-dive](../deep-dives/user-deletion.md).
+
+**Contracte HTTP** **[FET]**:
+- Permisos: `IsAuthenticated` + `IsSameUser` (**sense** `HasProfile`: és idempotent; un usuari bloquejat també pot esborrar-se). El `uid` de la URL ha de ser el del token → si no, 403.
+- **204** sense cos en èxit, **també si l'usuari ja no té fila** a `users.users` (reintent: es salta al pas de Firebase; sense auditoria). No hi ha 404 a aquest endpoint.
+- 401 sense token vàlid; 403 si `uid` ≠ token; **500 `{error, error_id}`** si R2 o Firebase Auth fallen (`UserDeletionError`) o la BD falla.
+- La vista és `non_atomic_requests` i el `DELETE` no passa pel hook de RLS (`skip_rls_hook`): `delete_user` obre la seva pròpia transacció i el context de RLS (`rls_context(uid)`).
+
+**Procediment**: (1) *una* transacció amb `FOR UPDATE` de la fila d'usuari, claus d'R2, reformes vigents, denúncies automàtiques dels mitjans ocults només per denúncies seves (pas 2 de §8.4), `comment` de propostes a NULL, `DELETE users.users` (cascades/`SET NULL`), auditoria `user.deleted` sense identificadors, `SET CONSTRAINTS ALL IMMEDIATE` i, l'últim, **R2** (si falla, tot es desfà); un deadlock amb moderació es reintenta fins a 2 cops; (2) **després del `COMMIT`**, `firebase_auth.delete_user(uid)` (`UserNotFoundError` = èxit). El client **no** crida `user.delete()`: només reautentica, crida aquest endpoint i fa `signOut` local.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant C as Client
     participant V as UserDetailAPIView.delete
-    participant UC as UserController.delete_user
-    participant EC as ExperienceController
-    participant DC as DoubtController/DAO
-    participant PD as RefugeProposalDAO
-    participant RC as RenovationController
-    participant RL as RefugiLliureController/DAO
-    participant VC as RefugeVisitController
+    participant S as services.delete_user
+    participant DB as PostgreSQL
     participant R2 as R2MediaService
-    participant F as Firestore
+    participant FA as Firebase Auth
 
     C->>V: DELETE /api/users/{uid}/
-    V->>UC: delete_user(uid)
-    UC->>EC: 1. delete_experiences_by_creator
-    EC->>F: experiences where creator_uid → delete
-    UC->>DC: 2. delete_doubts_by_creator (+ answers)
-    UC->>DC: 3. delete_answers_by_creator (collection_group 'answers')
-    UC->>PD: 4. anonymize_proposals_by_creator (creator_uid='unknown')
-    UC->>RC: 5. delete_current_renovations_by_creator (+ decrement participants)
-    UC->>RC: 6. anonymize past renovations, treure de participants/expelled
-    UC->>RL: 7. delete_multiple_refugi_media per refugi (uploaded_photos_keys)
-    RL->>R2: delete_file × N
-    UC->>R2: 8. esborrar avatar
-    UC->>RL: 9. remove_visitor_from_all_refuges (ArrayRemove)
-    UC->>VC: 10. remove_user_from_all_visits (scan refuge_visits)
-    UC->>F: 11. users/{uid}.delete()
-    alt algun pas falla
-        UC-->>V: (False, error) — passos anteriors JA aplicats
-        V-->>C: 404 (sempre 404, també errors interns)
+    V->>S: delete_user(uid)
+    S->>DB: BEGIN; SELECT … FOR UPDATE (users.users)
+    alt hi ha fila
+        S->>DB: reformes · denúncies automàtiques · comment · DELETE users · audit · SET CONSTRAINTS IMMEDIATE
+        S->>R2: delete_files(avatar, mitjans, experiències, quarantine/)
+        S->>DB: COMMIT
+    else sense fila (reintent)
+        S->>DB: COMMIT buit
+    end
+    S->>FA: delete_user(uid)
+    alt R2 o Firebase fallen (UserDeletionError)
+        V-->>C: 500 {error, error_id} (R2: tot desfet · Firebase: dades ja esborrades, reintentable)
     else ok
         V-->>C: 204
     end
 ```
 
-Detall de cada pas (`api/controllers/user_controller.py:125-276`). Criteri esborrar vs anonimitzar, abast complet, estratègia d'errors i com mantenir-ho: [deep-dives/user-deletion.md](../deep-dives/user-deletion.md).
-
-| # | Acció | Codi |
-|---|---|---|
-| 1 | Esborra experiències (no les fotos: queden per al pas 7) | `api/daos/experience_dao.py:323-366` |
-| 2 | Esborra dubtes de l'usuari i totes les seves respostes | `api/daos/doubt_dao.py:388-440` |
-| 3 | Esborra respostes de l'usuari i recompta `answers_count` | `api/daos/doubt_dao.py:442-497` |
-| 4 | Anonimitza propostes (`creator_uid='unknown'`) | `api/daos/refuge_proposal_dao.py:814-849` |
-| 5 | Esborra renovations vigents creades per l'usuari; decrementa comptadors de participants | `api/daos/renovation_dao.py:509-562` |
-| 6 | Anonimitza renovations passades (`creator_uid='unknown'`, `group_link=None`); `ArrayRemove` a `participants_uids` i `expelled_uids` | `api/daos/renovation_dao.py:564-696` |
-| 7 | Esborra fotos pujades (R2 + `media_metadata` + `media_keys`) | `api/controllers/refugi_lliure_controller.py:296-370` |
-| 8 | Esborra avatar | `api/controllers/user_controller.py:243-249` |
-| 9 | Treu l'UID de `visitors` dels refugis visitats | `api/daos/refugi_lliure_dao.py:577-622` |
-| 10 | Treu l'usuari de visites planificades | `api/controllers/refuge_visit_controller.py:314-340` |
-| 11 | Esborra `users/{uid}` | `api/daos/user_dao.py:128-160` |
+**Reintent del client**: davant un 500 el client ha de tornar a cridar el mateix `DELETE` (el token continua vàlid mentre el compte existeixi): si les dades ja eren fora, la resposta és 204 ([client-auth-usage](../guides/client-auth-usage.md)).
 
 ## Errors
 | Cas | HTTP |
 |---|---|
 | Sense token | 401 (middleware) |
-| Serializer invàlid | 400 `{error, details}` |
-| Perfil ja existeix | 409 (match de `'ja existeix'`, `api/views/user_views.py:124`) |
-| Usuari no trobat | 404 |
-| `uid` URL ≠ token (PATCH/DELETE) | 403 (IsSameUser) |
-| Qualsevol fallada a DELETE | **404** (`api/views/user_views.py:268-271`) |
+| Sense fila a `users.users` (qualsevol endpoint llevat de `POST /users/`) | **403 `profile_required`** |
+| Cos invàlid (idioma fora del catàleg, `birth_date` futura o < 1900, cap camp a PATCH) | 400 `{error, details}` |
+| `birth_date` de menor de 16 anys | 403 `underage` (`coded_error`) |
+| Perfil ja existeix | 409 |
+| `POST /users/` amb el token d'un compte de Firebase ja esborrat | 401 `account_not_found` (`coded_error`) |
+| Usuari no trobat (GET/PATCH d'un uid inexistent; el DELETE és idempotent: 204) | 404 |
+| `uid` URL ≠ token (PATCH/DELETE) | 403 (`IsSameUser`) |
+| Fallada de BD, d'R2 o de Firebase Auth (esborrat) | 500 `{error, error_id}` |
 
-## Gotchas i bugs
-- PATCH reseteja `language` a `'ca'` si no s'envia (`api/serializers/user_serializer.py:150`) **[FET]** — vegeu [TECH_DEBT M1](../TECH_DEBT.md).
-- Alta no transaccional (check + `set`): dues peticions concurrents → la segona sobreescriu **[INFERÈNCIA]**.
-- Esborrat no atòmic: si falla al pas 7, els passos 1-6 ja s'han aplicat **[FET]**.
-- El compte de Firebase Auth **no** s'esborra al backend (cap `auth.delete_user` a `api/`) **[FET]**; s'espera que ho faci el client **[INFERÈNCIA]**.
-- GET d'un altre usuari exposa llistes i `uploaded_photos_keys` (`api/views/user_views.py:155-156`, `api/serializers/user_serializer.py:112-119`) **[FET]**.
-- `num_uploaded_photos` és al serializer però no a `User.to_dict()` (`api/models/user.py:40-52`) **[FET]**.
+## Gotchas
+- El perfil propi **ja no depèn de Firestore** (chunk 7): els comptadors són SQL; el pressupost del perfil propi segueix sent ≤ 3 consultes i constant (D38).
+- L'esborrat és atòmic a la BD i a R2 (R2 dins la transacció: si falla, tot es desfà); Firebase Auth va **després del `COMMIT`**: si falla, les dades ja són fora i el `DELETE` es reintenta i dóna 204 **[FET]**.
+- El compte de Firebase Auth l'esborra el **backend** (últim pas, després del `COMMIT`; U7, D42): ja no hi ha la finestra «dades sense compte» **[FET]**.
+- **Bloqueig i esborrat (U7)**: un bloqueig és del compte (UID). Esborrar-se i tornar amb el **mateix** UID no és possible: el compte de Firebase ja no existeix i `POST /users/` amb un token encara vigent (fins a 1 h) respon 401 `account_not_found` (`services.create_user` comprova `firebase_auth.get_user`). Un compte **nou** amb un altre email és un UID nou sense *strikes*: s'accepta (decisió del PO, 26/10); no es desa cap hash d'email ni identificador de dispositiu o telèfon. L'abús persistent es tracta bloquejant el compte nou quan reincideix.
+- PostgreSQL comença de zero (decisió del PO): els usuaris de Firestore no es migren; cada usuari ha de fer `POST /users/` (403 `profile_required` fins llavors).

@@ -9,7 +9,7 @@
 3. L'envia a cada petició: `Authorization: Bearer <idToken>`.
 4. El backend el verifica; si no és vàlid → 401. Si és vàlid però no té permís → 403.
 
-Públics (sense token): `GET /api/health/`, `GET /api/refuges/`, `GET /api/refuges/{id}/`, `/swagger/`, `/redoc/`. Tota la resta requereix token (i alguns, a més, `IsSameUser` o admin).
+Públics (sense token): `GET /api/health/`, `GET /api/refuges/`, `GET /api/refuges/{id}/`, `/swagger/`, `/swagger.json`, `/swagger.yaml`, `/redoc/`. Tota la resta requereix token (i alguns, a més, `IsSameUser` o admin).
 
 > ⚠️ Un token **caducat o invàlid** a una ruta pública també dona 401: no s'ignora ([GOTCHAS #4](../GOTCHAS.md)).
 
@@ -32,13 +32,19 @@ async function callAPI(path, options = {}) {
     headers: { ...options.headers, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
   if (res.status === 401) throw new Error('Token invàlid o expirat');   // refrescar / login
-  if (res.status === 403) throw new Error('Permís denegat');            // p. ex. uid d'un altre usuari
+  if (res.status === 403) {                                              // p. ex. uid d'un altre usuari
+    const body = await res.clone().json().catch(() => ({}));
+    if (body.error === 'profile_required') throw new Error('profile_required');   // cal fer POST /api/users/
+    throw new Error('Permís denegat');
+  }
   if (!res.ok) throw new Error(`Error ${res.status}`);
   return res.status === 204 ? null : res.json();
 }
 
 const me = await callAPI(`/api/users/${auth.currentUser.uid}/`);
 ```
+**Perfil obligatori (chunk 3).** Un usuari acabat de registrar a Firebase Auth encara no té perfil al backend: tots els endpoints autenticats (tret de `POST /api/users/`) responen **403 `{"error": "profile_required"}`**. El client ha de cridar `POST /api/users/` (`{username?, language?, birth_date?}`) just després del registre o, si rep `profile_required`, fer-ho i reintentar. `GET /api/users/{uid}/` d'un altre usuari només retorna `{uid, username, avatar_metadata}`.
+
 Les pujades de fitxers (fotos de refugi, d'experiència i avatar) **no** passen pel backend en multipart: demana `POST /api/media/upload-intents/` (JSON), fes `PUT` a la URL prefirmada de R2 amb el `Content-Type` retornat i confirma amb `POST /api/media/upload-intents/confirm/` ([flux 3](../flows/03-refuge-media-upload.md)). Les experiències (`POST`/`PATCH /api/experiences/`) són només JSON.
 
 ## 3. Provar amb cURL
@@ -64,8 +70,9 @@ curl -X PATCH -H "Authorization: Bearer <token>" -H "Content-Type: application/j
 | 401 | `Token invàlid` | Token d'un altre projecte Firebase o corrupte |
 | 403 | (DRF) | L'`uid` de la URL no és el teu (`IsSameUser`) o no ets admin |
 | 500 | — | Backend sense credencials de Firebase ([firebase-credentials.md](firebase-credentials.md)) |
+| 500 | `{error, error_id}` a `DELETE /api/users/{uid}/` | Esborrat de compte: **torna a cridar el mateix `DELETE`**. Si R2 va fallar, no s'ha canviat res; si va fallar Firebase Auth, les dades ja són fora i el reintent retorna 204 i acaba d'esborrar el compte (el token continua vàlid mentre el compte existeixi). No facis `signOut` fins al 204 |
 
-Llista completa i línies de codi: [flux 0 §Errors](../flows/00-auth-request-pipeline.md#errors).
+Llista completa: [flux 0 §Errors](../flows/00-auth-request-pipeline.md#errors).
 
 ## Errors amb codi (feature images)
-Alguns 403/409 porten `{"error": "<codi>", "code": "<codi>", "message": "..."}` amb codi ∈ `user_blocked`, `age_not_confirmed`, `not_owner`, `underage`, `own_media`, `already_reported`, `already_resolved`, `moderation_blocked`. El client ha de decidir pel camp `code` (o `error`), no pel text.
+Alguns 403/409 porten `{"error": "<codi>", "code": "<codi>", "message": "..."}` amb codi ∈ `user_blocked`, `age_not_confirmed`, `not_owner`, `underage`, `own_media`, `own_content`, `media_review_pending`, `already_reported`, `already_resolved`, `moderation_blocked`. El client ha de decidir pel camp `code` (o `error`), no pel text.

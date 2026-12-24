@@ -1,6 +1,7 @@
 [run]
 # Directoris a incloure en el coverage
-source = api
+source =
+    apps
 
 # Fitxers a excloure
 omit =
@@ -16,12 +17,14 @@ omit =
     */asgi.py
     */settings.py
     */urls.py
-    */firebase_config.py
     */apps.py
     */admin.py
     */__init__.py
-    */services/*
-    */utils/*
+    */apps/core/swagger/*
+    # Eina dels e2e: és codi de test, i dins de pytest (i a la CI) els e2e se salten
+    */apps/core/e2e/*
+    */management/commands/e2e.py
+    */management/commands/dev_token.py
 
 [report]
 # Excloure línies específiques del report

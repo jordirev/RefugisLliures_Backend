@@ -6,9 +6,11 @@ on:
     - cron: '*/9 * * * *'
   workflow_dispatch: # Permet executar manualment
 
+permissions: {}
+
 jobs:
   ping:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     
     steps:
       - name: Ping website
