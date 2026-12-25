@@ -14,7 +14,7 @@
 | POST | `/api/doubts/{doubt_id}/answers/{answer_id}/` (rèplica) | `AnswerReplyAPIView.post` | + IsNotBlocked + IsAgeConfirmed | 201 resposta amb `parent_answer_id = answer_id` |
 | DELETE | `/api/doubts/{doubt_id}/answers/{answer_id}/` | `AnswerReplyAPIView.delete` | IsAuthenticated + HasProfile; propietat al service | 204 |
 
-**Permisos [FET]** (`ContentWritePermissionsMixin`, `apps/auth/permissions.py`): els tres `POST` exigeixen `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` (decisió del PO 26/10, [D30](../migration/DECISIONS_AUTONOMES.md)); `GET` i `DELETE` només `IsAuthenticated, HasProfile`, de manera que un usuari bloquejat o sense edat confirmada pot llegir i esborrar el que és seu (RGPD).
+**Permisos [FET]** (`ContentWritePermissionsMixin`, `apps/auth/permissions.py`): els tres `POST` exigeixen `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` (decisió del PO 26/10, [D30](../migration/DECISIONS_AUTONOMES.md)); `GET` i `DELETE` només `IsAuthenticated, HasProfile`, de manera que un usuari bloquejat o sense edat confirmada pot llegir i esborrar el que és seu (RGPD). Els tres accepten `Idempotency-Key` ([flux 13](13-idempotency.md)).
 
 ## Forma JSON [FET] (`apps/doubts/serializers.py`)
 - **Dubte**: `{id, refuge_id, creator_uid, message, created_at, answers_count, answers: [...]}`. **`answers` surt sempre**, `[]` si no n'hi ha (D30: abans s'ometia la clau; el frontend té `answers?`, no es trenca). `answers_count` no es desa: és el nombre de respostes precarregades (al `POST` surt `0`).

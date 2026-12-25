@@ -27,7 +27,7 @@ from apps.core.swagger.error_responses import (
     ERROR_400_INVALID_DATA, ERROR_401_UNAUTHORIZED, ERROR_403_ADMIN_ONLY, ERROR_403_FORBIDDEN,
     ERROR_403_REPORT_FORBIDDEN, ERROR_403_TEXT_REPORT_FORBIDDEN, ERROR_404_MEDIA_NOT_FOUND,
     ERROR_404_REPORT_NOT_FOUND, ERROR_404_TEXT_NOT_FOUND, ERROR_409_ALREADY_REPORTED, ERROR_409_ALREADY_RESOLVED,
-    ERROR_409_TEXT_RESOLVE, ERROR_500_INTERNAL_ERROR)
+    ERROR_409_TEXT_RESOLVE, ERROR_422_IDEMPOTENCY_KEY_REUSED, ERROR_500_INTERNAL_ERROR)
 from apps.core.swagger.examples import (
     EXAMPLE_ADMIN_MEDIA_REPORT_RESOLVE_REQUEST, EXAMPLE_ADMIN_MEDIA_REPORT_RESOLVE_RESPONSE,
     EXAMPLE_ADMIN_MEDIA_REPORTS_LIST, EXAMPLE_ADMIN_TEXT_REPORT_RESOLVE_RESPONSE, EXAMPLE_ADMIN_TEXT_REPORTS_LIST,
@@ -35,6 +35,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_TEXT_REPORT_REQUEST, EXAMPLE_TEXT_REPORT_RESPONSE)
 from apps.audit import services as audit
 from apps.core.errors import invalid_data, server_error
+from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 
 from . import selectors, services
 from .serializers import (
@@ -76,6 +77,7 @@ class MediaReportsAPIView(APIView):
             "404 si el mitjà és retirat o evidència retinguda.\n\n"
             f"Exemple de petició: `{json.dumps(EXAMPLE_MEDIA_REPORT_REQUEST, ensure_ascii=False)}`"
         ),
+        manual_parameters=[IDEMPOTENCY_KEY_PARAM],
         request_body=MediaReportCreateSerializer,
         responses={
             201: openapi.Response('Denúncia creada', MediaReportResponseSerializer,
@@ -85,9 +87,11 @@ class MediaReportsAPIView(APIView):
             403: ERROR_403_REPORT_FORBIDDEN,
             404: ERROR_404_MEDIA_NOT_FOUND,
             409: ERROR_409_ALREADY_REPORTED,
+            422: ERROR_422_IDEMPOTENCY_KEY_REUSED,
             500: ERROR_500_INTERNAL_ERROR,
         },
     )
+    @idempotent
     def post(self, request):
         serializer = MediaReportCreateSerializer(data=request.data)
         if not serializer.is_valid():
@@ -128,6 +132,7 @@ class TextReportsAPIView(APIView):
             "not_found si no existeix.\n\n"
             f"Exemple de petició: `{json.dumps(EXAMPLE_TEXT_REPORT_REQUEST, ensure_ascii=False)}`"
         ),
+        manual_parameters=[IDEMPOTENCY_KEY_PARAM],
         request_body=TextReportCreateSerializer,
         responses={
             201: openapi.Response('Denúncia creada', TextReportResponseSerializer,
@@ -137,9 +142,11 @@ class TextReportsAPIView(APIView):
             403: ERROR_403_TEXT_REPORT_FORBIDDEN,
             404: ERROR_404_TEXT_NOT_FOUND,
             409: ERROR_409_ALREADY_REPORTED,
+            422: ERROR_422_IDEMPOTENCY_KEY_REUSED,
             500: ERROR_500_INTERNAL_ERROR,
         },
     )
+    @idempotent
     def post(self, request):
         serializer = TextReportCreateSerializer(data=request.data)
         if not serializer.is_valid():

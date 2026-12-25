@@ -392,6 +392,13 @@ ERROR_409_ALREADY_REPORTED = openapi.Response(
     examples={"application/json": _coded('already_reported', "Ja has denunciat aquest contingut")}
 )
 
+ERROR_422_IDEMPOTENCY_KEY_REUSED = openapi.Response(
+    description="La `Idempotency-Key` ja s'ha fet servir per a una petició amb una ruta o un cos diferents",
+    schema=ERROR_SCHEMA_CODED,
+    examples={"application/json": _coded('idempotency_key_reused',
+                                         "Aquesta Idempotency-Key ja s'ha fet servir per a una altra petició")}
+)
+
 ERROR_409_TEXT_RESOLVE = openapi.Response(
     description="already_resolved | media_review_pending (abans cal resoldre la denúncia d'una foto de l'experiència)",
     schema=ERROR_SCHEMA_CODED,

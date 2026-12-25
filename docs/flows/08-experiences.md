@@ -12,7 +12,7 @@
 | PATCH | `/api/experiences/{experience_id}/` | `ExperienceDetailAPIView.patch` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed; **propietat al service** (creador o admin; si no, 403 `not_owner`) | JSON `{comment?, condition?, visited_on?}` → 200 `{experience}` |
 | DELETE | `/api/experiences/{experience_id}/` | `.delete` | IsAuthenticated + HasProfile (**sense** IsNotBlocked/IsAgeConfirmed, D38); propietat al service | — → 200 `{success, message}` |
 
-Els permisos es trien per mètode (`ContentWritePermissionsMixin`, `apps/auth/permissions.py`: `POST`/`PATCH` hi afegeixen `IsNotBlocked` i `IsAgeConfirmed`). Un usuari bloquejat pot llegir i esborrar el que és seu (RGPD), però no crear ni editar **[FET]**. Les vistes només accepten JSON (`parser_classes = [JSONParser]`).
+Els permisos es trien per mètode (`ContentWritePermissionsMixin`, `apps/auth/permissions.py`: `POST`/`PATCH` hi afegeixen `IsNotBlocked` i `IsAgeConfirmed`). Un usuari bloquejat pot llegir i esborrar el que és seu (RGPD), però no crear ni editar **[FET]**. Les vistes només accepten JSON (`parser_classes = [JSONParser]`). El `POST` accepta `Idempotency-Key` ([flux 13](13-idempotency.md)).
 
 ## Model de dades [FET]
 - `activity.experiences` (`apps/experiences/models.py: Experience`): `id` (uuid v7, `DEFAULT uuidv7()`), `refuge_id` → `refuges.refuges`, `creator_uid` → `users.users`, `comment`, `created_at`, `modified_at`, `condition` (smallint 0–3, **obligatòria**), `condition_counted_at` (el reescriu el trigger), `visited_on` (`date`, `NULL` si no se sap). Índexs `experiences_refuge_idx (refuge_id, modified_at DESC, id DESC)` i `experiences_creator_idx (creator_uid, modified_at DESC)`.

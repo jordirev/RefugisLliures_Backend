@@ -1219,6 +1219,29 @@ Grants: `SELECT, INSERT, DELETE` (**cap `UPDATE`**: registre immutable).
 
 > **Chunk 9 (implementat)** a `apps/audit/migrations/0001_initial.py` i `apps/audit/services.py`. Fidel al disseny, amb aquests detalls: `AuditLogService.log` fa l'`INSERT` en un *savepoint* i **mai llança**; actor `'system'`/`None` → `actor_uid` NULL amb `system_context()` acotat; quan `target_type = 'user'` l'UID afectat va a `subject_uid` (cap UID a `target_id`/`metadata`); `legal_hold` es deriva de l'acció (CSAM) i **no és retroactiu** (`app` no té `UPDATE`); `expire_at` = `now() + 365 d` (5 anys si `legal_hold`); CHECK de `metadata` (objecte, < 16 KiB). Les FK són `CASCADE DEFERRABLE INITIALLY IMMEDIATE` (`audit.0002`): un actor inexistent falla a l'`INSERT`, dins el *savepoint*. Purga: `purge_audit_logs` (lots de 5.000, sense planificar, R18).
 
+### 2.25 `users.idempotency_keys` (app `idempotency`; **RLS sí**, privada)
+
+Resposta d'un `POST` ja fet, per tornar-la si el client el reenvia amb la mateixa `Idempotency-Key` ([flux 13](../flows/13-idempotency.md)). Una fila només existeix si la resposta va ser 2xx.
+
+| Columna | Tipus | Null | Default | Notes |
+|---|---|---|---|---|
+| `user_uid` | `varchar(128)` | NO | — | PK (1/2); FK → `users.users` `CASCADE`, **immediata** (un compte que s'està esborrant falla a l'`INSERT`, no al `COMMIT`) |
+| `key` | `varchar(255)` | NO | — | PK (2/2); la tria el client: no és única entre usuaris |
+| `request_hash` | `varchar(64)` | NO | — | SHA-256 (hex) de la ruta i el cos |
+| `response_status` | `smallint` | NO | — | sempre 2xx |
+| `response_body` | `jsonb` | NO | — | **pot dur dades personals** |
+| `expire_at` | `timestamptz` | NO | `now() + interval '7 days'` | |
+
+Índex: `(expire_at)` (neteja en cada enviament nou amb clau: 100 files com a màxim, `FOR UPDATE SKIP LOCKED`, `system_context()`).
+```sql
+ALTER TABLE users.idempotency_keys ENABLE ROW LEVEL SECURITY;
+CREATE POLICY idempotency_select ON users.idempotency_keys FOR SELECT TO app USING (user_uid = {U} OR {SYS});
+CREATE POLICY idempotency_insert ON users.idempotency_keys FOR INSERT TO app WITH CHECK (user_uid = {U});
+CREATE POLICY idempotency_update ON users.idempotency_keys FOR UPDATE TO app USING ({SYS}) WITH CHECK (false);  -- només per al `FOR UPDATE` de la neteja
+CREATE POLICY idempotency_delete ON users.idempotency_keys FOR DELETE TO app USING (user_uid = {U} OR {SYS});
+```
+Grants: `SELECT, INSERT, UPDATE, DELETE`.
+
 ---
 
 ## 3. Enumeracions
@@ -1698,6 +1721,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBL
 | `moderation.moderation_hash_blocklist` | — | — | — | — | només `EXECUTE moderation.fn_hash_match(...)` |
 | `moderation.media_deletion_queue` | ✔ | — | ✔ | ✔ | només `{SYS}`; l'omplen els triggers |
 | `audit.audit_logs` | ✔ | ✔ | — | ✔ | **sense `UPDATE`**: registre immutable (el *trigger* de `legal_hold` actua com a propietari) |
+| `users.idempotency_keys` | ✔ | ✔ | ✔ | ✔ | cap fila es canvia: `UPDATE` només cal per al `FOR UPDATE` de la neteja (`WITH CHECK (false)`) |
 | funcions `core.*` | — | — | — | — | `EXECUTE` (§2.0) |
 
 Ja no hi ha columnes *identity* (totes les PK són `uuid`): els `ALTER DEFAULT PRIVILEGES … ON SEQUENCES` de §7.1 són innecessaris i es poden ometre. Cap `TRUNCATE`: els tests fan servir `DELETE`/transaccions amb *rollback*.
@@ -1915,6 +1939,7 @@ def puntua_refugi(info):
 - Una proposta aprovada amb `description` posa `description_translations = {}`: les traduccions eren del text anterior. Fins que no se n'hi posin de noves, tothom veu el text nou.
 - **`refuges.0004_catalog_2026_12`** porta el catàleg nou a les BD ja carregades (`load_refuges` és d'un sol ús). Reconeix cada refugi pels enllaços, no trepitja el que ha canviat una proposta aprovada ni les condicions amb vots, i no esborra cap refugi del qual pengi contingut d'usuaris. El detall dels canvis és a [apps/refuges/data/README.md](../../apps/refuges/data/README.md).
 - **`refuges.0005_basque_descriptions`** afegeix el basc a les BD ja carregades. Només el rep el refugi que té exactament el text del catàleg: una descripció editada per una proposta es queda sense traducció.
+- **`refuges.0007_emergency_refuges`** passa a tipus `emergence` els refugis amb un enllaç de la FEEC i dos de la UEC (Mataró i Baborte): 7 en total. Val també per als que tinguin el tipus editat per una proposta (decisió del PO, 25/12/2026).
 
 ## 10. UML físic (Mermaid)
 

@@ -12,6 +12,7 @@ No s'editen a mà: es generen al repositori [tractament-dades-refugis](https://g
 - **4 refugis nous** surten de separar-ne d'altres que s'havien fusionat per error. 24 registres duplicats s'han unit amb el seu.
 - **25 refugis surten** perquè les fonts diuen que ja no existeixen o que només en queden les ruïnes.
 - **Camps corregits amb les fonts:** tipus, places, equipament, municipi i departament de tots els refugis, i la posició i l'altitud d'uns quants.
+- **7 refugis d'emergència** (`emergence`): els que tenen un enllaç de la FEEC, el Mataró (Jardí Mataró) i el de Baborte (Cinquantenari). A les BD ja carregades els hi posa `refuges.0007_emergency_refuges`.
 
 ## `canvis_2026_12.json`
 - `surten`: refugis de l'anterior catàleg que ja no hi són. `motiu` és `duplicat` (`de` diu amb quin s'ha unit) o `desaparegut` (`explicacio` en dona la raó). S'identifiquen pels enllaços.
