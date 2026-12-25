@@ -6,7 +6,7 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 
 from apps.uploads.media import r2_media_service
-from apps.uploads.media.r2_config import get_r2_client
+from apps.uploads.media.r2_config import get_r2_bucket_name, get_r2_client, presigned_get_url
 from apps.uploads.tests.media_helpers import fake_r2_service
 
 pytestmark = pytest.mark.unit
@@ -34,6 +34,15 @@ def test_configuracio_incompleta(monkeypatch):
 def test_una_crida_a_r2_sempre_acaba_abans_dels_30_s_del_worker():
     config = get_r2_client().meta.config
     assert config.retries['total_max_attempts'] * (config.connect_timeout + config.read_timeout) < 30
+
+
+@pytest.mark.parametrize('key', ['refugis-lliures/1/a.webp', 'antiga/foto amb espais+i&símbols=~é.jpg'])
+def test_l_enllac_signat_es_identic_al_de_boto3(key):
+    def boto3_url():
+        return get_r2_client().generate_presigned_url(
+            'get_object', Params={'Bucket': get_r2_bucket_name(), 'Key': key}, ExpiresIn=3600)
+    before, ours, after = boto3_url(), presigned_get_url(key, 3600), boto3_url()
+    assert ours in (before, after)                                  # la signatura porta el segon en què es fa
 
 
 # ---------- operacions que no llancen ----------

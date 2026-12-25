@@ -78,7 +78,7 @@ def test_forma_d_una_denuncia_amb_la_previsualitzacio_del_mitja(client, world):
     media = rep['media']
     assert set(media) == MEDIA_ITEM_KEYS | {'status'}
     assert media['key'] == key and media['status'] == HIDDEN and media['creator_uid'] == 'u1'
-    assert media['url'].startswith('https://r2.test/') and 'thumb' in media['thumb_url']
+    assert f'/{key}?' in media['url'] and '_thumb.webp?' in media['thumb_url']
     assert (media['width'], media['height'], media['media_type']) == (800, 600, 'image')
     assert media['experience_id'] is None
 

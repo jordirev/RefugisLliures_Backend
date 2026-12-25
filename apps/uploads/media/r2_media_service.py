@@ -5,7 +5,7 @@ import uuid
 import logging
 from typing import List, Optional, Dict
 from botocore.exceptions import BotoCoreError, ClientError
-from .r2_config import get_r2_client, get_r2_bucket_name
+from .r2_config import get_r2_client, get_r2_bucket_name, presigned_get_url
 
 logger = logging.getLogger(__name__)
 
@@ -33,19 +33,7 @@ class R2MediaService:
         Returns:
             URL prefirmada per accedir al fitxer
         """
-        try:
-            url = self.client.generate_presigned_url(
-                'get_object',
-                Params={
-                    'Bucket': self.bucket_name,
-                    'Key': key
-                },
-                ExpiresIn=expiration
-            )
-            return url
-        except ClientError as e:
-            logger.error(f"Error generant URL prefirmada: {str(e)}")
-            raise Exception(f"Error generant URL prefirmada: {str(e)}")
+        return presigned_get_url(key, expiration)
     
     def delete_file(self, key: str) -> bool:
         """Elimina un fitxer. Retorna `False` (no llança) si R2 falla, també per un error de xarxa."""

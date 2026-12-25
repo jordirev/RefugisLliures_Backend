@@ -10,7 +10,8 @@ from typing import Iterable, Optional
 from django.contrib.postgres.expressions import ArraySubquery
 from django.contrib.postgres.search import TrigramSimilarity
 from django.contrib.gis.db.models import GeometryField
-from django.db.models import CharField, F, FloatField, Func, IntegerField, OuterRef, Prefetch, Q, QuerySet, Value
+from django.db.models import (
+    Case, CharField, F, FloatField, Func, IntegerField, OuterRef, Prefetch, Q, QuerySet, Value, When)
 from django.db.models.functions import Cast
 from django.db.models.functions import Coalesce, Greatest
 
@@ -30,8 +31,19 @@ def media_visible_to(viewer_uid: Optional[str], is_admin: bool) -> Q:
     return q
 
 
+# Data que l'app ensenya a la foto: quan es va fer o, si no se sap (o és posterior a la pujada), quan es va pujar.
+SHOWN_AT = Case(When(taken_at__lte=F('uploaded_at'), then=F('taken_at')), default=F('uploaded_at'))
+NEWEST_FIRST = (SHOWN_AT.desc(), '-uploaded_at', '-key')
+
+
 def ordered_media(viewer_uid: Optional[str], is_admin: bool) -> QuerySet:
-    return RefugeMedia.objects.filter(media_visible_to(viewer_uid, is_admin)).order_by('-uploaded_at', '-key')
+    """Mitjans que veu l'espectador, de més recent a més antic segons `SHOWN_AT` (determinista)."""
+    return RefugeMedia.objects.filter(media_visible_to(viewer_uid, is_admin)).order_by(*NEWEST_FIRST)
+
+
+def cover_photos(media: QuerySet) -> QuerySet:
+    """La foto més recent de cada refugi (`DISTINCT ON`), que és la portada a les llistes. Els vídeos no hi compten."""
+    return media.filter(media_type='image').order_by('refuge_id', *NEWEST_FIRST).distinct('refuge_id')
 
 
 def _with_links(qs: QuerySet) -> QuerySet:
@@ -57,7 +69,7 @@ def refuge_exists(refuge_id) -> bool:
 
 
 def get_refuge_media(refuge_id, viewer_uid: Optional[str] = None, is_admin: bool = False) -> list:
-    """Mitjans d'un refugi de més recent a menys, per `(uploaded_at DESC, key DESC)` (determinista)."""
+    """Mitjans d'un refugi, de més recent a més antic (`ordered_media`)."""
     return list(ordered_media(viewer_uid, is_admin).filter(refuge_id=refuge_id))
 
 
@@ -174,14 +186,19 @@ def search_queryset(filters: dict) -> QuerySet:
 
 def search_refuges(filters: dict, viewer_uid: Optional[str] = None, authenticated: bool = False,
                    is_admin: bool = False) -> list:
-    """Cerca amb filtres: 1 consulta (+1 de mitjans en bloc, amb `Prefetch`, si l'espectador és autenticat)."""
+    """
+    Cerca amb filtres: 1 consulta (+1 amb la portada de cada refugi, en bloc, si l'espectador és autenticat).
+
+    Només la portada: l'app demana aquí tots els refugis de cop, i signar les URL de totes les fotos trigava més de 20 s.
+    La resta són al detall i a `GET /refuges/{id}/media/`.
+    """
     qs = search_queryset(filters)
     if authenticated:
-        qs = qs.prefetch_related(Prefetch('media', queryset=ordered_media(viewer_uid, is_admin),
-                                          to_attr='media_list'))
+        covers = cover_photos(RefugeMedia.objects.filter(media_visible_to(viewer_uid, is_admin)))
+        qs = qs.prefetch_related(Prefetch('media', queryset=covers, to_attr='media_list'))
     return list(qs)
 
 
 def media_of(refuge: Refuge) -> Iterable[RefugeMedia]:
-    """Mitjans ja carregats per `search_refuges(..., authenticated=True)`."""
+    """La portada (0 o 1 fotos) ja carregada per `search_refuges(..., authenticated=True)`."""
     return getattr(refuge, 'media_list', [])

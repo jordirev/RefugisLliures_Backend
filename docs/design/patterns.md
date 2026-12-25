@@ -41,7 +41,7 @@ Les features migrades (`apps/<feature>/`) són **`selectors.py`** (lectures; una
 Abans d'escriure un helper a una app, mira si ja hi és:
 - `apps/core`: `ids.parse_uuid` (ID de la URL o del cos → `UUID` o `None`), `db_functions` (`UUIDV7`, `not_blank_max_length`…), `db_errors` (`constraint_name`; `fk_checked_now`, que comprova a l'acte les FK diferides i en fa un 404), `errors` (`invalid_data`, `server_error`) i `timezone_utils.isoformat_madrid` **[FET]**.
 - `apps/auth/permissions.py`: `ContentWritePermissionsMixin`, l'única definició de «escriure contingut exigeix no estar bloquejat i tenir l'edat confirmada». La vista hi posa `permission_classes = [IsAuthenticated, HasProfile]` i els seus `write_methods` (visites, reformes, dubtes i experiències). Propostes no l'usa: el seu `GET` és només per a admins **[FET]**.
-- `apps/refuges`: `serializers.RefugeIdField` i `selectors.ordered_media` (mitjans visibles, de més recent a més antic) **[FET]**.
+- `apps/refuges`: `serializers.RefugeIdField` i `selectors.ordered_media` (mitjans visibles, de més recent a més antic: `taken_at` o, si falta o és posterior a la pujada, `uploaded_at`) i `selectors.cover_photos` (la foto més recent de cada refugi, l'única que porten les llistes) **[FET]**.
 
 ### Strategy
 | On | Interfície | Concrets | Selector |
