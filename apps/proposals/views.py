@@ -26,6 +26,7 @@ from apps.core.swagger.error_responses import (
     ERROR_403_FORBIDDEN,
     ERROR_404_PROPOSAL_NOT_FOUND,
     ERROR_409_PROPOSAL_ALREADY_REVIEWED,
+    ERROR_422_IDEMPOTENCY_KEY_REUSED,
     ERROR_500_INTERNAL_ERROR,
 )
 from apps.core.swagger.examples import (
@@ -33,6 +34,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_REFUGE_PROPOSALS_LIST,
 )
 from apps.core.errors import server_error
+from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 from apps.refuges.translations import request_language
 
 from . import selectors, services
@@ -119,14 +121,16 @@ class ProposalCollectionAPIView(APIView):
             "- `update`: canviar un refugi (`refuge_id` i `payload` amb només els camps canviats; `null` el buida)\n"
             "- `delete`: esborrar un refugi (`refuge_id`, sense `payload`)\n\n"
             "La proposta queda `pending` fins que un admin l'aprova o la rebutja."),
+        manual_parameters=[IDEMPOTENCY_KEY_PARAM],
         request_body=CreateProposalSerializer,
         responses={201: openapi.Response(description='Proposta creada', schema=ProposalSerializer,
                                          examples={'application/json': EXAMPLE_REFUGE_PROPOSAL_RESPONSE}),
                    400: ERROR_400_INVALID_PARAMS, 401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN,
-                   409: ERROR_409_POSSIBLE_DUPLICATES,
+                   409: ERROR_409_POSSIBLE_DUPLICATES, 422: ERROR_422_IDEMPOTENCY_KEY_REUSED,
                    500: ERROR_500_INTERNAL_ERROR},
         tags=['Refuge Proposals'],
     )
+    @idempotent
     def post(self, request):
         serializer = CreateProposalSerializer(data=request.data)
         try:

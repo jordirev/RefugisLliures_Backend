@@ -63,4 +63,5 @@ Cap des del chunk 11: `CacheService` i `FirestoreService` han desaparegut.
 
 ### Decorator
 - `@swagger_auto_schema` a totes les vistes (totes són `APIView`; `cache_views.py` i `@api_view` han desaparegut).
+- `@idempotent` (`apps/idempotency/decorators.py`) als `POST` que creen files: si es reenvia la mateixa petició amb la mateixa `Idempotency-Key`, torna la primera resposta ([flux 13](../flows/13-idempotency.md)).
 - `@cache_result` ha desaparegut amb `cache_service` (chunk 11).

@@ -10,10 +10,10 @@ Cobreix la part RGPD/DSA de la feature *images*: notificació i retirada (art. 1
 ## Endpoints
 | Mètode | URL | Vista | Permisos |
 |---|---|---|---|
-| POST | `/api/media/reports/` | `apps.moderation.views.MediaReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
+| POST | `/api/media/reports/` (accepta `Idempotency-Key`, [flux 13](13-idempotency.md)) | `apps.moderation.views.MediaReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | GET | `/api/admin/media-reports/?status=pending\|resolved` | `AdminMediaReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | PATCH | `/api/admin/media-reports/{id}/` | `AdminMediaReportDetailAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
-| POST | `/api/text-reports/` | `TextReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
+| POST | `/api/text-reports/` (accepta `Idempotency-Key`) | `TextReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | GET | `/api/admin/text-reports/?status=pending\|resolved` | `AdminTextReportsAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | PATCH | `/api/admin/text-reports/{id}/` | `AdminTextReportDetailAPIView` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | GET | `/api/users/{uid}/moderation-notices/` | `UserModerationNoticesAPIView` | IsAuthenticated + HasProfile + IsSameUser (**només el mateix usuari; l'admin rep 403**, D41) |

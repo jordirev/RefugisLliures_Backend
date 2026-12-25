@@ -97,6 +97,7 @@ La finestra que deixava el procediment provisional (Firebase dins el *savepoint*
 | Participacions en visites (`activity.visit_participants`, PostgreSQL) | **Cascada** de `DELETE users.users`; el total (vista `refuge_visit_totals`) es recalcula sol | No deixar referències |
 | Preferits i visitats (`user_*_refuges`), perfil públic i avatar (PostgreSQL) | **Cascada** de `DELETE users.users` | — |
 | Intents de pujada (`quarantine/` a R2) | **Esborrar** l'objecte (de qualsevol estat) i la fila (cascada) | **[RGPD]** Pot dur una imatge de l'usuari |
+| Respostes desades per `Idempotency-Key` (`users.idempotency_keys`) | **Cascada** per `user_uid` | **[RGPD]** Poden dur una còpia del que l'usuari ha enviat |
 | `users.users` | **Esborrar** | — |
 | Compte de Firebase Auth | **Esborrar** (últim, **després del `COMMIT`**; U7, D42) | Sense compte no es pot tornar amb el mateix UID per saltar-se un bloqueig |
 | Email o identificadors per impedir un compte nou | **No es desa res** (decisió del PO, 26/10) | Un hash d'email continua sent dada personal (pseudonimitzada) i, per a un esborrat demanat, caldria justificar-ne la retenció; un email nou costa segons, així que el benefici no ho compensa |

@@ -10,7 +10,7 @@
 | Mètode | URL | Vista | Permisos (en ordre) |
 |---|---|---|---|
 | GET | `/api/renovations/` (**només vigents**: `fin_date >= avui` de Madrid) | `RenovationListAPIView.get` | IsAuthenticated, HasProfile |
-| POST | `/api/renovations/` | `.post` | IsAuthenticated, HasProfile, **IsNotBlocked, IsAgeConfirmed** (D35) |
+| POST | `/api/renovations/` (accepta `Idempotency-Key`, [flux 13](13-idempotency.md)) | `.post` | IsAuthenticated, HasProfile, **IsNotBlocked, IsAgeConfirmed** (D35) |
 | GET | `/api/renovations/{id}/` (també les acabades) | `RenovationAPIView.get` | IsAuthenticated, HasProfile |
 | PATCH | `/api/renovations/{id}/` | `.patch` | IsAuthenticated, HasProfile, **IsNotBlocked, IsAgeConfirmed**; propietat al service |
 | DELETE | `/api/renovations/{id}/` | `.delete` | IsAuthenticated, HasProfile (un bloquejat pot esborrar la seva); propietat al service |
