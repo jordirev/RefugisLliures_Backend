@@ -19,7 +19,7 @@ from apps.refuges.serializers import CoordinatesSerializer, media_to_dict
 from .models import Language
 
 USERNAME_HELP = "Nom d'usuari (buit o de 2 a 255 caràcters)"
-LANGUAGE_HELP = "Idioma preferit: un codi del catàleg `users.languages` (inicialment ca, es, en, fr)"
+LANGUAGE_HELP = "Idioma preferit: un codi del catàleg `users.languages` (ca, es, en, fr, eu)"
 BIRTH_DATE_HELP = ("Data de naixement (YYYY-MM-DD). Només s'usa per comprovar l'edat mínima (16); no es desa.")
 
 
