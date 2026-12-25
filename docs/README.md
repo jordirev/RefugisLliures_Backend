@@ -17,6 +17,7 @@ Les línies poden desplaçar-se amb canvis futurs; si una cita no quadra, busca 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — stack, capes, rutes, auth, health check, convencions i excepcions.
 - [GOTCHAS.md](GOTCHAS.md) — què NO fer.
 - [TECH_DEBT.md](TECH_DEBT.md) — bugs i deute tècnic detectat, per severitat.
+- [MILLORES.md](MILLORES.md) — millores acceptades que encara no s'han fet.
 
 ### Fluxos d'usuari (amb diagrama de seqüència Mermaid)
 | # | Flux | Fitxer |
