@@ -126,7 +126,7 @@ def test_la_foto_es_la_darrera_visible(user, make_user, make_refuge, upload):
                    for _ in range(2))
     image, = add(user, 'favorite-refuges', refuge).json()['images_metadata']
     assert set(image) == {'key', 'url', 'thumb_url', 'media_type', 'width', 'height', 'blurhash', 'creator_uid',
-                          'uploaded_at', 'taken_at', 'experience_id'}
+                          'uploaded_at', 'taken_at', 'experience_id', 'external_source_url'}
     assert (image['key'], image['creator_uid']) == (last['key'], user.uid)
 
     response = reporter.post('/media/reports/', {'refuge_id': refuge, 'media_key': last['key'], 'reason': 'my_image'})

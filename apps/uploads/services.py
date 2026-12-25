@@ -70,6 +70,10 @@ class NotOwner(Exception):
     """L'experiència no és de qui ho demana i no és admin."""
 
 
+class SourceNotAllowed(Exception):
+    """Només un admin pot indicar la pàgina d'on ve una foto (`external_source_url`)."""
+
+
 class InvalidRefuge(Exception):
     """El `refuge_id` del cos no és el de l'experiència."""
 
@@ -104,17 +108,20 @@ def _check_pending_quota(uid: str, new_count: int) -> None:
 
 
 def create_upload_intents(*, uid: str, target: str, files: List[Dict[str, Any]], refuge_id=None, experience_id=None,
-                          is_admin: bool = False) -> Dict[str, Any]:
+                          is_admin: bool = False, external_source_url: Optional[str] = None) -> Dict[str, Any]:
     """
     Crea un intent (i una URL PUT prefirmada) per fitxer: `{'uploads': [{upload_id, put_url, headers, expires_in}]}`.
 
     - `experience`: l'experiència existeix (`ExperienceNotFound`), el `refuge_id` del cos (si hi és) és el seu
       (`InvalidRefuge`) i és del sol·licitant o aquest és admin (`NotOwner`); el refugi es deriva de l'experiència.
     - `refuge`: el refugi existeix (`RefugeNotFound`). `avatar`: sense refugi ni experiència.
+    - `external_source_url`: només un admin (`SourceNotAllowed`); es copia al mitjà en confirmar.
     - Quota: com a molt `MAX_PENDING_INTENTS` intents pendents sense caducar per usuari (`TooManyPendingUploads`).
     Tot o res: primer es signen totes les URL i després s'insereixen totes les files en un sol `INSERT`.
     `files`: `[{content_type, size}]` ja validats pel serializer.
     """
+    if external_source_url and not is_admin:
+        raise SourceNotAllowed()
     refuge_pk = experience_pk = None
     if target == UploadTarget.EXPERIENCE:
         experience = experience_selectors.get_experience(experience_id)
@@ -142,7 +149,7 @@ def create_upload_intents(*, uid: str, target: str, files: List[Dict[str, Any]],
         intents.append(UploadIntent(
             id=upload_id, user_id=uid, target=target, content_type=content_type, size=size,
             quarantine_key=quarantine, refuge_id=refuge_pk, experience_id=experience_pk,
-            rights_confirmed_at=TransactionNow()))
+            external_source_url=external_source_url, rights_confirmed_at=TransactionNow()))
         uploads.append({'upload_id': str(upload_id), 'put_url': put_url,
                         'headers': {'Content-Type': content_type}, 'expires_in': INTENT_EXPIRES_IN})
     UploadIntent.objects.bulk_create(intents)
@@ -260,7 +267,8 @@ def _confirm_one(uid: str, intent: Optional[UploadIntent],
     item, reason = process_and_publish(
         data=data, declared_content_type=intent.content_type, target=intent.target, uid=uid,
         refuge_id=intent.refuge_id, experience_id=intent.experience_id,
-        rights_confirmed_at=intent.rights_confirmed_at, upload_id=str(intent.pk))
+        rights_confirmed_at=intent.rights_confirmed_at, external_source_url=intent.external_source_url,
+        upload_id=str(intent.pk))
     if item is None:
         return _fail(service, intent, reason or REASON_PROCESSING_ERROR)
 
@@ -300,7 +308,7 @@ def _discard_quarantine(service, q_key: str) -> None:
 # ---------------------------------------------------------------------------
 
 def process_and_publish(*, data: bytes, declared_content_type: Optional[str], target: str, uid: str, upload_id: str,
-                        refuge_id=None, experience_id=None, rights_confirmed_at=None,
+                        refuge_id=None, experience_id=None, rights_confirmed_at=None, external_source_url=None,
                         ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Valida, processa, modera i publica un fitxer: `(MediaItem, None)` o `(None, reason)`."""
     try:
@@ -326,7 +334,7 @@ def process_and_publish(*, data: bytes, declared_content_type: Optional[str], ta
 
     if target == UploadTarget.AVATAR:
         return _publish_avatar(uid, processed)
-    return _publish_refuge_media(uid, processed, refuge_id, experience_id, rights_confirmed_at)
+    return _publish_refuge_media(uid, processed, refuge_id, experience_id, rights_confirmed_at, external_source_url)
 
 
 def _taken_at(value: Optional[str]) -> Optional[datetime]:
@@ -337,7 +345,8 @@ def _taken_at(value: Optional[str]) -> Optional[datetime]:
     return taken if taken.tzinfo else taken.replace(tzinfo=get_madrid_timezone())
 
 
-def _publish_refuge_media(uid: str, processed: ProcessedMedia, refuge_id, experience_id, rights_confirmed_at):
+def _publish_refuge_media(uid: str, processed: ProcessedMedia, refuge_id, experience_id, rights_confirmed_at,
+                          external_source_url=None):
     service = r2_media_service.get_refugi_media_service()
     media_id = str(uuid.uuid4())
     key = service.build_media_key(str(refuge_id), processed.extension, media_id=media_id)
@@ -364,7 +373,8 @@ def _publish_refuge_media(uid: str, processed: ProcessedMedia, refuge_id, experi
                 key=key, refuge_id=refuge_id, creator_id=uid, experience_id=experience_id,
                 media_type=processed.media_type, content_type=processed.content_type, width=processed.width,
                 height=processed.height, size_bytes=processed.size, thumb_key=thumb_key, blurhash=processed.blurhash,
-                taken_at=_taken_at(processed.taken_at), rights_confirmed_at=rights_confirmed_at)
+                taken_at=_taken_at(processed.taken_at), rights_confirmed_at=rights_confirmed_at,
+                external_source_url=external_source_url)
             with connection.cursor() as cursor:
                 cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
     except Exception:

@@ -13,6 +13,8 @@ from datetime import timedelta
 
 from django.db import models
 from django.db.models import F, Q
+from django.db.models.functions import Length
+from django.db.models.lookups import LessThanOrEqual
 
 from apps.accounts.models import UserAccount
 from apps.core.db_functions import UUIDV7, TransactionNow
@@ -77,6 +79,8 @@ class UploadIntent(models.Model):
         Experience, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='experience_id', related_name='+')
     status = models.CharField(max_length=9, choices=UploadStatus.choices, db_default=UploadStatus.PENDING)
+    # Es copia a `refuge_media.external_source_url` en confirmar
+    external_source_url = models.TextField(null=True, blank=True)
     rights_confirmed_at = models.DateTimeField()
     created_at = models.DateTimeField(db_default=TransactionNow())
     expire_at = models.DateTimeField(db_default=TransactionNow() + RETENTION)
@@ -92,6 +96,9 @@ class UploadIntent(models.Model):
                 condition=Q(failure_reason__isnull=True) | Q(failure_reason__in=UploadFailureReason.values),
                 name='upload_intents_failure_reason_ck'),
             models.CheckConstraint(condition=Q(size__gt=0), name='upload_intents_size_ck'),
+            models.CheckConstraint(condition=Q(external_source_url__isnull=True) | (
+                Q(external_source_url__startswith='https://') & Q(LessThanOrEqual(Length('external_source_url'), 2048))),
+                name='upload_intents_external_source_url_ck'),
             models.CheckConstraint(condition=_shape_check(), name='upload_intents_shape_ck'),
             models.CheckConstraint(condition=_state_check(), name='upload_intents_state_ck'),
             models.CheckConstraint(condition=Q(expire_at__gt=F('created_at')), name='upload_intents_expire_ck'),
