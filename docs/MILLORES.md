@@ -108,6 +108,8 @@ L'arquitectura preveia Cloud Run; després es va obrir la porta a Oracle (PO, 30
 
 Es preveia paginació per cursor per a fotos, preferits, visitats i experiències, i no n'hi ha a cap llista. També convé als dubtes i respostes (D2) i a les reformes (RN1). Cal canviar l'app alhora.
 
+**Prioritat del PO (25/12/2026): preferits i visitats**, les llistes de Desats. A visitats, l'app calcula el total i el refugi més alt amb la llista sencera i l'agrupa per any de la visita: amb pàgines, el servidor ha de donar aquestes dues dades i ordenar per la data de la visita. La llista de tots els refugis no es pagina: l'app la necessita sencera per al mapa i la cerca.
+
 ### 11. Cua d'esborrat de fitxers a R2
 
 El disseny de la BD preveia una taula (`media_deletion_queue`) amb els fitxers per esborrar i una tasca cada 5 minuts. Es va ajornar expressament (D40): ara els fitxers s'esborren dins de la mateixa petició. Resoldria R9, R16, R21, R27 i PR5, i permetria reintentar sol l'esborrat d'un compte.
