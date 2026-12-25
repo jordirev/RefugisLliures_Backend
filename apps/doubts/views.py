@@ -24,10 +24,12 @@ from apps.core.swagger.error_responses import (
     ERROR_404_ANSWER_NOT_FOUND,
     ERROR_404_DOUBT_NOT_FOUND,
     ERROR_404_REFUGI_NOT_FOUND,
+    ERROR_422_IDEMPOTENCY_KEY_REUSED,
     ERROR_500_INTERNAL_ERROR,
 )
 from apps.core.swagger.examples import EXAMPLE_ANSWER_DETAIL, EXAMPLE_DOUBT_DETAIL, EXAMPLE_DOUBT_LIST
 from apps.core.errors import invalid_data, server_error
+from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 from apps.refuges import selectors as refuge_selectors
 
 from . import selectors, services
@@ -100,11 +102,13 @@ class DoubtListAPIView(_DoubtsAPIView):
         tags=['Refuge Doubts'],
         operation_description=("Crea un dubte. El `refuge_id` va al cos i el creador és l'usuari del token. "
                                "Requereix autenticació."),
+        manual_parameters=[IDEMPOTENCY_KEY_PARAM],
         request_body=CreateDoubtSerializer,
         responses={201: openapi.Response(description='Dubte creat', examples={'application/json': EXAMPLE_DOUBT_DETAIL}),
                    400: ERROR_400_INVALID_DATA, 401: ERROR_401_UNAUTHORIZED, 404: ERROR_404_REFUGI_NOT_FOUND,
-                   500: ERROR_500_INTERNAL_ERROR},
+                   422: ERROR_422_IDEMPOTENCY_KEY_REUSED, 500: ERROR_500_INTERNAL_ERROR},
     )
+    @idempotent
     def post(self, request):
         serializer = CreateDoubtSerializer(data=request.data)
         if not serializer.is_valid():
@@ -150,13 +154,14 @@ class AnswerListAPIView(_DoubtsAPIView):
     @swagger_auto_schema(
         tags=['Refuge Doubts'],
         operation_description="Crea una resposta a un dubte. El creador és l'usuari del token. Requereix autenticació.",
-        manual_parameters=[_path_param('doubt_id', 'ID del dubte')],
+        manual_parameters=[_path_param('doubt_id', 'ID del dubte'), IDEMPOTENCY_KEY_PARAM],
         request_body=CreateAnswerSerializer,
         responses={201: openapi.Response(description='Resposta creada',
                                          examples={'application/json': EXAMPLE_ANSWER_DETAIL}),
                    400: ERROR_400_INVALID_DATA, 401: ERROR_401_UNAUTHORIZED, 404: ERROR_404_DOUBT_NOT_FOUND,
-                   500: ERROR_500_INTERNAL_ERROR},
+                   422: ERROR_422_IDEMPOTENCY_KEY_REUSED, 500: ERROR_500_INTERNAL_ERROR},
     )
+    @idempotent
     def post(self, request, doubt_id):
         serializer = CreateAnswerSerializer(data=request.data)
         if not serializer.is_valid():
@@ -179,13 +184,15 @@ class AnswerReplyAPIView(_DoubtsAPIView):
         tags=['Refuge Doubts'],
         operation_description=("Crea una rèplica a una resposta del dubte (`parent_answer_id` = `answer_id` de la URL; "
                                "ha de ser del mateix dubte). Requereix autenticació."),
-        manual_parameters=[_path_param('doubt_id', 'ID del dubte'), _path_param('answer_id', 'ID de la resposta pare')],
+        manual_parameters=[_path_param('doubt_id', 'ID del dubte'), _path_param('answer_id', 'ID de la resposta pare'),
+                           IDEMPOTENCY_KEY_PARAM],
         request_body=CreateAnswerSerializer,
         responses={201: openapi.Response(description='Resposta creada',
                                          examples={'application/json': EXAMPLE_ANSWER_DETAIL}),
                    400: ERROR_400_INVALID_DATA, 401: ERROR_401_UNAUTHORIZED, 404: ERROR_404_DOUBT_NOT_FOUND,
-                   500: ERROR_500_INTERNAL_ERROR},
+                   422: ERROR_422_IDEMPOTENCY_KEY_REUSED, 500: ERROR_500_INTERNAL_ERROR},
     )
+    @idempotent
     def post(self, request, doubt_id, answer_id):
         serializer = CreateAnswerSerializer(data=request.data)
         if not serializer.is_valid():

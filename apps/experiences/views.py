@@ -24,9 +24,11 @@ from apps.core.swagger.error_responses import (
     ERROR_400_INVALID_DATA,
     ERROR_401_UNAUTHORIZED,
     ERROR_403_FORBIDDEN,
+    ERROR_422_IDEMPOTENCY_KEY_REUSED,
     ERROR_500_INTERNAL_ERROR,
 )
 from apps.core.errors import invalid_data, server_error
+from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 from apps.refuges import selectors as refuge_selectors
 
 from . import selectors, services
@@ -110,11 +112,14 @@ class ExperienceListAPIView(_ExperiencesAPIView):
         operation_description=("Crea una experiència (`refuge_id`, `comment`, `condition` 0-3, `visited_on` opcional) i "
                                "la fa comptar a la mitjana de condició del refugi. Les fotos es pugen després amb "
                                "POST /api/media/upload-intents/ (target=experience) + confirm. Requereix autenticació."),
+        manual_parameters=[IDEMPOTENCY_KEY_PARAM],
         request_body=ExperienceCreateSerializer,
         responses={201: openapi.Response(description='Experiència creada', schema=ExperienceWrapperSerializer),
                    400: ERROR_400_INVALID_DATA, 401: ERROR_401_UNAUTHORIZED,
-                   404: openapi.Response(description='Refugi no trobat'), 500: ERROR_500_INTERNAL_ERROR},
+                   404: openapi.Response(description='Refugi no trobat'), 422: ERROR_422_IDEMPOTENCY_KEY_REUSED,
+                   500: ERROR_500_INTERNAL_ERROR},
     )
+    @idempotent
     def post(self, request):
         serializer = ExperienceCreateSerializer(data=request.data)
         if not serializer.is_valid():

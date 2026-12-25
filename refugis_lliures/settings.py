@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
+from corsheaders.defaults import default_headers
 from decouple import config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -93,6 +94,7 @@ INSTALLED_APPS = [
     'apps.proposals',
     'apps.audit',
     'apps.moderation',
+    'apps.idempotency',
     'apps.auth',
     'apps.health',
 ]
@@ -272,6 +274,8 @@ REST_FRAMEWORK = {
 # CORS settings
 CORS_ALLOW_ALL_ORIGINS = config('CORS_ALLOW_ALL_ORIGINS', default=True, cast=bool)
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='').split(',') if config('CORS_ALLOWED_ORIGINS', default='') else []
+# Sense això el navegador bloquejaria els POST de la versió web, que porten la capçalera d'`apps.idempotency`.
+CORS_ALLOW_HEADERS = (*default_headers, 'idempotency-key')
 
 # Firebase Admin (només Auth): JSON del service account en una sola línia
 FIREBASE_SERVICE_ACCOUNT_KEY = config('FIREBASE_SERVICE_ACCOUNT_KEY', default=None)
