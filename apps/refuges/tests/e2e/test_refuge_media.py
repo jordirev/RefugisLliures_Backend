@@ -70,7 +70,7 @@ def test_una_foto_surt_a_tot_arreu_i_desapareix_en_esborrar_la(owner, gallery, u
     assert item == {
         'key': item['key'], 'url': item['url'], 'thumb_url': item['thumb_url'], 'media_type': 'image', 'width': 64,
         'height': 48, 'blurhash': second['blurhash'], 'creator_uid': owner.uid, 'uploaded_at': second['uploaded_at'],
-        'taken_at': None, 'experience_id': None}
+        'taken_at': None, 'experience_id': None, 'external_source_url': None}
     assert item['key'].startswith(f'refugis-lliures/{gallery}/')
     assert item['uploaded_at'].startswith(get_madrid_today().isoformat())
     for name in SIGNED:

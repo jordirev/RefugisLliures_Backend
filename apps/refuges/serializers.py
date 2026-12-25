@@ -36,6 +36,7 @@ def media_to_dict(media, presign):
         'uploaded_at': isoformat_madrid(media.uploaded_at),
         'taken_at': isoformat_madrid(media.taken_at),
         'experience_id': str(media.experience_id) if media.experience_id else None,
+        'external_source_url': media.external_source_url,
     }
 
 
