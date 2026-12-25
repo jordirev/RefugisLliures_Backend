@@ -26,7 +26,7 @@ _LIST_SQL = """
 SELECT r.id, r.refuge_id, r.media_key, r.reporter_uid, r.reason, r.details, r.media_creator_uid, r.status, r.priority,
        r.created_at, r.resolved_at, r.resolved_by, r.action, r.statement, r.source,
        m.key, m.thumb_key, m.media_type, m.width, m.height, m.blurhash, m.creator_uid, m.uploaded_at, m.taken_at,
-       m.experience_id, m.source_url, m.status
+       m.experience_id, m.external_source_url, m.status
   FROM moderation.media_reports r
   LEFT JOIN refuges.refuge_media m ON m.key = r.media_key AND m.refuge_id = r.refuge_id
  WHERE r.status = %s AND r.content_type = 'media'
@@ -35,7 +35,7 @@ SELECT r.id, r.refuge_id, r.media_key, r.reporter_uid, r.reason, r.details, r.me
 _REPORT_COLUMNS = ('pk', 'refuge_id', 'media_key', 'reporter_id', 'reason', 'details', 'media_creator_id', 'status',
                    'priority', 'created_at', 'resolved_at', 'resolved_by_id', 'action', 'statement', 'source')
 _MEDIA_COLUMNS = ('key', 'thumb_key', 'media_type', 'width', 'height', 'blurhash', 'creator_id', 'uploaded_at',
-                  'taken_at', 'experience_id', 'source_url', 'status')
+                  'taken_at', 'experience_id', 'external_source_url', 'status')
 
 
 def list_reports(status: str) -> List[SimpleNamespace]:

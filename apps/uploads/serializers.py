@@ -26,7 +26,7 @@ class MediaItemSerializer(serializers.Serializer):
     """
     Forma pública d'un mitjà (contracte d'API):
     {key, url, thumb_url, media_type, width, height, blurhash, creator_uid, uploaded_at, taken_at, experience_id,
-    source_url}
+    external_source_url}
     """
     key = serializers.CharField()
     url = serializers.CharField()
@@ -39,7 +39,7 @@ class MediaItemSerializer(serializers.Serializer):
     uploaded_at = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     taken_at = serializers.CharField(required=False, allow_null=True)
     experience_id = serializers.CharField(required=False, allow_null=True)
-    source_url = serializers.CharField(required=False, allow_null=True)
+    external_source_url = serializers.CharField(required=False, allow_null=True)
 
 
 class UploadFileListSerializer(serializers.ListSerializer):
@@ -84,10 +84,10 @@ class UploadIntentCreateSerializer(serializers.Serializer):
     refuge_id = serializers.CharField(required=False, allow_blank=False, max_length=100)
     experience_id = serializers.CharField(required=False, allow_blank=False, max_length=100)
     rights_confirmed = serializers.BooleanField(required=True)
-    source_url = serializers.URLField(required=False, max_length=2048)
+    external_source_url = serializers.URLField(required=False, max_length=2048)
     files = UploadFileSpecSerializer(many=True, allow_empty=False)
 
-    def validate_source_url(self, value):
+    def validate_external_source_url(self, value):
         url = urlsplit(value)
         if url.scheme != 'https' or url.netloc not in SOURCE_HOSTS:
             raise serializers.ValidationError(f"Només s'admeten enllaços https a: {', '.join(SOURCE_HOSTS)}")
@@ -103,8 +103,9 @@ class UploadIntentCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError({'refuge_id': "refuge_id és obligatori per a target=refuge"})
         if target == UploadTarget.EXPERIENCE and not attrs.get('experience_id'):
             raise serializers.ValidationError({'experience_id': "experience_id és obligatori per a target=experience"})
-        if attrs.get('source_url') and target != UploadTarget.REFUGE:
-            raise serializers.ValidationError({'source_url': "source_url només s'admet per a target=refuge"})
+        if attrs.get('external_source_url') and target != UploadTarget.REFUGE:
+            raise serializers.ValidationError({
+                'external_source_url': "external_source_url només s'admet per a target=refuge"})
         if target == UploadTarget.AVATAR:
             files = attrs.get('files') or []
             if len(files) != 1:

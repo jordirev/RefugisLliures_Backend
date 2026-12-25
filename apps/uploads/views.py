@@ -67,7 +67,7 @@ class UploadIntentsAPIView(APIView):
             "Límits: imatge ≤ 15 MB (jpeg/png/webp/heic/heif), vídeo ≤ 50 MB (mp4/quicktime/webm); "
             "l'avatar només accepta una imatge.\n\n"
             "Requereix autenticació, edat confirmada i compte no bloquejat.\n\n"
-            "`source_url` (opcional, només admins i `target=refuge`): pàgina d'on venen les fotos.\n\n"
+            "`external_source_url` (opcional, només admins i `target=refuge`): pàgina d'on venen les fotos.\n\n"
             f"Quota: com a molt {services.MAX_PENDING_INTENTS} intents pendents (sense confirmar ni caducar) per "
             "usuari; si se supera, 429 `too_many_pending_uploads`.\n\n"
             f"Exemple de petició: `{json.dumps(EXAMPLE_UPLOAD_INTENT_REQUEST)}`"
@@ -97,7 +97,7 @@ class UploadIntentsAPIView(APIView):
                 refuge_id=data.get('refuge_id'),
                 experience_id=data.get('experience_id'),
                 is_admin=is_firebase_admin(request),
-                source_url=data.get('source_url'),
+                external_source_url=data.get('external_source_url'),
             )
         except (services.RefugeNotFound, services.ExperienceNotFound) as exc:
             return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)

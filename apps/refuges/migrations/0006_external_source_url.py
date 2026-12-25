@@ -16,11 +16,11 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name='refugemedia',
-            name='source_url',
+            name='external_source_url',
             field=models.TextField(blank=True, null=True),
         ),
         migrations.AddConstraint(
             model_name='refugemedia',
-            constraint=models.CheckConstraint(condition=models.Q(('source_url__isnull', True), models.Q(('source_url__startswith', 'https://'), django.db.models.lookups.LessThanOrEqual(django.db.models.functions.text.Length('source_url'), 2048)), _connector='OR'), name='refuge_media_source_url_ck'),
+            constraint=models.CheckConstraint(condition=models.Q(('external_source_url__isnull', True), models.Q(('external_source_url__startswith', 'https://'), django.db.models.lookups.LessThanOrEqual(django.db.models.functions.text.Length('external_source_url'), 2048)), _connector='OR'), name='refuge_media_external_source_url_ck'),
         ),
     ]

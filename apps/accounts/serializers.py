@@ -110,7 +110,7 @@ def avatar_to_dict(data, uid, presign):
         'creator_uid': uid,
         'uploaded_at': isoformat_madrid(uploaded_at),
         'taken_at': None,
-        'source_url': None,
+        'external_source_url': None,
         'experience_id': None,
     }
 

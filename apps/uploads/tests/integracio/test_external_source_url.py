@@ -1,6 +1,6 @@
 """
-`source_url`: la pàgina d'on ve una foto importada. Només la pot indicar un admin, només per a fotos de refugi i només
-amb enllaços https a les webs de `SOURCE_HOSTS` (l'app els obre). Es copia al mitjà publicat i surt al `MediaItem`.
+`external_source_url`: la pàgina d'on ve una foto importada. Només la pot indicar un admin, només per a fotos de
+refugi i només amb enllaços https a les webs de `SOURCE_HOSTS` (l'app els obre). Es copia al mitjà publicat i surt al `MediaItem`.
 """
 import pytest
 from django.test import TestCase
@@ -16,7 +16,7 @@ SOURCE = 'https://www.pyrenees-refuges.com/cabane/cabane-d-en-dela-903'
 
 
 def body(refuge, source=SOURCE, size=1000):
-    return {**intent_body('refuge', refuge, files=[file_spec('image/jpeg', size)]), 'source_url': source}
+    return {**intent_body('refuge', refuge, files=[file_spec('image/jpeg', size)]), 'external_source_url': source}
 
 
 def test_un_admin_publica_una_foto_amb_origen(client, world, r2store):
@@ -27,9 +27,9 @@ def test_un_admin_publica_una_foto_amb_origen(client, world, r2store):
     r2store.put_quarantine(upload_id, data)
     with TestCase.captureOnCommitCallbacks(execute=True):
         item = api_post(client, CONFIRM, admin_claims('adm'), {'upload_ids': [upload_id]}).json()['uploaded'][0]
-    assert item['source_url'] == SOURCE
+    assert item['external_source_url'] == SOURCE
     listed = api_get(client, f'/api/refuges/{world[0].pk}/media/', user_claims('u1')).json()['media']
-    assert [m['source_url'] for m in listed if m['key'] == item['key']] == [SOURCE]
+    assert [m['external_source_url'] for m in listed if m['key'] == item['key']] == [SOURCE]
 
 
 def test_un_usuari_normal_no_pot_indicar_l_origen(client, world, r2store):
@@ -43,9 +43,9 @@ def test_un_usuari_normal_no_pot_indicar_l_origen(client, world, r2store):
     'https://www.pyrenees-refuges.com.example.com/x', 'https://www.pyrenees-refuges.com@example.com/x'])
 def test_origens_no_admesos(client, world, r2store, source):
     resp = api_post(client, INTENTS, admin_claims('adm'), body(world[0], source))
-    assert resp.status_code == 400 and 'source_url' in resp.json()['details']
+    assert resp.status_code == 400 and 'external_source_url' in resp.json()['details']
 
 
 def test_l_origen_nomes_es_per_a_fotos_de_refugi(client, world, r2store):
-    resp = api_post(client, INTENTS, admin_claims('adm'), {**intent_body('avatar'), 'source_url': SOURCE})
-    assert resp.status_code == 400 and 'source_url' in resp.json()['details']
+    resp = api_post(client, INTENTS, admin_claims('adm'), {**intent_body('avatar'), 'external_source_url': SOURCE})
+    assert resp.status_code == 400 and 'external_source_url' in resp.json()['details']

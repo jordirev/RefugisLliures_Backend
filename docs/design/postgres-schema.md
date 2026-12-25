@@ -502,7 +502,7 @@ Substitueix el *map* `media_metadata` del document del refugi. Un mitjà és una
 | `status` | `varchar(24)` | NO | `'visible'` | `visible`/`hidden_pending_review`/`removed` |
 | `uploaded_at` | `timestamptz` | NO | `now()` | |
 | `taken_at` | `timestamptz` | SÍ | — | data EXIF (no es treu; les coordenades EXIF sí que s'eliminen al processar) |
-| `source_url` | `text` | SÍ | — | pàgina web d'on ve una foto importada; `CHECK refuge_media_source_url_ck` (`https://`, ≤ 2048). `refuges.0006` |
+| `external_source_url` | `text` | SÍ | — | pàgina web d'on ve una foto importada; `CHECK refuge_media_external_source_url_ck` (`https://`, ≤ 2048). `refuges.0006` |
 | `width`, `height` | `integer` | SÍ | — | `> 0` |
 | `size_bytes` | `bigint` | SÍ | — | `> 0` |
 | `thumb_key` | `text` | SÍ | — | `UNIQUE` parcial `WHERE thumb_key IS NOT NULL` |
@@ -996,7 +996,7 @@ Intents de pujada directa (URL PUT prefirmada a `quarantine/{id}`). TTL funciona
 | `result_key` | `text` | SÍ | — | clau final publicada |
 | `failure_reason` | `varchar(24)` | SÍ | — | §3 |
 
-`source_url` (`text`, NULL; `uploads.0002`): es copia a `refuge_media.source_url` en confirmar; mateix `CHECK` (`upload_intents_source_url_ck`).
+`external_source_url` (`text`, NULL; `uploads.0002`): es copia a `refuge_media.external_source_url` en confirmar; mateix `CHECK` (`upload_intents_external_source_url_ck`).
 
 Restriccions: `upload_intents_target_ck`, `_status_ck`, `_failure_reason_ck` (§3);
 `upload_intents_shape_ck`: `(target='avatar' AND refuge_id IS NULL AND experience_id IS NULL) OR (target='refuge' AND refuge_id IS NOT NULL AND experience_id IS NULL) OR (target='experience' AND refuge_id IS NOT NULL AND experience_id IS NOT NULL)` (és `UploadIntent.__post_init__`);
@@ -1387,7 +1387,7 @@ GRANT SELECT ON activity.refuge_visit_totals TO app;
 | **Experiència** `{id, refuge_id, creator_uid, modified_at, comment, condition, visited_on, images_metadata[]}` | `experiences` + `refuge_media` per `experience_id` visibles per a l'espectador | **nou `condition`** (0–3; obligatori en crear) |
 | **Dubte** `{id, refuge_id, creator_uid, message, created_at, answers_count, answers[{id, creator_uid, message, created_at, parent_answer_id}]}` | `doubts` + `Prefetch('answers')` ordenat `created_at, id`; l'arbre el munta el client amb `parent_answer_id` com ara | idèntic |
 | **Proposta** `{id, refuge_id, refuge_snapshot, action, payload, comment, status, creator_uid, created_at, reviewer_uid, reviewed_at, rejection_reason}` | columnes directes; `creator_uid` `NULL` → `'unknown'` | `created_at`/`reviewed_at` amb offset `Europe/Madrid` |
-| **MediaItem** `{key, url, thumb_url, media_type, width, height, blurhash, creator_uid, uploaded_at, taken_at, experience_id, source_url}` | `refuge_media` + `R2MediaService.generate_presigned_url(key)`; `thumb_url = presign(thumb_key) or url` | idèntic |
+| **MediaItem** `{key, url, thumb_url, media_type, width, height, blurhash, creator_uid, uploaded_at, taken_at, experience_id, external_source_url}` | `refuge_media` + `R2MediaService.generate_presigned_url(key)`; `thumb_url = presign(thumb_key) or url` | idèntic |
 | **Denúncia / avís** | columnes homònimes; `uid` ← `user_uid`; `reporter_uid` `NULL` → `'system'`; `media` de la llista d'admin ← `LEFT JOIN refuge_media` | l'`id` de denúncia passa a UUID |
 
 Camps de text `region`/`departement` que avui poden ser `''` (38 refugis) passaran a `null` (decisió 15). Tot endpoint autenticat llevat de `POST /users/` retorna **403 `profile_required`** si l'UID no té fila a `users` (una sola classe de permís, §7.3).
