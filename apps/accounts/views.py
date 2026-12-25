@@ -62,6 +62,7 @@ logger = logging.getLogger(__name__)
 
 UNDERAGE_MESSAGE = "Cal tenir 16 anys o més per utilitzar l'aplicació"
 ACCOUNT_NOT_FOUND_MESSAGE = "El compte de Firebase d'aquest token ja no existeix"
+PROTECTED_ACCOUNT_MESSAGE = "Aquest compte està protegit i no es pot eliminar"
 NOT_AUTHENTICATED = {'error': 'No autenticat', 'message': "UID no trobat al token d'autenticació"}
 
 ERR_PROFILE_DB = "Error de base de dades en obtenir l'usuari"
@@ -249,12 +250,16 @@ class UserDetailAPIView(APIView):
             "Elimina l'usuari: les dades i els fitxers (avatar i fotos) en una sola transacció i, després, el compte "
             "de Firebase Auth. Amb un 500 s'ha de tornar a cridar: les dades poden estar ja esborrades i només faltar "
             "el compte. És idempotent: si l'usuari ja no té dades, també respon 204. El client no ha d'esborrar el "
-            "compte de Firebase: només tanca la sessió local. \nRequereix autenticació i ser el mateix usuari."),
+            "compte de Firebase: només tanca la sessió local. Un compte protegit no es pot eliminar: 403 "
+            "`protected_account`. \nRequereix autenticació i ser el mateix usuari."),
         responses={204: SUCCESS_204_NO_CONTENT, 401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN,
                    500: ERROR_500_INTERNAL_ERROR})
     def delete(self, request, uid):
         try:
             services.delete_user(uid)
+        except services.ProtectedAccount:
+            return Response(coded_error('protected_account', PROTECTED_ACCOUNT_MESSAGE),
+                            status=status.HTTP_403_FORBIDDEN)
         except Exception as exc:                    # inclou `UserDeletionError`: el detall només va al log
             return server_error(ERR_DELETE_USER, exc, logger=logger)
         return Response(status=status.HTTP_204_NO_CONTENT)

@@ -11,6 +11,7 @@ import uuid
 from datetime import date
 from typing import Any, Dict, Optional
 
+from django.conf import settings
 from django.db import IntegrityError, OperationalError, connection, transaction
 from django.db.models import F
 from django.db.models.functions import Now
@@ -64,6 +65,10 @@ class AvatarStorageError(Exception):
 
 class UserDeletionError(Exception):
     """Un pas de l'esborrat ha fallat: R2 (tot desfet) o Firebase Auth (dades ja esborrades); reintentable."""
+
+
+class ProtectedAccount(Exception):
+    """El compte és a `settings.PROTECTED_ACCOUNT_UIDS`: no es pot eliminar."""
 
 
 class FirebaseAccountNotFound(Exception):
@@ -373,7 +378,11 @@ def delete_user(uid: str, media_service=None) -> None:
     Sense fila a `users.users` salta directament a Firebase (idempotent, sense R2 ni auditoria). Si R2 falla,
     `UserDeletionError` i tot desfet; si falla Firebase, `UserDeletionError` amb les dades ja esborrades: es pot
     tornar a cridar mentre el compte existeixi. Per tenir un COMMIT real, la vista és `non_atomic_requests`.
+
+    Un compte de `settings.PROTECTED_ACCOUNT_UIDS` no s'elimina mai: `ProtectedAccount`, abans de tocar res.
     """
+    if uid in settings.PROTECTED_ACCOUNT_UIDS:
+        raise ProtectedAccount
     for attempt in range(DELETE_DEADLOCK_RETRIES + 1):
         try:
             _delete_user_data(uid, media_service)

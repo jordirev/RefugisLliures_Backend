@@ -278,6 +278,10 @@ CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='').split(',') if 
 CORS_ALLOW_HEADERS = (*default_headers, 'idempotency-key')
 
 # Firebase Admin (només Auth): JSON del service account en una sola línia
+# Comptes que no es poden eliminar des de l'API (UID de Firebase). Ara, només el que va importar les fotos de Pyrénées
+# Refuges: eliminar-lo esborraria totes aquestes fotos. És al codi, no a l'entorn, perquè no es pugui oblidar.
+PROTECTED_ACCOUNT_UIDS = frozenset({'6QR3di2ZriYtmAabGqcYotJXts22'})
+
 FIREBASE_SERVICE_ACCOUNT_KEY = config('FIREBASE_SERVICE_ACCOUNT_KEY', default=None)
 
 # Security settings for production
