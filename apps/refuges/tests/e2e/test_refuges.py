@@ -211,7 +211,7 @@ def test_el_cataleg_no_s_escriu_directament_ni_sent_admin(admin, anonymous, cata
 
 
 def test_altitud_d_un_punt(seeded):
-    """La dona un tercer (Open-Elevation): si no respon, la resposta ha de ser el 500 documentat."""
+    """La dona un tercer (Open-Elevation o, si falla, Open-Meteo): si no respon cap, la resposta ha de ser el 500 documentat."""
     response = seeded('anna').get('/refuges/elevation/', params={'lat': 42.63, 'lng': 0.65})
     if response.status_code == 200:
         assert set(response.json()) == {'elevation'}
