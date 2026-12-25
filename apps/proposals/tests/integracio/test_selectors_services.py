@@ -14,8 +14,8 @@ services (escriptures; excepcions de domini, cap tupla; s'executen dins `rls_con
 - `approve_proposal(*, proposal_id, reviewer_uid) -> None`      una sola `transaction.atomic()`
 - `reject_proposal(*, proposal_id, reviewer_uid, reason=None) -> None`
 
-Semàntica (idèntica a l'actual, §2.18): `modified_at` = data (Madrid) de **creació** de la proposta; `info_comp` d'un
-`update` substitueix els 12 indicadors; `links` es substitueixen sencers; `coord` -> Point(long, lat); `condition`
+Semàntica (idèntica a l'actual, §2.18): `modified_at` = data (Madrid) de **creació** de la proposta; d'`info_comp` i
+`links`, un `update` només aplica el que canvia respecte de la foto (`refuge_snapshot`); `coord` -> Point(long, lat); `condition`
 **reinicia** la mitjana (`c = valor`, `n = 1`, `condition_reset_at = now()`; ja no és una mitjana nova com avui).
 """
 import uuid
@@ -65,6 +65,17 @@ def full_refuge(world):
                        modified_at='2024-05-17', condition=1.5, num_contributed_conditions=3,
                        amenities={'eau': True, 'poele': True, 'lits': True},
                        links=['https://a.test/1', 'https://a.test/2'])
+
+
+def seen(refuge):
+    """La foto que desa l'API en crear una proposta, pel que fa a serveis i enllaços: el refugi tal com és ara."""
+    state = refuge_state(refuge.pk)
+    return snapshot_of(refuge, info_comp={f: int(v) for f, v in state['amenities'].items()}, links=state['links'])
+
+
+def flags(*on, **changes):
+    """Un `info_comp` sencer, com el que envia l'app."""
+    return {**{f: int(f in on) for f in INFO_COMP_FIELDS}, **changes}
 
 
 # =================================== selectors ===================================
@@ -339,16 +350,44 @@ def test_approve_update_amb_regio_buida_la_desa_com_a_null(services, full_refuge
     assert (s['region'], s['departement']) == (None, None)               # decisió 15 del disseny
 
 
-def test_approve_update_info_comp_substitueix_els_12_indicadors(services, full_refuge):
-    pid = make_proposal('update', refuge=full_refuge, payload={'info_comp': {'cheminee': 1, 'latrines': 1}})
+def test_approve_update_info_comp_deixa_els_12_indicadors_com_els_proposa_l_autor(services, full_refuge):
+    pid = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
+                        payload={'info_comp': {'cheminee': 1, 'latrines': 1}})
     approve(services, pid)
     assert refuge_state(full_refuge.pk)['amenities'] == {f: f in ('cheminee', 'latrines') for f in INFO_COMP_FIELDS}
 
 
 def test_approve_update_amb_info_comp_buit_ho_posa_tot_a_fals(services, full_refuge):
-    pid = make_proposal('update', refuge=full_refuge, payload={'info_comp': {}})
+    pid = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge), payload={'info_comp': {}})
     approve(services, pid)
     assert refuge_state(full_refuge.pk)['amenities'] == {f: False for f in INFO_COMP_FIELDS}
+
+
+def test_approve_update_no_desfa_els_serveis_que_ha_canviat_una_altra_proposta(services, full_refuge):
+    """La Marta proposa afegir llenya quan no hi constava latrina; mentre espera, se n'aprova una altra que n'hi posa."""
+    old = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge), minutes=0,
+                        payload={'info_comp': flags('eau', 'poele', 'lits', 'bois')})
+    new = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge), minutes=5,
+                        payload={'info_comp': flags('eau', 'lits', 'latrines')})           # +latrines, -poele
+    approve(services, new)
+    approve(services, old)
+    assert {f for f, on in refuge_state(full_refuge.pk)['amenities'].items() if on} == {'eau', 'lits', 'latrines', 'bois'}
+
+
+def test_approve_update_amb_el_mateix_info_comp_que_veia_no_toca_res(services, full_refuge):
+    old = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
+                        payload={'info_comp': flags('eau', 'poele', 'lits')})
+    approve(services, make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
+                                    payload={'info_comp': flags('bois')}))
+    approve(services, old)
+    assert refuge_state(full_refuge.pk)['amenities'] == {f: f == 'bois' for f in INFO_COMP_FIELDS}
+
+
+def test_approve_update_amb_foto_buida_aplica_el_que_envia(services, refuge):
+    approve(services, make_proposal('update', refuge=refuge, snapshot={}, payload={
+        'info_comp': {'eau': 1}, 'links': ['https://a.test/n1']}))
+    s = refuge_state(refuge.pk)
+    assert s['amenities']['eau'] is True and s['links'] == ['https://a.test/n1']
 
 
 def test_approve_update_sense_info_comp_no_toca_els_serveis(services, full_refuge):
@@ -357,9 +396,9 @@ def test_approve_update_sense_info_comp_no_toca_els_serveis(services, full_refug
     assert refuge_state(full_refuge.pk)['amenities']['eau'] is True
 
 
-def test_approve_update_links_se_substitueixen_sencers(services, full_refuge):
-    pid = make_proposal('update', refuge=full_refuge, payload={'links': ['https://a.test/n1', 'https://a.test/n2',
-                                                                        'https://a.test/n3']})
+def test_approve_update_links_queden_com_els_proposa_l_autor(services, full_refuge):
+    pid = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
+                        payload={'links': ['https://a.test/n1', 'https://a.test/n2', 'https://a.test/n3']})
     approve(services, pid)
     s = refuge_state(full_refuge.pk)
     assert s['links'] == ['https://a.test/n1', 'https://a.test/n2', 'https://a.test/n3']
@@ -367,15 +406,46 @@ def test_approve_update_links_se_substitueixen_sencers(services, full_refuge):
 
 
 def test_approve_update_pot_reordenar_i_reenviar_els_propis_enllacos(services, full_refuge):
-    pid = make_proposal('update', refuge=full_refuge, payload={'links': ['https://a.test/2', 'https://a.test/1']})
+    pid = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
+                        payload={'links': ['https://a.test/2', 'https://a.test/1']})
     approve(services, pid)
     s = refuge_state(full_refuge.pk)
     assert s['links'] == ['https://a.test/2', 'https://a.test/1'] and s['link_positions'] == [0, 1]
 
 
 def test_approve_update_links_buits_esborra_els_enllacos(services, full_refuge):
-    approve(services, make_proposal('update', refuge=full_refuge, payload={'links': []}))
+    approve(services, make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge), payload={'links': []}))
     assert refuge_state(full_refuge.pk)['links'] == []
+
+
+def test_approve_update_no_desfa_els_enllacos_que_ha_canviat_una_altra_proposta(services, full_refuge):
+    """Entremig, una altra proposta treu el 2 i afegeix el nou: cap de les dues coses es desfà."""
+    old = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
+                        payload={'links': ['https://a.test/meu', 'https://a.test/1', 'https://a.test/2']})
+    approve(services, make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
+                                    payload={'links': ['https://a.test/1', 'https://a.test/nou']}))
+    approve(services, old)
+    s = refuge_state(full_refuge.pk)
+    assert s['links'] == ['https://a.test/meu', 'https://a.test/1', 'https://a.test/nou']
+    assert s['link_positions'] == [0, 1, 2]
+
+
+def test_approve_update_dues_propostes_que_afegeixen_i_treuen_el_mateix_enllac(services, full_refuge):
+    foto = seen(full_refuge)
+    for minutes in (0, 5):
+        approve(services, make_proposal('update', refuge=full_refuge, snapshot=foto, minutes=minutes,
+                                        payload={'links': ['https://a.test/1', 'https://a.test/nou']}))
+    assert refuge_state(full_refuge.pk)['links'] == ['https://a.test/1', 'https://a.test/nou']
+
+
+def test_approve_update_no_passa_mai_del_maxim_d_enllacos(services, full_refuge):
+    """Un refugi amb més enllaços dels que accepta una proposta ja no es podria tornar a editar."""
+    from apps.proposals.serializers import MAX_LINKS
+    foto = seen(full_refuge)
+    mine, other = ([f'https://a.test/{who}{i}' for i in range(MAX_LINKS - 2)] for who in ('meu', 'altre'))
+    approve(services, make_proposal('update', refuge=full_refuge, snapshot=foto, payload={'links': foto['links'] + other}))
+    approve(services, make_proposal('update', refuge=full_refuge, snapshot=foto, payload={'links': foto['links'] + mine}))
+    assert refuge_state(full_refuge.pk)['links'] == foto['links'] + mine
 
 
 def test_approve_update_amb_enllac_d_un_altre_refugi_es_desfa_tot(services, full_refuge):

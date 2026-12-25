@@ -220,3 +220,22 @@ def test_aprovar_un_delete_esborra_d_r2_un_mitja_que_s_estava_publicant(commit_w
     assert locktype is not None and finish()[0] == 'ok', finish()
     assert commit_world.count() == 0 and commit_world.count('refuges.refuge_media') == 0
     assert r2.deleted_keys() == {key}
+
+
+def test_aprovar_mentre_una_altra_aprovacio_afegeix_un_enllac_conserva_tots_dos(commit_world, migrator_db, services):
+    """La segona s'espera al refugi i, quan entra, ja llegeix l'enllaç i el servei que ha desat la primera."""
+    rid = commit_world.refuge()
+    pid = commit_world.proposal('update', rid, {'links': ['https://a.test/meu'], 'info_comp': {'bois': 1}})
+    with transaction.atomic(using='migrator'):
+        with migrator_db.cursor() as cur:
+            cur.execute('UPDATE refuges.refuges SET places = 11 WHERE id = %s', [rid])
+            cur.execute("INSERT INTO refuges.refuge_links (url, refuge_id, position) VALUES ('https://a.test/altre', %s, 0)",
+                        [rid])
+            cur.execute('UPDATE refuges.refuge_amenities SET eau = true WHERE refuge_id = %s', [rid])
+        locktype, finish = start_blocked(migrator_db, approve_job(services, pid))
+    assert locktype is not None and finish()[0] == 'ok', finish()
+    with migrator_db.cursor() as cur:
+        cur.execute('SELECT url FROM refuges.refuge_links WHERE refuge_id = %s ORDER BY position', [rid])
+        assert [url for url, in cur.fetchall()] == ['https://a.test/meu', 'https://a.test/altre']
+        cur.execute('SELECT eau, bois FROM refuges.refuge_amenities WHERE refuge_id = %s', [rid])
+        assert cur.fetchone() == (True, True)
