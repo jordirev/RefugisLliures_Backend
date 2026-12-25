@@ -144,7 +144,7 @@ def test_detall_id_antic_de_firestore_es_404(client, RM):
 
 def test_detall_no_filtra_dades_internes(client, refuge):
     body = api_get(client, detail(refuge)).content.decode()
-    for needle in ('surname', 'num_contributed_conditions', 'condition_reset_at', 'created_at'):
+    for needle in ('surname', 'num_contributed_conditions', 'condition_reset_at', 'condition_seed', 'created_at'):
         assert needle not in body
     assert body.count('Colomers') == 1, "l'àlies (surname) no s'emet: només el nom"
 

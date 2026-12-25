@@ -37,7 +37,7 @@
 | 4 | **Catàlegs oberts = taula + FK** (`users.languages`, `refuges.refuge_types`): afegir un idioma o un tipus és un `INSERT` (migració de dades), sense tocar el codi (decisió del PO, obert-tancat). Els estats interns (màquines d'estat lligades al codi) continuen sent `CHECK ... IN (...)` + `models.TextChoices`. | §3 |
 | 5 | `refuge_amenities` 1–1 amb 12 `boolean NOT NULL DEFAULT false`; `info_couchage`/`info_eau` s'ignoren; l'API continua emetent **0/1 enters** a `info_comp` (el frontend espera `number`). | §2.6 |
 | 6 | **Comptadors derivats, no desats**: `num_shared_experiences`, `num_renovated_refuges`, `answers_count`, `total_visitors`, `uploaded_photos_keys` i `visitors` (agregació; la vista `refuge_visit_totals` perquè la RLS amagaria files aliens a un `SUM` directe). **Única excepció desada** (decisió del PO): `refuges.condition` i `refuges.num_contributed_conditions`. | §4 |
-| 7 | **`condition` és una mitjana desada al refugi** (`double precision`, 0–3, nullable) amb `num_contributed_conditions` (n) i `condition_reset_at`; **no hi ha entitat vot** (cap taula `refuge_condition_votes`, cap vista). L'alimenta l'atribut obligatori `experiences.condition` mitjançant un *trigger* `SECURITY DEFINER` (POST: `c=(c·n+v)/(n+1)`; PATCH: `c=c+(v'−v)/n`; esborrar no toca el refugi) i la proposta aprovada amb `condition` (`c=valor`, `n=1`). Arrodoniment **només en serialitzar** (half-to-even, `round()` de Python); el filtre usa `core.round_half_even(condition)`. | §2.5, §2.15, §4 |
+| 7 | **`condition` és una mitjana desada al refugi** (`double precision`, 0–3, nullable) amb `num_contributed_conditions` (n) i `condition_reset_at`; **no hi ha entitat vot** (cap taula `refuge_condition_votes`, cap vista). L'alimenta l'atribut obligatori `experiences.condition` mitjançant un *trigger* `SECURITY DEFINER` (POST: `c=(c·n+v)/(n+1)`; PATCH: `c=c+(v'−v)/n`; esborrar: retira el vot) i la proposta aprovada amb `condition` (`c=valor`, `n=1`). Arrodoniment **només en serialitzar** (half-to-even, `round()` de Python); el filtre usa `core.round_half_even(condition)`. | §2.5, §2.15, §4 |
 | 8 | Reformes: `CHECK (ini_date <= fin_date)` (es permeten reformes d'un dia) + **`EXCLUDE USING gist (refuge_id WITH =, daterange(ini_date, fin_date, '[]') WITH &&)`** sobre **totes** les files (el predicat «només actives» no es pot expressar en un índex perquè `CURRENT_DATE` no és immutable, i no cal). `group_link` viu a una taula pròpia amb RLS (només creador i participants). | §2.12 |
 | 9 | Aprovar/rebutjar propostes: `SELECT ... FOR UPDATE` amb `status='pending'` + `UPDATE ... WHERE status='pending'` → la doble aprovació (C2) és impossible a la BD. Regles `create/update/delete` del payload com a `CHECK` (inclosa la llista tancada de claus del JSONB). | §2.18 |
 | 10 | **RLS activada a les 26 taules** (rol `app`, sense `FORCE`); context per **`set_config(..., true)`** (local a la transacció) dins una transacció per petició. Lectura pública (`USING (true)`) a refugis, perfils públics, experiències, dubtes i respostes; mitjans: `visible` per a tothom, la resta autor/admin. Les crides «de sistema» (jobs, efectes creuats de moderació) usen un `system_context()` explícit. **Perfil obligatori**: tot endpoint autenticat llevat de `POST /users/` retorna 403 `profile_required` si no hi ha fila a `users`. | §7 |
@@ -417,6 +417,7 @@ Grants: `SELECT, INSERT, DELETE` i `UPDATE (visited_on)`.
 | `condition` | `double precision` | SÍ | — | mitjana de condició 0–3 (0 pobre · 1 correcte · 2 bé · 3 excel·lent); `NULL` = sense valoració. **Desada** (decisió del PO), sense arrodonir |
 | `num_contributed_conditions` | `integer` | NO | `0` | n: nombre de valoracions comptades a la mitjana |
 | `condition_reset_at` | `timestamptz` | SÍ | — | instant de l'últim *reset* de la mitjana per una proposta aprovada amb `condition` (§2.9) |
+| `condition_seed` | `double precision` | SÍ | — | `condition` d'abans del primer vot; hi torna en retirar l'últim (`refuges.0008`, §2.9) |
 | `created_at` | `timestamptz` | NO | `now()` | tècnica |
 
 Restriccions:
@@ -554,7 +555,7 @@ Decisió del PO (substitueix el disseny amb `refuge_condition_votes` i la vista 
 | **POST d'experiència** amb valor `v` | `c = (c·n + v) / (n + 1)`, `n = n + 1` (si `c` és `NULL` i `n = 0`, `c = v`; el mateix passa amb una `c` llavor i `n = 0`) | *trigger* `BEFORE INSERT` d'`experiences` |
 | **PATCH** d'experiència `v → v'` (valor diferent) | `c = c + (v' − v) / n`, `n` igual | *trigger* `BEFORE UPDATE OF condition` |
 | PATCH d'una experiència **creada abans del darrer reset** (vegeu a baix) | compta com a **vot nou**: `c = (c·n + v') / (n + 1)`, `n = n + 1` | el mateix *trigger* |
-| **Esborrar** una experiència o un compte | **no toca** el refugi (el valor no és dada personal) | — |
+| **Esborrar** una experiència o un compte | retira el vot: `c = (c·n − v) / (n − 1)`, `n = n − 1`; sense cap més vot, `c = condition_seed` i `n = 0`. Un vot antic o el valor d'una proposta no es toquen (decisió del PO, 25/12/2026; abans el vot es quedava) | *trigger* `AFTER DELETE` |
 | Proposta **aprovada amb `condition`** (create o update) | `c = valor`, `n = 1`, `condition_reset_at = now()` | codi d'aprovació (context `{ADM}`) |
 | Càrrega inicial del JSON | `c = puntua_refugi(info_comp)` (0–3), `n = 0`, `condition_reset_at = NULL` (§9) | *loader* |
 
@@ -592,6 +593,8 @@ CREATE TRIGGER experiences_condition_upd BEFORE UPDATE OF condition ON activity.
   FOR EACH ROW WHEN (OLD.condition IS DISTINCT FROM NEW.condition) EXECUTE FUNCTION activity.fn_experience_condition();
 REVOKE ALL ON FUNCTION activity.fn_experience_condition() FROM PUBLIC;
 ```
+La versió vigent, amb la branca `DELETE`, `condition_seed` i el tercer *trigger* (`experiences_condition_del`), és a `experiences.0004`.
+
 (L'`UPDATE` de l'interior fa servir els valors de la fila ja bloquejada: és atòmic; no cal `select_for_update` a l'aplicació. Si es preferís no usar *triggers*, l'alternativa és un `UPDATE refuges SET condition = …, num_contributed_conditions = … WHERE id = :id` amb `F()` des d'`{SYS}`/`system_context()`, però deixa la fórmula a l'app.) La fila del refugi és un **punt calent d'escriptura només amb escriptures d'experiències**; amb el volum previst és acceptable (cap lectura es bloqueja: MVCC).
 
 **Lectura i filtre.** L'API retorna `round(condition)` (Python, half-to-even) o `null`; el filtre de cerca accepta **0–3** i es resol amb `core.round_half_even(condition) IN (...)` (§5.3); els refugis sense `condition` no coincideixen amb cap filtre. La resta de la fila (nom, coordenades…) no es veu afectada pels vots.
@@ -806,7 +809,7 @@ Grants: participants `SELECT, INSERT, DELETE`; expelled `SELECT, INSERT`. (`expe
 | `condition_counted_at` | `timestamptz` | NO | `now()` | instant en què el valor de `condition` es va comptar a la mitjana del refugi (§2.9); el posa el *trigger*, **no** l'aplicació |
 | `visited_on` | `date` | SÍ | — | dia de la visita, si l'autor el diu (migració `experiences.0003`). Que no sigui futur ho valida l'API: un `CHECK` no pot dependre d'avui |
 
-Restriccions addicionals: `experiences_condition_ck`: `condition BETWEEN 0 AND 3`. *Triggers* `experiences_condition_ins` / `experiences_condition_upd` (§2.9) mantenen `refuges.condition`/`num_contributed_conditions`; **esborrar** l'experiència (o el compte) no els toca. Contracte: `POST` exigeix `condition`; `PATCH` l'accepta opcionalment (el frontend l'envia sempre).
+Restriccions addicionals: `experiences_condition_ck`: `condition BETWEEN 0 AND 3`. *Triggers* `experiences_condition_ins` / `_upd` / `_del` (§2.9) mantenen `refuges.condition`/`num_contributed_conditions`; **esborrar** l'experiència (o el compte) en retira el vot. Contracte: `POST` exigeix `condition`; `PATCH` l'accepta opcionalment (el frontend l'envia sempre).
 
 Els mitjans de l'experiència són `refuge_media.experience_id = id` (substitueix `media_keys`); en esborrar l'experiència es **cascaden** els mitjans i el trigger d'§2.8 encua els fitxers d'R2.
 Índexs:
@@ -1798,7 +1801,7 @@ Mai per llegir dades per a un usuari «per comoditat». Cada ús ha de tenir un 
 | `refuge_media.*` (+ R2) | fotos/vídeos (poden mostrar persones), `taken_at` (data EXIF) | consentiment/drets declarats (`rights_confirmed_at`); EXIF GPS ja eliminat en processar | visible per a tothom, la resta autor/admin | cascada + cua d'R2 (inclou miniatura) |
 | `upload_intents.*` | id d'usuari, mida, clau de quarantena | operatiu | propi | cascada; purga a 1 dia |
 | `refuge_proposals.creator_uid`, `comment` | autoria i text lliure (pot contenir dades personals) | historial de refugis (interès legítim) | propi/admin | `SET NULL`; el `comment` es conserva (dubte) |
-| `experiences.condition`, `refuges.condition`/`num_contributed_conditions` | valoració de l'estat d'un refugi | estadístic; **no és dada personal** (decisió del PO): esborrar l'experiència o el compte **no** modifica la mitjana | públic (agregat) | — |
+| `experiences.condition`, `refuges.condition`/`num_contributed_conditions` | valoració de l'estat d'un refugi | estadístic; **no és dada personal** (decisió del PO): esborrar l'experiència o el compte en retira el vot | públic (agregat) | — |
 | `media_reports.reporter_uid`, `details` | identitat del denunciant i text lliure | DSA art. 16 | denunciant/admin | cascada; **si `legal_hold` (CSAM): desvinculat** (`reporter_uid := NULL`) i conservat |
 | `media_reports.content_text`, `removed_text` | còpia del text denunciat i del retirat | DSA art. 16 i 17 | denunciant/admin | cascada amb el compte de l'autor; **si `legal_hold`: es conserva**, tret que es descartés (el text es buida); purga a 24 mesos de resoldre's, o 5 anys amb `legal_hold` |
 | `media_reports.media_creator_uid`, `moderation_notices.*` | persona afectada per la moderació | DSA art. 17 | autor/admin | `SET NULL` / cascada |
@@ -1851,7 +1854,7 @@ COMMIT;
 |---|---|
 | **Cascada (s'esborra)** | `user_public_profiles`, `user_favourite_refuges`, `user_visited_refuges`, `visit_participants`, `renovation_participants`, `renovation_expelled`, `experiences` (→ els seus `refuge_media`), `doubts` (→ `answers`), `answers` (→ respostes filles), `refuge_media` pujats (→ cua d'R2), `upload_intents`, `renovation_group_links` (de les seves reformes), `media_reports` com a denunciant o dels seus textos, `moderation_notices`, `audit_logs` (actor i subjecte) — **excepte** les files `legal_hold` (CSAM), que es **desvinculen** (`reporter_uid`/`actor_uid`/`subject_uid := NULL`) i es conserven |
 | **`SET NULL` (s'anonimitza)** | `refuge_proposals.creator_uid`/`reviewer_uid`, `renovations.creator_uid` (reformes passades; el *trigger* esborra `renovation_group_links`), `media_reports.media_creator_uid` (mitjans) i `resolved_by` |
-| **Es conserva** | `moderation-hold/` a R2 (evidència retinguda; fora de la BD); denúncies i auditoria `legal_hold` anonimitzades; **la mitjana de condició dels refugis** (no és dada personal: esborrar experiències o el compte no la toca) |
+| **Es conserva** | `moderation-hold/` a R2 (evidència retinguda; fora de la BD); denúncies i auditoria `legal_hold` anonimitzades; la mitjana de condició dels refugis, sense els vots de les experiències esborrades (§2.9) |
 
 **En esborrar un refugi** (aprovar una proposta `delete`; dins la mateixa transacció que el bloqueig de la proposta, després de **rebutjar** les altres propostes pendents d'aquell refugi):
 | Efecte | Taules |
@@ -2422,7 +2425,7 @@ Resum dels canvis de l'API respecte a l'actual (els que no hi són, es mantenen)
 5. **Refugis**: `surname` **no s'emet** (tampoc a la llista de coordenades); `condition` continua sent un enter arrodonit o `null`; el filtre `condition` accepta 0–3; `visitors` només per a admins (`[]` per als altres); **`remarque` ja no s'emet** al detall ni s'accepta al `payload` de les propostes (el frontend no la llegeix ni l'envia); `description` mai `null`; `region`/`departement` buits passen a `null`; `places` pot ser `null` a les llistes de preferits/visitats; la cerca per nom és parcial i sense accents.
 6. **Identificadors**: tots els IDs són UUID v7 en forma de *string* opac (inclosos els de denúncies); un id mal format dona 404.
 7. **Límits nous**: `info_comp` només 0/1; `num_visitors` ≤ 500; `comment` de proposta ≤ 4000; `rejection_reason` ≤ 2000.
-8. **Propostes aprovades amb `condition`** reinicien la mitjana (`c = valor`); esborrar una experiència o un compte no la modifica; esborrar una resposta esborra les seves filles.
+8. **Propostes aprovades amb `condition`** reinicien la mitjana (`c = valor`); esborrar una experiència o un compte en retira el vot (§2.9); esborrar una resposta esborra les seves filles.
 9. **Visites**: les de més de 12 mesos desapareixen de `GET /users/{uid}/visits/`.
 10. Format de dates i resta de formes JSON sense canvis (`Europe/Madrid`).
 11. **Usuaris**: si `POST /users/` no porta `language`, el valor per defecte passa de `'ca'` a `'en'` (el frontend ja l'envia sempre en registrar-se); els idiomes vàlids són els del catàleg `users.languages` (chunk 3).

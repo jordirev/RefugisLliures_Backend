@@ -147,6 +147,30 @@ def test_dos_patch_simultanis_de_la_mateixa_experiencia(commit_world, migrator_d
     assert c == pytest.approx(final_value)
 
 
+def test_esborrar_i_votar_alhora_no_es_trepitgen(commit_world, migrator_db, django_db_blocker):
+    from apps.experiences import services
+    rid, uids = commit_world(3)
+    existing = {}
+    for uid, value in ((uids[0], 3), (uids[1], 1)):
+        with rls_context(uid=uid):
+            existing[uid] = services.create_experience(refuge_id=rid, creator_uid=uid, comment='x', condition=value)
+
+    def delete_job(uid):
+        def job():
+            with rls_context(uid=uid):
+                services.delete_experience(experience_id=existing[uid].pk, actor_uid=uid)
+        return job
+
+    def vote_job():
+        with rls_context(uid=uids[2]):
+            services.create_experience(refuge_id=rid, creator_uid=uids[2], comment='x', condition=2)
+
+    results = run_parallel(django_db_blocker, [delete_job(uids[0]), delete_job(uids[1]), vote_job])
+    assert [r[0] for r in results] == ['ok'] * 3, results
+    c, n = state(migrator_db, rid)
+    assert n == 1 and c == pytest.approx(2)
+
+
 def test_un_vot_no_espera_qui_te_una_fk_oberta_cap_al_refugi(commit_world, migrator_db):
     """Confirmar diverses fotos manté un `KEY SHARE` del refugi: un vot no l'ha d'esperar (`lock_timeout` → 500)."""
     from apps.experiences import services

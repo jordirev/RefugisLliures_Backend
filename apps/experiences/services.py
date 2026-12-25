@@ -4,7 +4,7 @@ Escriptures d'`experiences` (substitueixen l'`ExperienceController` de Firestore
 
 Excepcions de domini (cap tupla). La **propietat es comprova aquí** (només el creador o un admin editen i esborren) a
 més de la RLS, que ho reforça a la BD. La mitjana de condició del refugi la manté el *trigger* `SECURITY DEFINER` de la
-migració (mai es calcula aquí): `INSERT` vota, un `UPDATE` de `condition` ajusta el vot, i esborrar no toca res. Els
+migració (mai es calcula aquí): `INSERT` vota, un `UPDATE` de `condition` ajusta el vot, i esborrar el retira. Els
 mitjans d'una experiència cauen per la FK `ON DELETE CASCADE`; els seus fitxers d'R2 s'esborren dins la mateixa
 transacció (si R2 falla es desfà l'esborrat, com `apps.refuges.services.delete_media`).
 """
@@ -101,7 +101,7 @@ def delete_experience(*, experience_id, actor_uid: Optional[str], is_admin: bool
     """
     Esborra l'experiència (un sol `DELETE`: la BD cascadeja els mitjans i els intents de pujada) i els fitxers d'R2 dels
     seus mitjans (clau i miniatura), també els pujats per un altre (un admin), i els de `quarantine/` dels intents
-    (sense la fila, `purge_upload_intents` ja no els trobaria). No toca la mitjana del refugi.
+    (sense la fila, `purge_upload_intents` ja no els trobaria). El *trigger* en retira el vot.
 
     Les claus es llegeixen amb `system_context()`: un mitjà amagat d'un altre no és visible per al creador, però
     la cascada també l'esborra i el fitxer no pot quedar orfe (RGPD). Si R2 no esborra algun fitxer principal

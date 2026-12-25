@@ -596,14 +596,13 @@ def test_mapa_d_impacte_complet_un_usuari_amb_contingut_a_tots_els_dominis(clien
     assert sql('SELECT count(*) FROM refuges.refuges')[0][0] == 2
 
 
-def test_mitjana_de_condicio_del_refugi_no_es_toca(client, world):
+def test_retira_els_seus_vots_de_la_mitjana_de_condicio(client, world):
     from apps.experiences.tests.helpers import make_experience, refuge_state
     r = world[0]
     make_experience(r, 'u1', condition=3)
     make_experience(r, 'u2', condition=0, minutes=1)
-    state = refuge_state(r)
     assert delete(client, 'u1').status_code == 204
-    assert refuge_state(r) == state
+    assert refuge_state(r)[:2] == (0, 1)
 
 
 # =================================== pressupost de consultes ===================================

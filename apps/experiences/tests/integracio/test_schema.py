@@ -210,12 +210,13 @@ def test_app_no_pot_cridar_la_funcio_del_trigger(app_db):
                              "'EXECUTE')")[0] is False
 
 
-def test_dos_triggers_before_insert_i_before_update_of_condition(migrator_db):
+def test_triggers_de_condicio_insert_update_i_delete(migrator_db):
     rows = fetch_all(migrator_db, """
         SELECT tgname, pg_get_triggerdef(oid) FROM pg_trigger
          WHERE tgrelid = 'activity.experiences'::regclass AND NOT tgisinternal""")
     defs = dict(rows)
-    assert {'experiences_condition_ins', 'experiences_condition_upd'} <= set(defs), defs
+    assert {'experiences_condition_ins', 'experiences_condition_upd', 'experiences_condition_del'} <= set(defs), defs
+    assert 'AFTER DELETE' in defs['experiences_condition_del']          # també quan s'esborra en cascada
     ins, upd = defs['experiences_condition_ins'], defs['experiences_condition_upd']
     assert 'BEFORE INSERT' in ins and 'FOR EACH ROW' in ins and 'fn_experience_condition' in ins
     assert 'BEFORE UPDATE OF condition' in upd and 'FOR EACH ROW' in upd and 'fn_experience_condition' in upd
