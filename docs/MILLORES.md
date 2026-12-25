@@ -20,6 +20,7 @@ El 25/12/2026 s'ha comparat el [document d'arquitectura](migration/arquitectura-
 | 10 | [Paginar les llistes](#10-paginar-les-llistes) | Cap llista no té límit | Mitjana |
 | 11 | [Cua d'esborrat de fitxers a R2](#11-cua-desborrat-de-fitxers-a-r2) | Si R2 falla, poden quedar fitxers orfes | Mitjana |
 | 12 | [Estalviar respostes repetides](#12-estalviar-respostes-repetides) | L'app torna a baixar el que ja té | Petita |
+| 13 | [Prova d'estrès](#13-prova-destrès) | No sabem quants usuaris alhora aguanta el servidor, només en tenim estimacions | Petita |
 
 ## Abans de tenir usuaris reals
 
@@ -114,6 +115,15 @@ El disseny de la BD preveia una taula (`media_deletion_queue`) amb els fitxers p
 ### 12. Estalviar respostes repetides
 
 Capçaleres `ETag` i `Cache-Control` al detall i a les llistes, perquè l'app no torni a baixar el que no ha canviat. Les respostes amb fotos porten enllaços signats nous cada cop, de manera que l'`ETag` s'ha de calcular sense aquests enllaços.
+
+### 13. Prova d'estrès
+
+Simular molts usuaris alhora i mesurar el temps de resposta (P50, P95 i P99), les peticions per segon i el percentatge d'errors. Convé fer-la abans de triar el servidor definitiu (punt 9), perquè diu quina mida cal, i repetir-la després dels punts 7 i 8 per veure què s'hi guanya.
+
+- **Eina proposada:** [k6](https://grafana.com/docs/k6/latest/), amb un script al repositori. El P99 no surt al resum per defecte: s'ha d'afegir a `summaryTrendStats`. Alternatives: Locust (Python) i Artillery.
+- **Què es prova:** llista de refugis, detall, fotos d'un refugi i, a part, pujar i confirmar fotos, que és el que més memòria fa servir.
+- **Com:** pujar els usuaris a poc a poc fins que el P95 o els errors passin d'un límit. Per exemple, P95 de 2 s o més d'un 1 % d'errors; els límits els ha de decidir el PO.
+- **On:** en local o en un entorn de proves amb la mateixa memòria i CPU que el servidor real, amb una BD i un bucket de proves. **No contra l'API publicada:** gastaria la sortida de dades inclosa a Render (5 GB al mes), la podria fer caure i les fotos de prova anirien a l'R2 real.
 
 ## Què ja està fet del pla d'arquitectura
 
