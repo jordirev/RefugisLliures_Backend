@@ -7,23 +7,23 @@ El 25/12/2026 s'ha comparat el [document d'arquitectura](migration/arquitectura-
 | # | Millora | Per què | Mida |
 |---|---|---|---|
 | **Abans de tenir usuaris reals** | | | |
-| M1 | [Engegar les tasques diàries](#m1-engegar-les-tasques-diàries) (visites i neteges) | Estan aturades: les visites no passen a «visitats» i no s'esborra res del que caduca | Petita |
-| M2 | [Límit de peticions amb Upstash](#m2-límit-de-peticions-amb-upstash) | Res no impedeix que un usuari saturi el servidor | Mitjana |
-| M3 | [Logs, monitors i alarmes amb Axiom](#m3-logs-monitors-i-alarmes-amb-axiom) | Avui només es veu un problema mirant els logs de Render a mà | Petita |
-| M5 | [Còpies de seguretat pròpies](#m5-còpies-de-seguretat-pròpies) | No n'hi ha cap fora de Neon | Petita |
-| M6 | [Configuració segura per defecte](#m6-configuració-segura-per-defecte) | Si falta una variable, l'API arrenca oberta i en mode de depuració | Petita |
-| M7 | [Privacitat i contractes](#m7-privacitat-i-contractes) | RGPD | Gestió |
+| 1 | [Engegar les tasques diàries](#1-engegar-les-tasques-diàries) (visites i neteges) | Estan aturades: les visites no passen a «visitats» i no s'esborra res del que caduca | Petita |
+| 2 | [Límit de peticions amb Upstash](#2-límit-de-peticions-amb-upstash) | Res no impedeix que un usuari saturi el servidor | Mitjana |
+| 3 | [Logs, monitors i alarmes amb Axiom](#3-logs-monitors-i-alarmes-amb-axiom) | Avui només es veu un problema mirant els logs de Render a mà | Petita |
+| 4 | [Còpies de seguretat pròpies](#4-còpies-de-seguretat-pròpies) | No n'hi ha cap fora de Neon | Petita |
+| 5 | [Configuració segura per defecte](#5-configuració-segura-per-defecte) | Si falta una variable, l'API arrenca oberta i en mode de depuració | Petita |
+| 6 | [Privacitat i contractes](#6-privacitat-i-contractes) | RGPD | Gestió |
 | **Quan creixi** | | | |
-| M4 | [Llista de refugis des d'un CDN](#m4-servir-la-llista-de-refugis-des-dun-cdn) | El mapa carrega més de pressa i el servidor envia moltes menys dades | Mitjana |
-| M8 | [Processar les fotos fora de l'API](#m8-processar-les-fotos-fora-de-lapi) | Diverses pujades alhora omplen la memòria i aturen l'API | Gran |
-| M9 | [Servidor definitiu](#m9-servidor-definitiu) | Render gratuït s'adorm i té 512 MB | Mitjana |
-| M10 | [Paginar les llistes](#m10-paginar-les-llistes) | Cap llista no té límit | Mitjana |
-| M11 | [Cua d'esborrat de fitxers a R2](#m11-cua-desborrat-de-fitxers-a-r2) | Si R2 falla, poden quedar fitxers orfes | Mitjana |
-| M12 | [Estalviar respostes repetides](#m12-estalviar-respostes-repetides) | L'app torna a baixar el que ja té | Petita |
+| 7 | [Llista de refugis des d'un CDN](#7-servir-la-llista-de-refugis-des-dun-cdn) | El mapa carrega més de pressa i el servidor envia moltes menys dades | Mitjana |
+| 8 | [Processar les fotos fora de l'API](#8-processar-les-fotos-fora-de-lapi) | Diverses pujades alhora omplen la memòria i aturen l'API | Gran |
+| 9 | [Servidor definitiu](#9-servidor-definitiu) | Render gratuït s'adorm i té 512 MB | Mitjana |
+| 10 | [Paginar les llistes](#10-paginar-les-llistes) | Cap llista no té límit | Mitjana |
+| 11 | [Cua d'esborrat de fitxers a R2](#11-cua-desborrat-de-fitxers-a-r2) | Si R2 falla, poden quedar fitxers orfes | Mitjana |
+| 12 | [Estalviar respostes repetides](#12-estalviar-respostes-repetides) | L'app torna a baixar el que ja té | Petita |
 
 ## Abans de tenir usuaris reals
 
-### M1. Engegar les tasques diàries
+### 1. Engegar les tasques diàries
 
 Les quatre tasques **ja estan programades al codi**, dins del workflow `process-visits.yml` (cada dia a les 3:00 UTC), però no s'executen: el workflow està desactivat a GitHub.
 
@@ -36,13 +36,13 @@ Les quatre tasques **ja estan programades al codi**, dins del workflow `process-
 
 Cap tasca esborra refugis.
 
-**Què falta:** el secret `DATABASE_URL_APP`, reactivar el workflow i, per a les tres neteges, la variable `PURGES_ENABLED=true` (TECH_DEBT U3 i R18). Els secrets `R2_*` ja hi són. Alternativa: programar-les al servidor definitiu (M9).
+**Què falta:** el secret `DATABASE_URL_APP`, reactivar el workflow i, per a les tres neteges, la variable `PURGES_ENABLED=true` (TECH_DEBT U3 i R18). Els secrets `R2_*` ja hi són. Alternativa: programar-les al servidor definitiu (punt 9).
 
 **A decidir:** a quina BD s'executen. El workflow fa servir la de producció, però l'API publicada encara fa servir `dev`. I, abans d'engegar `purge_moderation`, quant es guarden els fitxers de `moderation-hold/`, que ara no caduquen mai (R28).
 
 També cal treure o actualitzar `ping-website.yml`: està desactivat i crida una adreça antiga.
 
-### M2. Límit de peticions amb Upstash
+### 2. Límit de peticions amb Upstash
 
 Upstash només s'havia previst per a això: comptar peticions per usuari (o per IP, sense sessió) i rebutjar les que passen del límit. No n'hi ha res al codi. L'únic límit que existeix és el de 40 pujades pendents per usuari.
 
@@ -51,7 +51,7 @@ Upstash només s'havia previst per a això: comptar peticions per usuari (o per 
 - El pla gratuït previst inclou 500.000 comandes al mes, suficient per a uns 1.500 usuaris actius segons el §7 de l'arquitectura.
 - Amb un sol procés, com ara, el comptador es podria desar en memòria i ajornar Upstash fins que hi hagi més d'una instància.
 
-### M3. Logs, monitors i alarmes amb Axiom
+### 3. Logs, monitors i alarmes amb Axiom
 
 Enviar els logs de Render a Axiom i crear-hi avisos. Substitueix el Cloud Monitoring que preveia el §5.5 de l'arquitectura, pensat per a Google Cloud.
 
@@ -62,11 +62,11 @@ Enviar els logs de Render a Axiom i crear-hi avisos. Substitueix el Cloud Monito
 
 També falten els avisos de consum de Neon i de la sortida de dades de Render (5 GB al mes inclosos).
 
-### M5. Còpies de seguretat pròpies
+### 4. Còpies de seguretat pròpies
 
 El §4.4 preveia un `pg_dump` setmanal i xifrat cap a R2, a més de l'historial de Neon. No existeix. Cal programar-lo, desar-lo en un bucket a part, decidir quantes còpies es guarden i **provar una restauració**.
 
-### M6. Configuració segura per defecte
+### 5. Configuració segura per defecte
 
 Sense variables d'entorn, `settings.py` arrenca amb `DEBUG=True`, `ALLOWED_HOSTS='*'`, CORS obert i galetes no segures; el middleware CSRF està comentat encara que l'admin de Django és publicat, i no hi ha HSTS (TECH_DEBT M11). Cal que per defecte sigui segur i que el desenvolupament sigui l'excepció. També:
 
@@ -74,13 +74,13 @@ Sense variables d'entorn, `settings.py` arrenca amb `DEBUG=True`, `ALLOWED_HOSTS
 - comprovar que la sessió no s'ha revocat en esborrar el compte (avui només es fa amb els administradors);
 - límit de longitud als textos de les reformes (RN1) i aïllar ffmpeg (R29).
 
-### M7. Privacitat i contractes
+### 6. Privacitat i contractes
 
 No es pot comprovar des del codi; ho ha de confirmar el PO: contracte de tractament de dades (DPA) amb cada proveïdor, R2 amb ubicació a la UE, termes i política de privacitat amb la llista de proveïdors (també Render i Axiom), i assessorament legal sobre els terminis de retenció. L'escaneig de contingut il·legal amb un domini propi té la seva [guia](guides/cloudflare-domain-csam.md), també pendent.
 
 ## Quan creixi
 
-### M4. Servir la llista de refugis des d'un CDN
+### 7. Servir la llista de refugis des d'un CDN
 
 **Ara:** cada cop que l'app necessita tots els refugis, els demana al backend. La resposta ocupa uns 415 KB comprimits sense fotos (mesurat el 25/12/2026) i compta dins dels 5 GB de sortida al mes que inclou Render.
 
@@ -92,26 +92,26 @@ No es pot comprovar des del codi; ho ha de confirmar el PO: contracte de tractam
 - **Dades de cada usuari.** Les fotos pròpies pendents de revisió i els `visitors` que veuen els admins no hi poden anar.
 - **Quan es regenera.** En aprovar una proposta o canviar la condició d'un refugi i, si hi ha portades, també en publicar, amagar o esborrar una foto.
 
-### M8. Processar les fotos fora de l'API
+### 8. Processar les fotos fora de l'API
 
 Avui cada foto i vídeo es processa dins de la mateixa petició (I1). El 25/12/2026, quatre confirmacions alhora van superar els 512 MB de Render i van reiniciar l'API.
 
 1. **Pas curt:** processar-les d'una en una dins de l'API. Evita gairebé tots els pics de memòria, però qui puja fotos alhora s'espera.
 2. **Pas llarg:** el que preveia l'arquitectura, una cua (Cloud Tasks) i un servei a part (`media-worker`). L'app haurà de mostrar la foto com a «processant».
 
-### M9. Servidor definitiu
+### 9. Servidor definitiu
 
 L'arquitectura preveia Cloud Run; després es va obrir la porta a Oracle (PO, 30/10/2026) i avui l'API publicada és a Render gratuït. El Dockerfile amb GDAL ja existeix i el CI el prova. Falta triar on va, fer-la servir la BD `production` i desar-hi els secrets. En canviar de servidor, cal decidir també els fils de gunicorn (RF1) i el pla de Neon (l'arquitectura proposava Launch, sense aturada per inactivitat).
 
-### M10. Paginar les llistes
+### 10. Paginar les llistes
 
 Es preveia paginació per cursor per a fotos, preferits, visitats i experiències, i no n'hi ha a cap llista. També convé als dubtes i respostes (D2) i a les reformes (RN1). Cal canviar l'app alhora.
 
-### M11. Cua d'esborrat de fitxers a R2
+### 11. Cua d'esborrat de fitxers a R2
 
 El disseny de la BD preveia una taula (`media_deletion_queue`) amb els fitxers per esborrar i una tasca cada 5 minuts. Es va ajornar expressament (D40): ara els fitxers s'esborren dins de la mateixa petició. Resoldria R9, R16, R21, R27 i PR5, i permetria reintentar sol l'esborrat d'un compte.
 
-### M12. Estalviar respostes repetides
+### 12. Estalviar respostes repetides
 
 Capçaleres `ETag` i `Cache-Control` al detall i a les llistes, perquè l'app no torni a baixar el que no ha canviat. Les respostes amb fotos porten enllaços signats nous cada cop, de manera que l'`ETag` s'ha de calcular sense aquests enllaços.
 
