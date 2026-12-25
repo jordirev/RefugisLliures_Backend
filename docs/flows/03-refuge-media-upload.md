@@ -9,7 +9,8 @@ Des de la feature *images* l'única pujada és **directa a R2 amb URL PUT prefir
 ```
 POST /api/media/upload-intents/                         IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed
   {target: "refuge"|"experience"|"avatar", refuge_id?, experience_id?,
-   rights_confirmed: true, files: [{content_type, size}]}            (màx. 10 fitxers)
+   rights_confirmed: true, files: [{content_type, size}],            (màx. 10 fitxers)
+   source_url?}                                                      (només admin i target=refuge)
   → 201 {uploads: [{upload_id, put_url, headers: {"Content-Type": ...}, expires_in: 600}]}
   Límits: imatge ≤ 15 MB (jpeg/png/webp/heic/heif), vídeo ≤ 50 MB (mp4/quicktime/webm), avatar només imatge (1 fitxer).
   Errors: 400 validació · 403 age_not_confirmed / user_blocked / not_owner (experiència) · 404 `Refugi not found` / `Experience not found`
@@ -20,8 +21,10 @@ POST /api/media/upload-intents/confirm/   {upload_ids: [...]}            (màx. 
   retry_later: no hi ha hagut temps de processar-lo; segueix pendent → tornar a confirmar els mateixos upload_id (sense repetir el PUT)
 
 MediaItem = {key, url, thumb_url, media_type: "image"|"video", width, height, blurhash,
-             creator_uid, uploaded_at, taken_at|null, experience_id|null}
+             creator_uid, uploaded_at, taken_at|null, experience_id|null, source_url|null}
 ```
+
+- **`source_url`** (fotos importades d'una altra web): la pàgina d'on ve la foto; l'app n'ensenya una etiqueta que l'obre. Només la pot indicar un **admin** (si no, 403 `admin_required`), només amb `target=refuge` i només amb `https` i una web de `SOURCE_HOSTS` (`apps/uploads/serializers.py`; ara, `www.pyrenees-refuges.com`); si no, 400. Es desa a l'intent i es copia al mitjà en confirmar. La data de la foto continua sortint de l'EXIF (`taken_at`): qui importa hi ha d'escriure la data abans de pujar-la.
 
 - Els errors amb codi tenen la forma `{"error": "<codi>", "code": "<codi>", "message": "<text>"}` (`coded_error`, `apps/auth/permissions.py`). Els 400 de validació: `{"error": "Dades invàlides", "details": {...}}`.
 - `image/jpg` s'accepta i es normalitza a `image/jpeg` (el header retornat a `headers` és el que s'ha signat i el client l'ha d'enviar tal qual).

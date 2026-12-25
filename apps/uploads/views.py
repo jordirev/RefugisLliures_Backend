@@ -49,6 +49,7 @@ ERR_CREATE = 'Error en crear els intents de pujada'
 ERR_CONFIRM = 'Error en confirmar les pujades'
 
 NOT_OWNER_MESSAGE = "No ets el creador d'aquesta experiència"
+SOURCE_ADMIN_MESSAGE = "Només un administrador pot indicar d'on ve una foto"
 TOO_MANY_PENDING_MESSAGE = (
     'Tens massa pujades pendents. Espera que acabin (o que caduquin) abans de començar-ne de noves')
 
@@ -66,6 +67,7 @@ class UploadIntentsAPIView(APIView):
             "Límits: imatge ≤ 15 MB (jpeg/png/webp/heic/heif), vídeo ≤ 50 MB (mp4/quicktime/webm); "
             "l'avatar només accepta una imatge.\n\n"
             "Requereix autenticació, edat confirmada i compte no bloquejat.\n\n"
+            "`source_url` (opcional, només admins i `target=refuge`): pàgina d'on venen les fotos.\n\n"
             f"Quota: com a molt {services.MAX_PENDING_INTENTS} intents pendents (sense confirmar ni caducar) per "
             "usuari; si se supera, 429 `too_many_pending_uploads`.\n\n"
             f"Exemple de petició: `{json.dumps(EXAMPLE_UPLOAD_INTENT_REQUEST)}`"
@@ -95,11 +97,14 @@ class UploadIntentsAPIView(APIView):
                 refuge_id=data.get('refuge_id'),
                 experience_id=data.get('experience_id'),
                 is_admin=is_firebase_admin(request),
+                source_url=data.get('source_url'),
             )
         except (services.RefugeNotFound, services.ExperienceNotFound) as exc:
             return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except services.NotOwner:
             return Response(coded_error('not_owner', NOT_OWNER_MESSAGE), status=status.HTTP_403_FORBIDDEN)
+        except services.SourceNotAllowed:
+            return Response(coded_error('admin_required', SOURCE_ADMIN_MESSAGE), status=status.HTTP_403_FORBIDDEN)
         except services.InvalidRefuge as exc:
             return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except services.TooManyPendingUploads:

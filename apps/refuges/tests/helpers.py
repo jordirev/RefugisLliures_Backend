@@ -31,7 +31,7 @@ REFUGE_TYPES = ('non gardé', 'fermée', 'cabane ouverte mais ocupee par le berg
 BASE_KEYS = {'id', 'name', 'coord', 'altitude', 'places', 'info_comp', 'description', 'links', 'type',
              'modified_at', 'region', 'departement', 'condition'}
 MEDIA_ITEM_KEYS = {'key', 'url', 'thumb_url', 'media_type', 'width', 'height', 'blurhash', 'creator_uid',
-                   'uploaded_at', 'taken_at', 'experience_id'}
+                   'uploaded_at', 'taken_at', 'experience_id', 'source_url'}
 
 T0 = datetime(2025, 1, 1, 10, 0, tzinfo=dt_timezone.utc)
 

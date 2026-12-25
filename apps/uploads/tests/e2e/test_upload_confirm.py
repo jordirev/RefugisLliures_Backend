@@ -21,7 +21,7 @@ pillow_heif.register_heif_opener()
 UNKNOWN = '00000000-0000-7000-8000-000000000000'
 URL, CONFIRM = '/media/upload-intents/', '/media/upload-intents/confirm/'
 ITEM_FIELDS = {'key', 'url', 'thumb_url', 'media_type', 'width', 'height', 'blurhash', 'creator_uid', 'uploaded_at',
-               'taken_at', 'experience_id'}
+               'taken_at', 'experience_id', 'source_url'}
 CAMERA = b'CameraSecreta'
 
 

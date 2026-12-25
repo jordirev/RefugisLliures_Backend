@@ -149,7 +149,7 @@ def test_columnes_de_media_amb_experience_id(migrator_db):
     c = _cols(migrator_db, 'refuges', 'refuge_media')
     assert set(c) == {'key', 'refuge_id', 'creator_uid', 'experience_id', 'media_type', 'content_type', 'status',
                       'uploaded_at', 'taken_at', 'width', 'height', 'size_bytes', 'thumb_key', 'blurhash',
-                      'rights_confirmed_at'}
+                      'rights_confirmed_at', 'source_url'}
     assert c['experience_id'][2] == 'uuid' and c['experience_id'][3] == 'YES'
     assert c['key'][2] == 'text' and c['creator_uid'][5] == 128 and c['media_type'][5] == 5
     assert c['status'][4].startswith("'visible'")

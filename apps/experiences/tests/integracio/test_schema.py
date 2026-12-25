@@ -228,7 +228,7 @@ def test_columna_experience_id_a_refuge_media(migrator_db):
     c = _columns(migrator_db, 'refuges', 'refuge_media')
     assert set(c) == {'key', 'refuge_id', 'creator_uid', 'experience_id', 'media_type', 'content_type', 'status',
                       'uploaded_at', 'taken_at', 'width', 'height', 'size_bytes', 'thumb_key', 'blurhash',
-                      'rights_confirmed_at'}
+                      'rights_confirmed_at', 'source_url'}
     assert (c['experience_id'][1], c['experience_id'][2]) == ('uuid', 'YES')
 
 

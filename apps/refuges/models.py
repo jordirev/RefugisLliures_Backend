@@ -181,12 +181,17 @@ class RefugeMedia(models.Model):
     experience = models.ForeignKey(
         'experiences.Experience', null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False,
         db_index=False, db_column='experience_id', related_name='media')
+    # Pàgina web d'on ve la foto (només les importades per un admin); l'app hi enllaça amb una etiqueta.
+    source_url = models.TextField(null=True, blank=True)
 
     class Meta:
         db_table = 'refuges"."refuge_media'
         constraints = [
             models.CheckConstraint(condition=Q(status__in=MediaStatus.values), name='refuge_media_status_ck'),
             models.CheckConstraint(condition=Q(media_type__in=MediaType.values), name='refuge_media_type_ck'),
+            models.CheckConstraint(condition=Q(source_url__isnull=True) | (
+                Q(source_url__startswith='https://') & Q(LessThanOrEqual(Length('source_url'), 2048))),
+                name='refuge_media_source_url_ck'),
             models.CheckConstraint(condition=~Exact(Trim('key'), Value('')), name='refuge_media_key_ck'),
             models.CheckConstraint(condition=Q(thumb_key__isnull=True) | ~Q(thumb_key=F('key')),
                                    name='refuge_media_thumb_ck'),

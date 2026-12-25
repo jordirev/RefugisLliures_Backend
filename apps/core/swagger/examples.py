@@ -282,6 +282,7 @@ EXAMPLE_MEDIA_ITEM_IMAGE = {
     'uploaded_at': '2025-12-09T14:45:00+01:00',
     'taken_at': '2025-08-14T09:12:33+02:00',
     'experience_id': None,
+    'source_url': None,
 }
 
 EXAMPLE_MEDIA_ITEM_VIDEO = {
@@ -296,6 +297,7 @@ EXAMPLE_MEDIA_ITEM_VIDEO = {
     'uploaded_at': '2025-12-09T14:46:00+01:00',
     'taken_at': None,
     'experience_id': 'exp_abc123',
+    'source_url': None,
 }
 
 EXAMPLE_MEDIA_ITEM_LEGACY = {
@@ -310,6 +312,7 @@ EXAMPLE_MEDIA_ITEM_LEGACY = {
     'uploaded_at': '2025-06-01T10:30:00+02:00',
     'taken_at': None,
     'experience_id': None,
+    'source_url': None,
 }
 
 # ========== EXEMPLES DE MITJANS (REFUGIS) ==========
