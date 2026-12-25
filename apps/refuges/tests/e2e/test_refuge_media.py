@@ -80,7 +80,7 @@ def test_una_foto_surt_a_tot_arreu_i_desapareix_en_esborrar_la(owner, gallery, u
     assert [stable(i) for i in detail['images_metadata']] == [stable(i) for i in items]
     found = seeded('carla').get('/refuges/', params={'name': detail['name']}).json()['results']
     images = next(refuge['images_metadata'] for refuge in found if refuge['id'] == gallery)
-    assert [stable(i) for i in images] == [stable(i) for i in items]
+    assert [stable(i) for i in images] == [stable(items[0])]                                       # només la portada
     assert 'images_metadata' not in anonymous.get(f'/refuges/{gallery}/').json()
 
     response = owner.delete(media_url(gallery, second['key']))

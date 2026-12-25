@@ -77,14 +77,13 @@ def test_visibilitat_per_estat_dels_mitjans_d_experiencia(client, scene, claims,
         assert [i['key'] for i in body.get('media', body.get('images_metadata'))] == expected
 
 
-def test_la_cerca_amb_filtres_inclou_els_mitjans_d_experiencia_a_images_metadata(client, scene):
+def test_la_cerca_amb_filtres_tambe_pot_portar_una_foto_d_experiencia(client, scene):
     r, e = scene
-    make_exp_media(r, 'u1', e, key='k/exp.webp', minutes=1)
-    make_media(r, 'u2', key='k/foto.webp', minutes=2)
+    make_media(r, 'u2', key='k/foto.webp', minutes=1)
+    make_exp_media(r, 'u1', e, key='k/exp.webp', minutes=2)
     data = api_get(client, URL + '?type=non gardé', user_claims('u2')).json()
     (item,) = data['results']
-    assert [(i['key'], i['experience_id']) for i in item['images_metadata']] == [('k/foto.webp', None),
-                                                                                ('k/exp.webp', e)]
+    assert [(i['key'], i['experience_id']) for i in item['images_metadata']] == [('k/exp.webp', e)]
 
 
 def test_delete_d_un_mitja_d_experiencia_per_l_autor_conserva_l_experiencia(client, scene, RM):

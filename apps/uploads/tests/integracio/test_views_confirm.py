@@ -89,7 +89,7 @@ def test_refuge_publica_a_postgres_i_a_r2(client, world, r2store):
     assert item['media_type'] == 'image' and item['creator_uid'] == 'u1' and item['experience_id'] is None
     assert item['key'].startswith(f'refugis-lliures/{r.pk}/') and item['key'].endswith('.webp')
     assert uuid.UUID(item['key'].rsplit('/', 1)[1].removesuffix('.webp'))               # clau UUID, no el nom del client
-    assert item['url'].startswith('https://r2.test/') and item['thumb_url'] != item['url']
+    assert f"/{item['key']}?" in item['url'] and item['thumb_url'] != item['url']
     assert (item['width'], item['height']) == (1000, 800) and item['blurhash'] and item['uploaded_at']
     assert item['taken_at'] == '2024-07-15T10:20:30+02:00'                       # la data EXIF es conserva, el GPS no
 
