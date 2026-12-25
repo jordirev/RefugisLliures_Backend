@@ -104,6 +104,25 @@ def test_un_admin_pot_esborrar_el_seu_propi_compte(client, world, firebase_accou
     firebase_accounts.delete_user.assert_called_once_with('adm')
 
 
+def test_un_compte_protegit_no_es_pot_eliminar_i_no_perd_res(client, world, r2, firebase_accounts, settings):
+    settings.PROTECTED_ACCOUNT_UIDS = frozenset({'adm'})
+    make_media(world[0], 'adm', key='k/adm.webp')
+    resp = delete(client, 'adm', admin_claims('adm'))
+    assert resp.status_code == 403 and resp.json()['error'] == 'protected_account'
+    discard_rollback()
+    assert user_exists('adm') and sql('SELECT count(*) FROM refuges.refuge_media')[0][0] == 1
+    assert r2_deleted(r2) == []
+    firebase_accounts.delete_user.assert_not_called()
+
+
+def test_la_proteccio_es_nomes_per_als_comptes_de_la_llista(client, world, settings):
+    """Haver pujat fotos no protegeix ningú."""
+    settings.PROTECTED_ACCOUNT_UIDS = frozenset({'adm'})
+    make_media(world[0], 'u1', key='k/u1.webp')
+    assert delete(client, 'u1').status_code == 204
+    assert not user_exists('u1')
+
+
 def test_un_menor_sense_edat_confirmada_pot_esborrar_el_compte(client, world):
     """El DELETE no exigeix `IsAgeConfirmed` (`make_user` del món no confirma l'edat)."""
     assert delete(client, 'u3').status_code == 204
