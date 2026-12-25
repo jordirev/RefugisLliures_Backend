@@ -81,6 +81,8 @@ class UploadIntent(models.Model):
     status = models.CharField(max_length=9, choices=UploadStatus.choices, db_default=UploadStatus.PENDING)
     # Es copia a `refuge_media.external_source_url` en confirmar
     external_source_url = models.TextField(null=True, blank=True)
+    # Quan es va fer la foto, segons l'app: es copia a `refuge_media.taken_at` si el fitxer no porta la data
+    taken_at = models.DateTimeField(null=True, blank=True)
     rights_confirmed_at = models.DateTimeField()
     created_at = models.DateTimeField(db_default=TransactionNow())
     expire_at = models.DateTimeField(db_default=TransactionNow() + RETENTION)
