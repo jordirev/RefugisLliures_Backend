@@ -210,7 +210,8 @@ class RefugeElevationAPIView(APIView):
         tags=['Refuges'],
         operation_description=(
             "Retorna l'altitud en metres d'unes coordenades (`elevation` és `null` si el proveïdor no en té). "
-            "El servidor consulta Open-Elevation perquè el client no exposi la seva IP a tercers. Requereix autenticació."
+            "El servidor consulta Open-Elevation (o Open-Meteo, si falla) perquè el client no exposi la seva IP a tercers. "
+            "Requereix autenticació."
         ),
         manual_parameters=[
             openapi.Parameter('lat', openapi.IN_QUERY, type=openapi.TYPE_NUMBER, required=True),
