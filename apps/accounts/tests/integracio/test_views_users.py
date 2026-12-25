@@ -262,6 +262,14 @@ def test_patch_idioma_no_toca_el_username(client):
     assert r.status_code == 200 and r.json()['language'] == 'es' and r.json()['username'] == 'Anna'
 
 
+def test_el_basc_es_un_idioma_de_compte(client):
+    make_user('u1', username='Anna', language_id='ca')
+    r = api_patch(client, url('u1'), user_claims('u1'), {'language': 'eu'})
+    assert r.status_code == 200 and r.json()['language'] == 'eu' and user_row('u1')['language'] == 'eu'
+    r = api_post(client, USERS, user_claims('n1'), {'username': 'Ane', 'language': 'eu'})
+    assert r.status_code == 201 and r.json()['language'] == 'eu'
+
+
 def test_patch_resposta_te_la_forma_del_perfil_propi(client):
     make_user('u1')
     assert set(api_patch(client, url('u1'), user_claims('u1'), {'username': 'Anna'}).json()) == OWN_KEYS

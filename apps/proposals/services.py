@@ -8,8 +8,9 @@ Excepcions de domini (cap tupla). Qui fa què el reforça la RLS (només l'admin
 s'hi aplica l'acció sobre `refuges`, `refuge_amenities` i `refuge_links`; qualsevol error desfà tot i la proposta
 continua pendent.
 
-- `modified_at` del refugi = data (Madrid) de la **creació** de la proposta; `info_comp` d'un `update` substitueix els 12
-  indicadors (els absents passen a `false`); `links` se substitueixen sencers; `coord` -> `Point(long, lat)`;
+- `modified_at` del refugi = data (Madrid) de la **creació** de la proposta; `info_comp` i `links` arriben sencers, però
+  d'un `update` només se n'aplica el que l'autor va canviar respecte de `refuge_snapshot`, el refugi que veia: el que
+  una altra proposta hagi canviat entremig es conserva (`_changed_flags`, `_merge_links`); `coord` -> `Point(long, lat)`;
   `description: null` -> `''`; `region`/`departement` `''` -> `NULL`.
 - `condition` present (create o update) **reinicia** la mitjana del refugi (§2.9): `c = valor`, `n = 1`,
   `condition_reset_at = now()`; absent o `null`, no la toca.
@@ -39,6 +40,7 @@ from apps.refuges.serializers import RefugiSerializer, refuge_to_dict
 from apps.refuges.translations import BASE_LANGUAGE
 
 from .models import Action, RefugeProposal, Status
+from .serializers import MAX_LINKS
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +188,23 @@ def _amenity_flags(info_comp: dict) -> dict:
     return {field: bool(info_comp.get(field)) for field in RefugeAmenities.AMENITY_FIELDS}
 
 
+def _changed_flags(info_comp: dict, seen: dict) -> dict:
+    """Només els indicadors que l'autor va canviar respecte dels que veia (`seen`, els de la foto)."""
+    return {field: value for field, value in _amenity_flags(info_comp).items() if value != bool(seen.get(field))}
+
+
+def _merge_links(proposed: list, seen: list, current: list) -> list:
+    """
+    Els enllaços de la proposta, en el seu ordre, sense els que algú altre ha tret entremig i amb els que hi ha afegit al
+    final. Si no hi caben tots, manen els de la proposta, que són els que l'admin ha revisat.
+    """
+    kept = [url for url in proposed if url not in seen or url in current]
+    added = [url for url in current if url not in seen and url not in kept]
+    if len(kept) + len(added) > MAX_LINKS:
+        logger.warning('Enllaços que no caben al refugi en aprovar una proposta: %d', len(kept) + len(added) - MAX_LINKS)
+    return (kept + added)[:MAX_LINKS]
+
+
 def _replace_links(refuge_id, urls: list) -> None:
     RefugeLink.objects.filter(refuge_id=refuge_id).delete()
     if not urls:
@@ -212,17 +231,20 @@ def _apply_create(proposal: RefugeProposal):
 
 
 def _apply_update(proposal: RefugeProposal) -> None:
-    payload = proposal.payload
+    payload, seen = proposal.payload, proposal.refuge_snapshot or {}
     columns = _refuge_columns(payload)
     columns['modified_at'] = _madrid_date(proposal.created_at)
+    # Aquest `UPDATE` també bloqueja el refugi: una altra aprovació s'espera i després ja llegeix els enllaços d'aquesta.
     if not Refuge.objects.filter(pk=proposal.refuge_id).update(**columns):
         raise RefugeNotFound('Refuge does not exists')
     if 'info_comp' in payload:
-        flags = _amenity_flags(payload['info_comp'] or {})
-        if not RefugeAmenities.objects.filter(refuge_id=proposal.refuge_id).update(**flags):
+        flags = _changed_flags(payload['info_comp'] or {}, seen.get('info_comp') or {})
+        if flags and not RefugeAmenities.objects.filter(refuge_id=proposal.refuge_id).update(**flags):
             RefugeAmenities.objects.create(refuge_id=proposal.refuge_id, **flags)
     if 'links' in payload:
-        _replace_links(proposal.refuge_id, payload['links'] or [])
+        current = list(RefugeLink.objects.filter(refuge_id=proposal.refuge_id).order_by('position')
+                       .values_list('url', flat=True))
+        _replace_links(proposal.refuge_id, _merge_links(payload['links'] or [], seen.get('links') or [], current))
 
 
 def _delete_files(service, keys: list, what: str) -> list:

@@ -20,7 +20,7 @@ Permesos (`ALLOWED_REFUGE_FIELDS`, sense `remarque`): `name` (≤ 255), `coord {
 - Qualsevol altre camp (incloent `images_metadata`, `visitors`, `id`, `modified_at`, `remarque`) es rebutja amb `Camps no permesos al payload: ...` (el control s'executa primer).
 - El payload desat és el **validat**: només les **claus enviades** (en un `update`, «absent» ≠ `null`: `null` = «buida'l») i amb els tipus coercits (`"1200"` → `1200`, [TECH_DEBT M9](../TECH_DEBT.md)). No s'hi injecta cap valor per defecte.
 - La BD ho reforça amb `CHECK`s `jsonb` a `proposals.0001`: forma per acció (`shape_ck`), claus permeses (`payload_keys_ck`), `coord` amb `lat`/`long` (`payload_coord_ck`) i mida < 64 KiB (`size_ck`).
-- Efecte en aprovar: `description: null` → `''`; `region`/`departement` `''` → NULL; `info_comp` d'un `update` substitueix els 12 indicadors (els absents → `false`); `links` se substitueixen sencers; `condition` present reinicia la mitjana ([condition-average.md](condition-average.md)).
+- Efecte en aprovar: `description: null` → `''`; `region`/`departement` `''` → NULL; `info_comp` (els absents → `false`) i `links` d'un `update` es comparen amb `refuge_snapshot` i només s'aplica el que l'autor va canviar (`_changed_flags`, `_merge_links`): si entremig una altra proposta hi ha posat aigua o un enllaç, no es desfà. Els enllaços afegits per altres van al final i, si passen de 10, manen els de la proposta; `condition` present reinicia la mitjana ([condition-average.md](condition-average.md)).
 
 ## 3. Exemples
 Crear:

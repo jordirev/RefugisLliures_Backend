@@ -291,7 +291,7 @@ Catàleg dels idiomes acceptats (decisió del PO: obert-tancat). Afegir-ne un é
 |---|---|---|---|
 | `code` | `varchar(8)` | NO | **PK**; codi ISO 639-1 en minúscules (o BCP 47 curt, p. ex. `pt-br`); `CHECK (code ~ '^[a-z]{2}(-[a-z0-9]{2,4})?$')` |
 
-Files inicials (migració): `ca`, `es`, `en`, `fr`. RLS: `languages_select … FOR SELECT TO app USING (true)`; sense cap altra política (només el `migrator` hi escriu). Grants: `SELECT`.
+Files inicials (migració `0001`): `ca`, `es`, `en`, `fr`; `accounts.0004` hi afegeix el basc (`eu`). RLS: `languages_select … FOR SELECT TO app USING (true)`; sense cap altra política (només el `migrator` hi escriu). Grants: `SELECT`.
 
 ### 2.2 `users.user_public_profiles` (app `accounts`; **RLS sí**, lectura oberta)
 
@@ -953,7 +953,7 @@ UPDATE proposals.refuge_proposals
  WHERE id = :id AND status = 'pending';                      -- rowcount = 1 o es desfà tot
 COMMIT;
 ```
-Semàntica **idèntica a l'actual** (`UpdateRefugeStrategy`): `modified_at` del refugi = data de **creació** de la proposta; `info_comp` en un `update` **substitueix** els 12 indicadors (els absents passen a `false`, com `InfoComplementaria.from_dict`); `links` es substitueixen sencers; `coord` → `Point(long, lat)`; `condition` **reinicia** la mitjana (`condition = valor`, `n = 1`, `condition_reset_at = now()`; §2.9): la proposta ja no és un vot més de la mitjana (decisió del PO), i la doble aprovació segueix sent impossible pel bloqueig + `WHERE status='pending'`.
+Semàntica **idèntica a l'actual** (`UpdateRefugeStrategy`): `modified_at` del refugi = data de **creació** de la proposta; `info_comp` (els absents passen a `false`) i `links` arriben sencers, però des del 25/12/2026 un `update` només n'aplica el que canvia respecte de `refuge_snapshot` (abans se substituïen sencers i es desfeien els canvis d'altres propostes aprovades entremig); `coord` → `Point(long, lat)`; `condition` **reinicia** la mitjana (`condition = valor`, `n = 1`, `condition_reset_at = now()`; §2.9): la proposta ja no és un vot més de la mitjana (decisió del PO), i la doble aprovació segueix sent impossible pel bloqueig + `WHERE status='pending'`.
 
 RLS:
 ```sql
@@ -1223,7 +1223,7 @@ Els **catàlegs oberts** (idiomes i tipus de refugi) són **taules amb FK** (§2
 
 | Enum (`TextChoices`) | Columna(es) | Valors | Origen |
 |---|---|---|---|
-| *(catàleg `users.languages`)* | `users.language` (FK) | `ca`, `es`, `en`, `fr` (files inicials) | `UserValidatorMixin.VALID_LANGUAGES` |
+| *(catàleg `users.languages`)* | `users.language` (FK) | `ca`, `es`, `en`, `fr`, `eu` | `UserValidatorMixin.VALID_LANGUAGES` |
 | *(catàleg `refuges.refuge_types`)* | `refuges.type` (FK), `payload.type` (validat pel serializer contra la taula) | `non gardé`, `fermée`, `cabane ouverte mais ocupee par le berger l ete`, `orri`, `emergence`, `key_needed` | `VALID_TYPES` / `ALLOWED_REFUGE_TYPES` (el JSON només porta els 4 primers). Equivalència amb l'UML: `non gardé` = *No guardat*, `fermée` = *Tancat*, `cabane ouverte…` = *Ocupat als estius per pastor*, `orri` = *Orri*, `emergence` = *Emergència*; `key_needed` (refugi amb clau) **no és a l'UML** |
 | (smallint) `condition` | `experiences.condition`; `refuges.condition` (double) | `0` pobre, `1` correcte, `2` bé, `3` excel·lent | `ConditionService.validate_condition_value` |
 | `MediaStatus` | `refuge_media.status` | `visible`, `hidden_pending_review`, `removed` | `media_metadata.MEDIA_STATUSES` (eliminat; ara només el `CHECK` de la BD) |
