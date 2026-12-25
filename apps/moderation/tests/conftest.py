@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from apps.moderation.tests.helpers import R2Store, make_refuge, make_user
+from apps.uploads.tests.helpers import fake_get_url
 
 
 @pytest.fixture(autouse=True)
@@ -13,7 +14,8 @@ def r2store():
     Les URL prefirmades són deterministes (`https://r2.test/<clau>?...`); `copy_object`/`delete_object` operen sobre el
     diccionari (retenció a `moderation-hold/`)."""
     store = R2Store()
-    with patch('apps.uploads.media.r2_media_service.get_r2_client', return_value=store.client):
+    with patch('apps.uploads.media.r2_media_service.get_r2_client', return_value=store.client), \
+            patch('apps.uploads.media.r2_media_service.presigned_get_url', fake_get_url):
         yield store
 
 

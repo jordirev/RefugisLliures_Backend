@@ -72,6 +72,11 @@ def make_png(size=(800, 600)) -> bytes:
 
 # ---------- R2 fals ----------
 
+def fake_get_url(key, expiration):
+    """Substitut de `presigned_get_url`: sense data de signatura, perquè dues respostes iguals ho siguin sempre."""
+    return f'https://r2.test/{key}?op=get_object&exp={expiration}'
+
+
 class R2Store:
     """Bucket en memòria + client boto3 fals. `store` és `{key: bytes}`; `puts`/`deletes` registren el que es fa."""
 
