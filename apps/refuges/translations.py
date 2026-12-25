@@ -2,14 +2,14 @@
 Idioma de la descripció d'un refugi.
 
 `refuges.description` és el text base (el del catàleg és en francès) i `description_translations`, un objecte
-`{"ca": ..., "es": ..., "en": ...}`. Si el text base canvia, les traduccions ja no hi corresponen i es buiden: fins que
+`{"ca": ..., "es": ..., "en": ..., "eu": ...}`. Si el text base canvia, les traduccions ja no hi corresponen i es buiden: fins que
 no se'n posin de noves, tothom veu el text nou (`apps/proposals/services.py`).
 """
 from django.utils.cache import patch_vary_headers
 from django.utils.translation.trans_real import parse_accept_lang_header
 
 BASE_LANGUAGE = 'fr'
-TRANSLATED_LANGUAGES = ('ca', 'es', 'en')
+TRANSLATED_LANGUAGES = ('ca', 'es', 'en', 'eu')
 LANGUAGES = (BASE_LANGUAGE, *TRANSLATED_LANGUAGES)
 
 

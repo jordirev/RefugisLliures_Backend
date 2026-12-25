@@ -2,7 +2,7 @@
 
 | Fitxer | Què és |
 |---|---|
-| `final_data_refuges.json` | El catàleg complet: 1.497 refugis amb la descripció en francès, català, castellà i anglès. El llegeixen `load_refuges` (BD nova) i la migració `refuges.0004_catalog_2026_12` (BD ja carregada). |
+| `final_data_refuges.json` | El catàleg complet: 1.497 refugis amb la descripció en francès, català, castellà, anglès i basc. El llegeixen `load_refuges` (BD nova) i les migracions `refuges.0004_catalog_2026_12` i `refuges.0005_basque_descriptions` (BD ja carregada). |
 | `canvis_2026_12.json` | Què ha canviat d'identitat respecte del catàleg anterior (1.542 refugis). Només el llegeix la migració. |
 
 No s'editen a mà: es generen al repositori [tractament-dades-refugis](https://github.com/jordirev/tractament-dades-refugis), que hi té les fonts, els textos originals i els scripts.

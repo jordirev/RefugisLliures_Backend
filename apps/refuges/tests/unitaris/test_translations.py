@@ -8,7 +8,7 @@ from apps.refuges.translations import description_in, request_language
 
 @pytest.mark.parametrize('header, expected', [
     (None, 'fr'), ('', 'fr'), ('ca', 'ca'), ('es-ES,es;q=0.9', 'es'), ('EN-gb', 'en'), ('fr;q=0.2,ca;q=0.8', 'ca'),
-    ('de,en;q=0.5', 'en'), ('de', 'fr'), ('*', 'fr'), ('ca;q=0,es', 'es'), ('xx;;', 'fr'), ('ca' * 5000, 'fr'),
+    ('de,en;q=0.5', 'en'), ('de', 'fr'), ('*', 'fr'), ('ca;q=0,es', 'es'), ('xx;;', 'fr'), ('eu-ES,es;q=0.9', 'eu'), ('ca' * 5000, 'fr'),
 ])
 def test_idioma_de_la_peticio(header, expected):
     headers = {} if header is None else {'Accept-Language': header}
