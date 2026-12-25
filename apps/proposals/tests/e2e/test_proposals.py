@@ -136,6 +136,43 @@ def test_cicle_complet_crear_canviar_i_buidar(author, admin, anonymous):
     assert mine(author)[partial['id']]['refuge_snapshot'] == before                       # la foto no canvia mai
 
 
+def edited(refuge, **changes):
+    """El payload que envia l'app en editar serveis: els 12, tal com els veia l'autor, amb els seus canvis."""
+    return {'info_comp': {**refuge['info_comp'], **changes}}
+
+
+def test_aprovar_una_proposta_antiga_no_desfa_els_serveis_que_n_ha_canviat_una_altra(
+        author, make_user, admin, anonymous, make_refuge):
+    """La Marta proposa afegir llenya; mentre espera, s'aprova que hi ha aigua i que ja no hi ha estufa."""
+    refuge = make_refuge(info_comp={'lits': 1, 'poele': 1})
+    before = detail(anonymous, refuge)
+    marta = propose(author, 'update', refuge_id=refuge, payload=edited(before, bois=1))
+    other = propose(make_user(), 'update', refuge_id=refuge, payload=edited(before, eau=1, poele=0))
+    assert (marta['payload']['info_comp']['eau'], marta['payload']['info_comp']['poele']) == (0, 1)
+
+    approve(admin, other)
+    assert detail(anonymous, refuge) == {**before, **edited(before, eau=1, poele=0)}
+    approve(admin, marta)
+    assert detail(anonymous, refuge) == {**before, **edited(before, eau=1, poele=0, bois=1)}
+
+    # Qui torna a editar el refugi, ara veient-hi l'aigua, sí que la pot treure
+    approve(admin, propose(author, 'update', refuge_id=refuge, payload=edited(detail(anonymous, refuge), eau=0)))
+    assert detail(anonymous, refuge) == {**before, **edited(before, poele=0, bois=1)}
+
+
+def test_aprovar_una_proposta_antiga_no_desfa_els_enllacos_que_n_ha_canviat_una_altra(
+        author, make_user, admin, anonymous, make_refuge):
+    first, second, mine_, theirs = (f'https://seed.invalid/{secrets.token_hex(8)}' for _ in range(4))
+    refuge = make_refuge(links=[first, second])
+    before = detail(anonymous, refuge)
+    old = propose(author, 'update', refuge_id=refuge, payload={'links': [first, second, mine_]})
+    new = propose(make_user(), 'update', refuge_id=refuge, payload={'links': [first, theirs]})        # treu el segon
+    approve(admin, new)
+    assert detail(anonymous, refuge) == {**before, 'links': [first, theirs]}
+    approve(admin, old)
+    assert detail(anonymous, refuge) == {**before, 'links': [first, mine_, theirs]}
+
+
 def test_rebutjar_no_toca_el_refugi(author, admin, anonymous, shared_refuge):
     before = detail(anonymous, shared_refuge)
     with_reason, without = (

@@ -953,7 +953,7 @@ UPDATE proposals.refuge_proposals
  WHERE id = :id AND status = 'pending';                      -- rowcount = 1 o es desfà tot
 COMMIT;
 ```
-Semàntica **idèntica a l'actual** (`UpdateRefugeStrategy`): `modified_at` del refugi = data de **creació** de la proposta; `info_comp` en un `update` **substitueix** els 12 indicadors (els absents passen a `false`, com `InfoComplementaria.from_dict`); `links` es substitueixen sencers; `coord` → `Point(long, lat)`; `condition` **reinicia** la mitjana (`condition = valor`, `n = 1`, `condition_reset_at = now()`; §2.9): la proposta ja no és un vot més de la mitjana (decisió del PO), i la doble aprovació segueix sent impossible pel bloqueig + `WHERE status='pending'`.
+Semàntica **idèntica a l'actual** (`UpdateRefugeStrategy`): `modified_at` del refugi = data de **creació** de la proposta; `info_comp` (els absents passen a `false`) i `links` arriben sencers, però des del 25/12/2026 un `update` només n'aplica el que canvia respecte de `refuge_snapshot` (abans se substituïen sencers i es desfeien els canvis d'altres propostes aprovades entremig); `coord` → `Point(long, lat)`; `condition` **reinicia** la mitjana (`condition = valor`, `n = 1`, `condition_reset_at = now()`; §2.9): la proposta ja no és un vot més de la mitjana (decisió del PO), i la doble aprovació segueix sent impossible pel bloqueig + `WHERE status='pending'`.
 
 RLS:
 ```sql
