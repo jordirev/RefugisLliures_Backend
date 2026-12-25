@@ -85,7 +85,8 @@ class RefugeCollectionAPIView(APIView):
             "\n- Amb filtres: els refugis complets que els compleixen. "
             "\n- `name` cerca (parcial, sense accents ni majúscules) pel nom i l'àlies; "
             "`type` i `condition` accepten diversos valors separats per comes. "
-            "\n\n**Autenticació:** opcional. Amb token, la resposta inclou `images_metadata` (i `visitors` per als admins)."
+            "\n\n**Autenticació:** opcional. Amb token, la resposta inclou `images_metadata` "
+            "(com a molt, la foto més recent) i, per als admins, `visitors`."
         ),
         manual_parameters=[
             _language_param,

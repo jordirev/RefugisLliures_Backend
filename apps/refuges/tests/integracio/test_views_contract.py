@@ -6,11 +6,12 @@ La forma JSON és la d'avui (IDs string, `coord: {lat, long}`, `info_comp` com a
 Les vistes viuen a `apps/refuges/views.py`; no hi ha cap accés a Firestore (el conftest el bloqueja).
 """
 import uuid
+from datetime import timedelta
 
 import pytest
 
 from apps.refuges.tests.helpers import (
-    AMENITY_FIELDS, BASE_KEYS, MEDIA_ITEM_KEYS, admin_claims, api_delete, api_get, make_media, make_refuge,
+    AMENITY_FIELDS, BASE_KEYS, MEDIA_ITEM_KEYS, T0, admin_claims, api_delete, api_get, make_media, make_refuge,
     make_user, user_claims)
 from apps.core.rls import rls_context
 
@@ -205,6 +206,24 @@ def test_llista_amb_filtres_autenticat_afegeix_images_metadata(client, refuge):
     assert len(auth['images_metadata']) == 1 and set(auth['images_metadata'][0]) == MEDIA_ITEM_KEYS
 
 
+def test_la_llista_nomes_porta_la_foto_mes_recent(client, refuge):
+    """Més recent = quan es va fer; sense aquesta data, o si és posterior a la pujada, quan es va pujar."""
+    make_user('u1')
+    empty = make_refuge(name='Sense fotos', type='fermée')
+    make_media(refuge, 'u1', key='k/antiga.webp', minutes=50, taken_at=T0 - timedelta(days=900))    # l'última pujada
+    make_media(refuge, 'u1', key='k/pujada.webp', minutes=10)
+    make_media(refuge, 'u1', key='k/recent.webp', minutes=40, taken_at=T0 + timedelta(minutes=20))
+    make_media(refuge, 'u1', key='k/futura.webp', minutes=5, taken_at=T0 + timedelta(days=900))
+    make_media(refuge, 'u1', key='k/video.mp4', minutes=60, media_type='video', content_type='video/mp4')
+    make_media(refuge, 'u1', key='k/oculta.webp', minutes=70, status='removed')
+
+    found = {r['id']: r for r in api_get(client, URL + '?type=fermée', user_claims('u2')).json()['results']}
+    assert [m['key'] for m in found[str(refuge.pk)]['images_metadata']] == ['k/recent.webp']
+    assert found[str(empty.pk)]['images_metadata'] == []
+    full = api_get(client, detail(refuge), user_claims('u2')).json()['images_metadata']
+    assert [m['key'] for m in full] == ['k/video.mp4', 'k/recent.webp', 'k/pujada.webp', 'k/futura.webp', 'k/antiga.webp']
+
+
 @pytest.mark.parametrize('qs', [
     'condition=4', 'condition=-1', 'condition=x', 'type=garde', 'places_min=5&places_max=2',
     'altitude_min=3000&altitude_max=100', 'altitude_max=9000', 'places_min=-3'])
@@ -229,7 +248,7 @@ def test_media_list_forma_i_ordre(client, refuge):
     r = api_get(client, f'{detail(refuge)}media/', user_claims('u2'))
     assert r.status_code == 200
     media = r.json()['media']
-    assert [m['key'] for m in media] == ['k/a.webp', 'k/b.webp', 'k/c.mp4']      # (uploaded_at DESC, key DESC)
+    assert [m['key'] for m in media] == ['k/a.webp', 'k/b.webp', 'k/c.mp4']      # de més recent a més antic
     assert all(set(m) == MEDIA_ITEM_KEYS for m in media)
     assert media[-1]['media_type'] == 'video'
 

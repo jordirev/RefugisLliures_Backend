@@ -15,6 +15,7 @@ from django.db.models.functions import JSONObject
 
 from apps.core.ids import parse_uuid
 from apps.refuges.models import RefugeMedia
+from apps.refuges.selectors import cover_photos
 
 from .models import FavouriteRefuge, UserAccount, UserAvatar, UserPublicProfile, VisitedRefuge
 
@@ -79,12 +80,11 @@ def list_refuges(kind: str, uid: str) -> list:
 
 
 def first_visible_media(refuge_ids: list) -> dict:
-    """`{refuge_id: imatge visible més recent}` (1 consulta; `uploaded_at DESC, key DESC` com a ordre determinista)."""
+    """`{refuge_id: foto visible més recent}` (1 consulta): la mateixa portada que a la llista de refugis."""
     if not refuge_ids:
         return {}
-    qs = (RefugeMedia.objects.filter(refuge_id__in=refuge_ids, status='visible')
-          .order_by('refuge_id', '-uploaded_at', '-key').distinct('refuge_id'))
-    return {m.refuge_id: m for m in qs}
+    covers = cover_photos(RefugeMedia.objects.filter(refuge_id__in=refuge_ids, status='visible'))
+    return {m.refuge_id: m for m in covers}
 
 
 def get_refuge_with_first_media(refuge_id):
