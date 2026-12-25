@@ -26,7 +26,7 @@ from django.utils import timezone
 
 from apps.core.rls import rls_context
 from apps.proposals.tests.helpers import (
-    DELETED_REASON, INFO_COMP_FIELDS, SNAPSHOT_KEYS, at, make_proposal, make_refuge, new_payload, new_refuge_id,
+    DELETED_REASON, INFO_COMP_FIELDS, SNAPSHOT_KEYS, as_owner, at, make_proposal, make_refuge, new_payload, new_refuge_id,
     proposal_ids, proposal_row, refuge_ids, refuge_state, snapshot_of, sql, uuid7_ok)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integration, pytest.mark.real_permissions]
@@ -388,6 +388,14 @@ def test_approve_update_amb_foto_buida_aplica_el_que_envia(services, refuge):
         'info_comp': {'eau': 1}, 'links': ['https://a.test/n1']}))
     s = refuge_state(refuge.pk)
     assert s['amenities']['eau'] is True and s['links'] == ['https://a.test/n1']
+
+
+def test_approve_update_d_un_refugi_sense_fila_de_serveis_la_crea(services, refuge):
+    pid = make_proposal('update', refuge=refuge, payload={'info_comp': flags('bois')})
+    with as_owner():
+        sql('DELETE FROM refuges.refuge_amenities WHERE refuge_id = %s', [refuge.pk])
+    approve(services, pid)
+    assert refuge_state(refuge.pk)['amenities'] == {f: f == 'bois' for f in INFO_COMP_FIELDS}
 
 
 def test_approve_update_sense_info_comp_no_toca_els_serveis(services, full_refuge):
