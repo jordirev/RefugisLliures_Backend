@@ -1,4 +1,4 @@
-"""`GET /api/refuges/elevation/`: la consulta a Open-Elevation la fa el servidor (RGPD), sense BD."""
+"""`GET /api/refuges/elevation/`: la consulta al proveïdor la fa el servidor (RGPD), sense BD."""
 import io
 import json
 import threading
@@ -57,6 +57,23 @@ class TestElevationService:
     def test_sense_resultats_es_none(self):
         assert elevation.get_elevation(42.5, 1.5, opener=_opener({'results': []})) is None
 
+    def test_si_open_elevation_falla_respon_open_meteo(self):
+        urls = []
+
+        def opener(request, timeout):
+            urls.append(request.full_url)
+            if 'open-elevation' in request.full_url:
+                raise OSError('503')
+            return io.BytesIO(b'{"elevation": [3291.4]}')
+
+        assert elevation.get_elevation(42.6319, 0.6564, opener=opener) == 3291
+        assert urls[1] == 'https://api.open-meteo.com/v1/elevation?latitude=42.631900&longitude=0.656400'
+
+    def test_si_open_elevation_respon_no_es_crida_open_meteo(self):
+        opener = MagicMock(side_effect=_opener({'results': [{'elevation': 10}]}))
+        elevation.get_elevation(42.5, 1.5, opener=opener)
+        assert opener.call_count == 1
+
     def test_error_de_xarxa(self):
         with pytest.raises(elevation.ElevationUnavailable):
             elevation.get_elevation(42.5, 1.5, opener=_opener(exc=OSError('down')))
@@ -66,7 +83,7 @@ class TestElevationService:
         response.__enter__.return_value.read.return_value = b'{"results": []}'
         opener = MagicMock(return_value=response)
         elevation.get_elevation(42.5, 1.5, opener=opener)
-        assert opener.call_args.kwargs['timeout'] == 3
+        assert opener.call_args.kwargs['timeout'] == 2.5
         response.__enter__.return_value.read.assert_called_once_with(65536)
 
     def test_un_proveidor_que_no_acaba_de_respondre_es_talla(self, monkeypatch):
