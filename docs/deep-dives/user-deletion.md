@@ -6,6 +6,8 @@
 ## Procediment únic (chunk 10, D42)
 Punt d'entrada: `apps.accounts.services.delete_user(uid)`, cridat per `DELETE /api/users/{uid}/` (`UserDetailAPIView`, vista `non_atomic_requests`; permisos `IsAuthenticated` + `IsSameUser`, **sense** `HasProfile`: així és idempotent i es pot acabar un esborrat que va deixar el compte de Firebase viu). Un usuari **bloquejat** també pot esborrar-se **[FET]**.
 
+**Comptes protegits**: si l'UID és a `PROTECTED_ACCOUNT_UIDS` (`refugis_lliures/settings.py`), `delete_user` llança `ProtectedAccount` abans de tocar res i la vista respon **403** `protected_account`. Ara només hi ha el compte que va importar les fotos de Pyrénées Refuges, perquè eliminar-lo les esborraria totes. No protegeix d'un esborrat fet a la consola de Firebase ni directament a la BD.
+
 `delete_user` obre **una transacció pròpia** (`_delete_user_data`, dins `rls_context(uid)`) i, **després del `COMMIT`**, crida Firebase Auth. Passos de la transacció, en aquest ordre:
 
 1. **Bloqueig de la fila**: `SELECT … FROM users.users WHERE uid = … FOR UPDATE`. Les FK (`creator_uid`, `user_uid`…) prenen `KEY SHARE` sobre aquesta fila en inserir contingut, així que un `POST` concurrent (experiència, dubte, pujada…) **espera** i, quan l'esborrat comprometi, falla per FK: cap fitxer orfe a R2. Sense fila: `_delete_user_data` retorna `False` i es salta directament a Firebase (camí idempotent: sense R2 ni auditoria).
