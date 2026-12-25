@@ -339,13 +339,12 @@ def test_delete_esborra_els_mitjans_de_l_experiencia_i_nomes_aquests(client, wor
     assert sorted(deleted_keys(r2)) == ['k/e1.webp', 'k/e1_thumb.webp', 'k/e2.webp']        # claus + miniatures
 
 
-def test_delete_no_toca_la_mitjana_del_refugi(client, world):
+def test_delete_retira_el_vot_de_la_mitjana_del_refugi(client, world):
     r = world[0]
     e = make_experience(r, 'u1', condition=3)
     make_experience(r, 'u2', condition=1)
-    state = refuge_state(r)
-    api_delete(client, exp_url(e), user_claims('u1'))
-    assert refuge_state(r) == state and state[1] == 2
+    assert api_delete(client, exp_url(e), user_claims('u1')).status_code == 200
+    assert refuge_state(r)[:2] == (1, 1)
 
 
 @pytest.mark.parametrize('xid', [ZERO_UUID, 'no-es-uuid', 'a%00b'])

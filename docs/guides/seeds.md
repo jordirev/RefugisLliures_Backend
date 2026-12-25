@@ -30,7 +30,7 @@ Els [tests e2e](e2e.md) carreguen i netegen aquestes seeds sols.
 
 El cleanup també recull el que han creat les **peticions** fetes amb aquests usuaris i refugis: un refugi nascut d'una proposta aprovada (si el nom comença per `[seed] `), una denúncia CSAM que sobreviu a l'esborrat de l'usuari, l'auditoria del sistema… **[FET]** (`apps/core/tests/integracio/test_seeding.py`). `seeding.fingerprint()` resumeix el contingut de totes les taules; els tests el comparen abans i després.
 
-⚠️ Fes les proves **sobre els refugis de prova**. Si un usuari `seed-…` valora un refugi real, la valoració s'esborra, però la mitjana de condició del refugi no es recalcula (disseny del *trigger*: [deep-dives/condition-average.md](../deep-dives/condition-average.md)).
+⚠️ Fes les proves **sobre els refugis de prova**. Si un usuari `seed-…` valora un refugi real, esborrar la valoració en retira el vot de la mitjana de condició ([deep-dives/condition-average.md](../deep-dives/condition-average.md)), però la resta de canvis es queden.
 
 ⚠️ `user.deleted` no desa cap identificador (RGPD): si esborres un usuari de prova per l'API, aquesta entrada d'auditoria es queda fins que caduca **[FET]**.
 

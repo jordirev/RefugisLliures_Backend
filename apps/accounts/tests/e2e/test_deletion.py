@@ -60,7 +60,7 @@ def test_esborrar_un_usuari_amb_contingut_a_tot_arreu(make_user, make_refuge, ad
     doubt = created(other.post('/doubts/', {**me, 'message': 'Hi ha llenya?'}))['id']
     created(leaver.post(f'/doubts/{doubt}/answers/', {'message': 'No'}))
     experience = created(leaver.post('/experiences/', {**me, 'comment': 'Molt bé', 'condition': 2}))['experience']['id']
-    condition = anonymous.get(f'/refuges/{refuge}/').json()['condition']
+    assert anonymous.get(f'/refuges/{refuge}/').json()['condition'] == 2
     proposal = created(leaver.post('/refuges-proposals/', {
         'action': 'update', **me, 'payload': {'places': 9}, 'comment': 'El meu telèfon és...'}))['id']
     photo(upload, leaver, 'avatar')
@@ -106,7 +106,7 @@ def test_esborrar_un_usuari_amb_contingut_a_tot_arreu(make_user, make_refuge, ad
 
     detail = admin.get(f'/refuges/{refuge}/').json()
     assert detail['visitors'] == []
-    assert detail['condition'] == condition                               # el vot es queda: no diu de qui és
+    assert detail['condition'] is None                                    # amb l'experiència se'n va el vot
     assert [item['key'] for item in detail['images_metadata']] == [others_photo]
     kept = next(item for item in admin.get('/refuges-proposals/', params={'refuge-id': refuge}).json()
                 if item['id'] == proposal)

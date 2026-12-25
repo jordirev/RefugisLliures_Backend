@@ -8,7 +8,8 @@ Regles (`activity.fn_experience_condition()`, `SECURITY DEFINER`, bloqueja la fi
 - UPDATE d'un valor «antic» (`condition_counted_at < refuges.condition_reset_at`) o amb `n = 0`: compta com a vot nou
   (`c = (c·n + v') / (n + 1)`, `n + 1`, `condition_counted_at` com a l'INSERT).
 - UPDATE sense canvi de valor (o d'una altra columna): cap efecte.
-- Esborrar l'experiència o el compte: no toca el refugi (el valor no és dada personal).
+- DELETE (també en cascada, amb el compte): retira el vot, `c = (c·n - v) / (n - 1)`, `n - 1`; sense cap més vot torna la
+  condició d'abans del primer (`condition_seed`). Un vot «antic» o el valor d'una proposta aprovada no es toquen.
 - Un usuari normal (`app`) no pot fer `UPDATE refuges`; només el trigger (propietari `migrator`) ho fa.
 """
 from datetime import timedelta
@@ -19,7 +20,7 @@ from django.utils import timezone
 
 from apps.core.rls import rls_context, system_context
 from apps.experiences.tests.helpers import (
-    exp_ids, exp_row, make_experience, make_refuge, make_user, refuge_state, set_counted_at, set_refuge_state, sql, utc)
+    as_owner, exp_ids, exp_row, make_experience, make_refuge, make_user, refuge_state, set_counted_at, set_refuge_state, sql, utc)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integration, pytest.mark.models,
               pytest.mark.real_permissions]
@@ -302,31 +303,92 @@ def test_proposta_aprovada_deixa_c_i_n_1_i_les_experiencies_antigues_recomptes(w
     assert_state(r, 7 / 3, 3)
 
 
-# =================================== esborrats ===================================
+# =================================== DELETE ===================================
 
-def test_esborrar_una_experiencia_no_toca_la_mitjana(world):
+def delete_as(uid, experience_id):
+    with rls_context(uid=uid), connection.cursor() as cur:
+        cur.execute('DELETE FROM activity.experiences WHERE id = %s', [experience_id])
+        return cur.rowcount
+
+
+def test_esborrar_una_experiencia_en_retira_el_vot(world):
+    r, other = world
+    make_experience(other, 'u1', condition=2)
+    make_experience(r, 'u1', condition=3)
+    e2 = make_experience(r, 'u2', condition=0)
+    assert_state(r, 1.5, 2)
+    assert delete_as('u2', e2) == 1
+    assert_state(r, 3, 1)
+    assert_state(other, 2, 1)
+
+
+@pytest.mark.parametrize('seed', [None, 0.0, 2.0])
+def test_esborrar_l_unic_vot_torna_la_condicio_original(world, seed):
+    r, _ = world
+    set_refuge_state(r, seed, 0)
+    for _ in range(2):                                         # la condició original es conserva cada vegada
+        e1, e2 = make_experience(r, 'u1', condition=3), make_experience(r, 'u2', condition=1)
+        delete_as('u1', e1)
+        delete_as('u2', e2)
+        assert_state(r, seed, 0)
+
+
+def test_esborrar_una_experiencia_editada_retira_el_valor_actual(world):
     r, _ = world
     make_experience(r, 'u1', condition=3)
     e2 = make_experience(r, 'u2', condition=0)
-    snapshot = refuge_state(r)
-    with rls_context(uid='u2'), connection.cursor() as cur:
-        cur.execute('DELETE FROM activity.experiences WHERE id = %s', [e2])
-        assert cur.rowcount == 1
-    assert refuge_state(r) == snapshot == refuge_state(r)
-    assert_state(r, 1.5, 2)
+    update_as({'uid': 'u2'}, e2, condition=1)
+    delete_as('u2', e2)
+    assert_state(r, 3, 1)
 
 
-def test_esborrar_el_compte_no_toca_la_mitjana(world):
+def test_retirar_un_vot_no_deixa_errors_de_coma_flotant(world):
+    """El client veu `round()`: 1,4999… es mostraria com a 1 i 1,5 com a 2."""
+    r, _ = world
+    for uid, v in (('u1', 3), ('u2', 0), ('u3', 1), ('u1', 0), ('u2', 2), ('u3', 3)):
+        make_experience(r, uid, condition=v)
+    for eid in exp_ids(r)[2:]:
+        delete_as(exp_row(eid)['creator_uid'], eid)
+    assert refuge_state(r)[:2] == (1.5, 2)
+
+
+def test_no_es_retira_un_vot_que_una_proposta_ja_va_descartar(world):
+    r, e = old_vote_setup(world)
+    delete_as('u1', e)
+    assert_state(r, 2.5, 1)
+
+
+def test_despres_d_una_proposta_es_torna_al_valor_de_la_proposta(world):
+    r, _ = world
+    set_refuge_state(r, 2.0, 1, utc(2025, 6, 1))
+    e = make_experience(r, 'u1', condition=0)
+    assert_state(r, 1, 2)
+    delete_as('u1', e)
+    assert_state(r, 2, 1)
+
+
+def test_un_esborrat_denegat_per_la_rls_no_retira_el_vot(world):
+    r, _ = world
+    e = make_experience(r, 'u1', condition=3)
+    assert delete_as('u2', e) == 0
+    assert_state(r, 3, 1)
+
+
+def test_esborrar_el_compte_retira_els_seus_vots(world):
+    ra, rb = world
+    set_refuge_state(rb, 1.0, 0)
+    make_experience(ra, 'u1', condition=3)
+    make_experience(ra, 'u2', condition=0)
+    make_experience(rb, 'u1', condition=3)
+    sql("DELETE FROM users.users WHERE uid = 'u1'")
+    assert_state(ra, 0, 1)
+    assert_state(rb, 1, 0)
+
+
+def test_esborrar_un_refugi_amb_experiencies_no_falla(world):
     r, _ = world
     make_experience(r, 'u1', condition=3)
-    make_experience(r, 'u2', condition=0)
-    sql("DELETE FROM users.users WHERE uid = 'u1'")
-    assert exp_ids(r) and len(exp_ids(r)) == 1
-    assert_state(r, 1.5, 2)
-
-
-def test_esborrar_totes_les_experiencies_deixa_la_mitjana_i_n(world):
-    r, _ = world
-    make_experience(r, 'u1', condition=2)
-    sql('DELETE FROM activity.experiences')
-    assert_state(r, 2, 1)
+    make_experience(r, 'u2', condition=1)
+    with as_owner():
+        sql('DELETE FROM refuges.refuges WHERE id = %s', [r.pk])
+    assert exp_ids() == []
