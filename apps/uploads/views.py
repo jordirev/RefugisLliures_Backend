@@ -68,6 +68,8 @@ class UploadIntentsAPIView(APIView):
             "l'avatar només accepta una imatge.\n\n"
             "Requereix autenticació, edat confirmada i compte no bloquejat.\n\n"
             "`external_source_url` (opcional, només admins i `target=refuge`): pàgina d'on venen les fotos.\n\n"
+            "`files[].taken_at` (opcional, ISO 8601; sense desplaçament, hora de Madrid): quan es va fer la foto. "
+            "Només es fa servir si el fitxer no porta la data a l'EXIF; una data impossible o futura s'ignora.\n\n"
             f"Quota: com a molt {services.MAX_PENDING_INTENTS} intents pendents (sense confirmar ni caducar) per "
             "usuari; si se supera, 429 `too_many_pending_uploads`.\n\n"
             f"Exemple de petició: `{json.dumps(EXAMPLE_UPLOAD_INTENT_REQUEST)}`"
@@ -93,7 +95,8 @@ class UploadIntentsAPIView(APIView):
             result = services.create_upload_intents(
                 uid=getattr(request, 'user_uid', None),
                 target=data['target'],
-                files=[{'content_type': f['content_type'], 'size': f['size']} for f in data['files']],
+                files=[{'content_type': f['content_type'], 'size': f['size'], 'taken_at': f.get('taken_at')}
+                       for f in data['files']],
                 refuge_id=data.get('refuge_id'),
                 experience_id=data.get('experience_id'),
                 is_admin=is_firebase_admin(request),
