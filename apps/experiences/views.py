@@ -178,7 +178,7 @@ class ExperienceDetailAPIView(_ExperiencesAPIView):
     @swagger_auto_schema(
         tags=['Refuge Experiences'],
         operation_description=("Elimina una experiència i els seus mitjans (també a R2). Només el creador o un admin; "
-                               "un usuari bloquejat pot esborrar la seva. No toca la mitjana del refugi. "
+                               "un usuari bloquejat pot esborrar la seva. Retira el seu vot de la mitjana del refugi. "
                                "Requereix autenticació."),
         manual_parameters=[_path_param('experience_id', "ID de l'experiència")],
         responses={200: openapi.Response(description='Experiència eliminada'), 401: ERROR_401_UNAUTHORIZED,

@@ -3,7 +3,7 @@ Esborrat d'usuari i experiències (chunk 7; §8.4, §8.5, D21/D22).
 
 - L'esborrat d'usuari no toca Firestore (D42): ho fan les FK
   `experiences.creator_uid -> users.users ON DELETE CASCADE` i `refuge_media.experience_id -> experiences ON DELETE CASCADE`.
-- L'esborrat **no toca** la mitjana del refugi (el valor no és dada personal, §2.9).
+- L'esborrat **retira** els seus vots de la mitjana del refugi (§2.9).
 - RGPD (D22): abans del `DELETE` s'esborren a R2 els fitxers (clau i miniatura) dels mitjans de l'usuari **i** dels mitjans
   de les seves experiències encara que els hagi pujat un altre (p. ex. un admin): les files cauen per cascada i, sense
   aquest pas, els fitxers quedarien orfes fins al worker de la cua d'R2 (chunk 9).
@@ -39,13 +39,12 @@ def test_delete_user_cascadeja_experiencies_i_mitjans_i_respecta_les_dels_altres
     assert all_media_keys() == ['k/other.webp']
 
 
-def test_delete_user_no_toca_la_mitjana_del_refugi(client, world):
+def test_delete_user_retira_el_seu_vot_de_la_mitjana_del_refugi(client, world):
     r = world[0]
     make_experience(r, 'u1', condition=3)
     make_experience(r, 'u2', condition=0)
-    state = refuge_state(r)
     assert api_delete(client, '/api/users/u1/', user_claims('u1')).status_code == 204
-    assert refuge_state(r) == state and state[1] == 2
+    assert refuge_state(r)[:2] == (0, 1)
 
 
 def test_delete_user_esborra_a_r2_claus_i_miniatures_dels_seus_mitjans(client, world, r2):

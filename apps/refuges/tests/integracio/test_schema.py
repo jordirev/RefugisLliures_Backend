@@ -108,7 +108,7 @@ def test_columnes_de_refuges(migrator_db):
     c = _cols(migrator_db, 'refuges', 'refuges')
     assert set(c) == {'id', 'name', 'surname', 'type', 'coord', 'altitude', 'places', 'description',
                       'description_translations', 'region', 'departement', 'modified_at', 'condition', 'num_contributed_conditions',
-                      'condition_reset_at', 'created_at'}
+                      'condition_reset_at', 'condition_seed', 'created_at'}
     assert c['id'][2] == 'uuid' and c['id'][3] == 'NO'
     assert c['coord'][2] == 'geography' and c['coord'][3] == 'NO'
     assert c['condition'][2] == 'float8' and c['condition'][3] == 'YES'

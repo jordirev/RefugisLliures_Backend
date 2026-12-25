@@ -75,6 +75,7 @@ class Refuge(models.Model):
     condition = models.FloatField(null=True, blank=True)                 # mitjana 0-3 sense arrodonir
     num_contributed_conditions = models.IntegerField(db_default=0)
     condition_reset_at = models.DateTimeField(null=True, blank=True)
+    condition_seed = models.FloatField(null=True, blank=True)            # la d'abans del primer vot (la posa el trigger)
     created_at = models.DateTimeField(db_default=Now())
 
     class Meta:

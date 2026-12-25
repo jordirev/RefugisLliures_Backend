@@ -114,12 +114,12 @@ def test_la_condicio_del_refugi_es_la_mitjana_dels_vots(make_user, anonymous, re
     edit(one, first, condition=0)
     assert condition() == 2                                          # 1,5
     assert one.delete(url_of(first)).status_code == 200
-    assert condition() == 2                                          # esborrar no retira el vot...
-    share(two, refuge, 0)                                            # ...i una persona pot votar més d'una vegada
-    assert condition() == 1                                          # (1,5 · 2 + 0) / 3; sense el vot esborrat seria 2
+    assert condition() == 3                                          # esborrar retira el vot: només queda l'altre
+    share(two, refuge, 0)                                            # una persona pot votar més d'una vegada
+    assert condition() == 2                                          # 1,5
     assert two.delete(f'/users/{two.uid}/').status_code == 204
-    assert experiences_of(one, refuge) == []                         # amb el compte se'n van les experiències
-    assert condition() == 1
+    assert experiences_of(one, refuge) == []                         # amb el compte se'n van les experiències i els vots
+    assert condition() is None
 
 
 def test_una_proposta_amb_condicio_reinicia_la_mitjana(user, admin, make_refuge):

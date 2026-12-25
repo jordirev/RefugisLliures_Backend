@@ -77,13 +77,12 @@ La finestra que deixava el procediment provisional (Firebase dins el *savepoint*
 - **Denúncies i auditoria `legal_hold`** (CSAM): es desvinculen (`reporter_uid`/`actor_uid`/`subject_uid` NULL + `anonymized_at`) pels triggers `SECURITY DEFINER` abans de la cascada i **conserven `details`** (decisió del PO, RGPD). No és retroactiu: `app` no té `UPDATE` sobre l'auditoria.
 - **Propostes de refugi**: anonimitzades (`creator_uid`/`reviewer_uid` NULL, API `'unknown'`) amb el `comment` a NULL.
 - **Reformes passades** creades per l'usuari: anonimitzades (`creator_uid` NULL; el trigger esborra el `group_link`).
-- **Mitjana de condició dels refugis**: no es toca (no és dada personal; el vot es queda).
 - Cap email, hash ni identificador per impedir un compte nou (decisió del PO, 26/10).
 
 ## Criteri per tipus de dada
 | Dada | Tractament | Motiu |
 |---|---|---|
-| Experiències, dubtes, respostes | **Esborrar** (SQL: cascada de `DELETE users.users`) | Contingut personal sense valor si desapareix l'autor. La mitjana de condició del refugi **no** es toca (el vot es queda: no és dada personal) |
+| Experiències, dubtes, respostes | **Esborrar** (SQL: cascada de `DELETE users.users`) | Contingut personal sense valor si desapareix l'autor. La cascada en retira també els vots de la mitjana de condició dels refugis ([condition-average](condition-average.md)) |
 | Propostes de refugi (chunk 8) | **Anonimitzar** (FK `creator_uid`/`reviewer_uid` `ON DELETE SET NULL`; l'API emet `'unknown'`) i **anul·lar el `comment`** (`UPDATE … SET comment = NULL` amb `system_context()`, dins la transacció de `delete_user`) | Formen part de l'historial del refugi; el comentari és text lliure i pot dur dades personals (RGPD, decisió del PO 28/10) |
 | Renovations vigents creades per l'usuari (`fin_date >= avui` de Madrid) | **Esborrar** (`delete_current_by_creator`; cascada a participants, expulsats i enllaç) | Ningú les podria gestionar |
 | Renovations passades creades per l'usuari | **Anonimitzar**: la FK `creator_uid` `ON DELETE SET NULL` la deixa a `NULL` (l'API emet `'unknown'`) i el trigger `renovations_anonymize` n'esborra el `group_link` | Historial de manteniment; el `group_link` apunta a un grup privat i s'elimina per privacitat |

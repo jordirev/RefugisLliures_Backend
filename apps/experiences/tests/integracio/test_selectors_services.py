@@ -211,12 +211,12 @@ def test_delete_desfet_no_deixa_cap_entrada_d_auditoria(services, world, r2):
     assert audit_rows() == []
 
 
-def test_delete_no_toca_la_mitjana(services, world):
+def test_delete_retira_el_vot_de_la_mitjana(services, world):
     e = make_experience(world[0], 'u1', condition=3)
-    state = refuge_state(world[0])
+    make_experience(world[0], 'u2', condition=1)
     with rls_context(uid='u1'):
         services.delete_experience(experience_id=e, actor_uid='u1')
-    assert refuge_state(world[0]) == state
+    assert refuge_state(world[0])[:2] == (1, 1)
 
 
 def test_delete_r2_cau_i_es_desfa_tot(services, world, r2):
