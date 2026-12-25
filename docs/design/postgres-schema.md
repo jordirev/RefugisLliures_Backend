@@ -1939,6 +1939,7 @@ def puntua_refugi(info):
 - Una proposta aprovada amb `description` posa `description_translations = {}`: les traduccions eren del text anterior. Fins que no se n'hi posin de noves, tothom veu el text nou.
 - **`refuges.0004_catalog_2026_12`** porta el catàleg nou a les BD ja carregades (`load_refuges` és d'un sol ús). Reconeix cada refugi pels enllaços, no trepitja el que ha canviat una proposta aprovada ni les condicions amb vots, i no esborra cap refugi del qual pengi contingut d'usuaris. El detall dels canvis és a [apps/refuges/data/README.md](../../apps/refuges/data/README.md).
 - **`refuges.0005_basque_descriptions`** afegeix el basc a les BD ja carregades. Només el rep el refugi que té exactament el text del catàleg: una descripció editada per una proposta es queda sense traducció.
+- **`refuges.0007_emergency_refuges`** passa a tipus `emergence` els refugis amb un enllaç de la FEEC i dos de la UEC (Mataró i Baborte): 7 en total. Val també per als que tinguin el tipus editat per una proposta (decisió del PO, 25/12/2026).
 
 ## 10. UML físic (Mermaid)
 
