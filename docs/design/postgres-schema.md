@@ -501,7 +501,7 @@ Substitueix el *map* `media_metadata` del document del refugi. Un mitjà és una
 | `content_type` | `varchar(100)` | NO | — | |
 | `status` | `varchar(24)` | NO | `'visible'` | `visible`/`hidden_pending_review`/`removed` |
 | `uploaded_at` | `timestamptz` | NO | `now()` | |
-| `taken_at` | `timestamptz` | SÍ | — | data EXIF (no es treu; les coordenades EXIF sí que s'eliminen al processar) |
+| `taken_at` | `timestamptz` | SÍ | — | data EXIF o, si no n'hi ha, la que envia l'app (`upload_intents.taken_at`; no es treu; les coordenades EXIF sí que s'eliminen al processar) |
 | `external_source_url` | `text` | SÍ | — | pàgina web d'on ve una foto importada; `CHECK refuge_media_external_source_url_ck` (`https://`, ≤ 2048). `refuges.0006` |
 | `width`, `height` | `integer` | SÍ | — | `> 0` |
 | `size_bytes` | `bigint` | SÍ | — | `> 0` |
@@ -997,6 +997,7 @@ Intents de pujada directa (URL PUT prefirmada a `quarantine/{id}`). TTL funciona
 | `failure_reason` | `varchar(24)` | SÍ | — | §3 |
 
 `external_source_url` (`text`, NULL; `uploads.0002`): es copia a `refuge_media.external_source_url` en confirmar; mateix `CHECK` (`upload_intents_external_source_url_ck`).
+`taken_at` (`timestamptz`, NULL; `uploads.0003`): quan es va fer la foto segons l'app; es copia a `refuge_media.taken_at` en confirmar si el fitxer no porta la data.
 
 Restriccions: `upload_intents_target_ck`, `_status_ck`, `_failure_reason_ck` (§3);
 `upload_intents_shape_ck`: `(target='avatar' AND refuge_id IS NULL AND experience_id IS NULL) OR (target='refuge' AND refuge_id IS NOT NULL AND experience_id IS NULL) OR (target='experience' AND refuge_id IS NOT NULL AND experience_id IS NOT NULL)` (és `UploadIntent.__post_init__`);

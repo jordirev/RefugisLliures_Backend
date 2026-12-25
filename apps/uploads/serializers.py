@@ -2,15 +2,18 @@
 Serializers d'`uploads`: intents de pujada directa i confirmació (contracte JSON idèntic a l'anterior).
 
 - Entrada: `UploadIntentCreateSerializer` (`target`, `refuge_id`/`experience_id` segons el `target`, `rights_confirmed`,
-  fins a 10 `files {content_type, size}`) i `UploadConfirmSerializer` (`upload_ids`).
+  fins a 10 `files {content_type, size, taken_at?}`) i `UploadConfirmSerializer` (`upload_ids`).
 - Sortida: només documenten la resposta (Swagger); els `MediaItem` els emet `apps.refuges.serializers.media_to_dict`.
 - `MediaItemSerializer`: forma pública d'un mitjà (contracte), reutilitzada per refugis, experiències i perfil.
 """
+from datetime import datetime
 from urllib.parse import urlsplit
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.core.serializers import BoundedListField
+from apps.core.timezone_utils import make_madrid_aware
 from apps.uploads.media.image_processing_service import (
     ALLOWED_IMAGE_CONTENT_TYPES, ALLOWED_VIDEO_CONTENT_TYPES, FAILURE_REASONS, kind_for_content_type,
     max_bytes_for_kind, normalize_content_type)
@@ -51,9 +54,27 @@ class UploadFileListSerializer(serializers.ListSerializer):
         return super().to_internal_value(data)
 
 
+class TakenAtField(serializers.DateTimeField):
+    """
+    Quan es va fer la foto (ISO 8601; sense desplaçament, hora de Madrid). Com amb l'EXIF, una data impossible, futura o
+    anterior al 1900 (el rellotge de la càmera anava malament) és `None` i no fa rebutjar la foto.
+    """
+
+    def to_internal_value(self, value):
+        try:
+            taken = datetime.fromisoformat(value)
+        except (TypeError, ValueError):
+            return None
+        if taken.year < 1900:
+            return None
+        taken = make_madrid_aware(taken)
+        return taken if taken <= timezone.now() else None
+
+
 class UploadFileSpecSerializer(serializers.Serializer):
     content_type = serializers.CharField(max_length=100)
     size = serializers.IntegerField(min_value=1)
+    taken_at = TakenAtField(required=False, allow_null=True)
 
     class Meta:
         list_serializer_class = UploadFileListSerializer
