@@ -21,6 +21,7 @@
 - Escriptura de contingut (bloqueig i edat): `ContentWritePermissionsMixin` amb `permission_classes` i `write_methods` (vegeu `apps/renovations/views.py`). Admin: `IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin`. Recurs propi per `uid` a la URL: `IsSameUser`.
 - Exemples Swagger a `apps/core/swagger/examples.py`; respostes d'error a `apps/core/swagger/error_responses.py`.
 - **Propietat**: comprova-la al service (`has_object_permission` no s'executa).
+- **`POST` que crea files**: `@idempotent`, perquè un reenviament de l'app no dupliqui res ([flux 13](../flows/13-idempotency.md)).
 - El mapatge error→HTTP el fan les excepcions de domini (i `constraint_name`), mai el text del missatge.
 
 ### Errors amb codi i permisos de moderació

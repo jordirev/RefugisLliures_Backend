@@ -34,6 +34,7 @@ apps/                   features migrades a PostgreSQL: una app Django per featu
   uploads/              pujada directa de mitjans (chunk 7): models (UploadIntent), services (intents, confirmació, `process_and_publish`, purga), serializers, views, urls (`media/upload-intents/`), management/commands/purge_upload_intents.py, migració 0001, tests/
   moderation/           moderació (chunk 9): models (MediaReport, ModerationNotice, HashBlocklistEntry), selectors, services (denunciar, resoldre amb retenció CSAM, `register_upload_block`, purga), serializers, views, urls (`media/reports/`, `admin/media-reports/`, `users/<uid>/moderation-notices/`), management/commands/{unblock_user,purge_moderation,load_hash_blocklist}.py, migracions 0001–0002 (RLS, `fn_hash_match`, triggers `legal_hold`), tests/
   audit/                auditoria (chunk 9): model AuditLog, `AuditLogService.log` (mai llança), management/commands/purge_audit_logs.py, migracions 0001–0002, tests/
+  idempotency/          `Idempotency-Key` dels POST que creen files: decorador `@idempotent`, model IdempotencyKey (`users.idempotency_keys`), services, migració 0001, tests/ ([flux 13](flows/13-idempotency.md))
 scripts/                manage_admins.py (custom claims), dev/setup_local_postgres.sh (Postgres local de proves)
 docs/                   documentació (aquesta carpeta): flows, integrations, recipes, guides, design, deep-dives
 env/                    .env.* i service accounts — NO versionat, NO llegir valors
@@ -107,6 +108,8 @@ Fora de `/api/`: `admin/` (Django admin), `swagger/`, `swagger.json|yaml`, `redo
 
 **`HasProfile`** [FET]: tot endpoint autenticat llevat de `POST /users/` exigeix fila a `users.users` (403 `profile_required`); el rep abans d'`IsNotBlocked`/`IsAgeConfirmed`. Els admins també necessiten perfil (`scripts/manage_admins.py add` el crea).
 
+**`Idempotency-Key`** [FET]: capçalera opcional dels `POST` de propostes, dubtes, respostes, experiències, reformes i denúncies. Reenviar la mateixa petició torna la primera resposta sense crear res ([flux 13](flows/13-idempotency.md)).
+
 Notes de nomenclatura **[FET]**: URLs en anglès (`refuges`, `favorite-refuges` amb ortografia americana) però noms de vista `Favourite` (britànica). Les proposals usen `refuges-proposals` (amb "s" a refuges).
 
 ## 5. Autenticació i autorització (resum)
@@ -138,6 +141,7 @@ Detall amb diagrames i motivació: [design/patterns.md](design/patterns.md).
 | Cerca de refugis | una sola consulta SQL (`apps/refuges/selectors.py: search_queryset`), sense estratègies |
 | Aprovació de propostes | `apps/proposals/services.py: approve_proposal`: una transacció amb bloqueig `FOR UPDATE` i `_apply_create/_apply_update/_apply_delete` (les estratègies de Firestore han desaparegut al chunk 8) |
 | Llistes d'usuari (preferits/visitats) | `_UserRefugeList` abstracta amb PK composta + `_remove` compartida (`apps/accounts/models.py`, `services.py`); `add_favourite` no fa res si ja hi era i `add_visited` conserva la data més recent; el Template method d'`UserController` ha desaparegut |
+| Reenviaments sense duplicats | `@idempotent` (`apps/idempotency/decorators.py`): la resposta 2xx es desa per usuari i clau a la transacció de la creació |
 
 ## 8. Convencions
 

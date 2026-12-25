@@ -28,6 +28,7 @@ from apps.core.swagger.error_responses import (
     ERROR_403_NOT_CREATOR,
     ERROR_404_RENOVATION_NOT_FOUND,
     ERROR_409_OVERLAP,
+    ERROR_422_IDEMPOTENCY_KEY_REUSED,
     ERROR_500_INTERNAL_ERROR,
     SUCCESS_204_NO_CONTENT,
 )
@@ -40,6 +41,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_RENOVATIONS_LIST,
 )
 from apps.core.errors import invalid_data, server_error
+from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 
 from . import selectors, services
 from .serializers import RenovationCreateSerializer, RenovationSerializer, RenovationUpdateSerializer
@@ -115,11 +117,13 @@ class RenovationListAPIView(ContentWritePermissionsMixin, APIView):
     @swagger_auto_schema(
         tags=TAGS,
         operation_description='Crea una reforma (reformes d\'un sol dia permeses; sense solapaments al refugi).',
+        manual_parameters=[IDEMPOTENCY_KEY_PARAM],
         request_body=RenovationCreateSerializer,
         responses={201: openapi.Response('Reforma creada', RenovationSerializer,
                                          examples={'application/json': EXAMPLE_RENOVATION_CREATE}),
                    400: ERROR_400_INVALID_DATA, 401: ERROR_401_UNAUTHORIZED, 409: ERROR_409_OVERLAP,
-                   500: ERROR_500_INTERNAL_ERROR})
+                   422: ERROR_422_IDEMPOTENCY_KEY_REUSED, 500: ERROR_500_INTERNAL_ERROR})
+    @idempotent
     def post(self, request):
         serializer = RenovationCreateSerializer(data=request.data)
         if not serializer.is_valid():
