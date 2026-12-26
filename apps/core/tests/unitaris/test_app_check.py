@@ -85,6 +85,19 @@ class TestMiddleware:
         check.assert_called_once_with('bo')
         assert not _rejected(response)
 
+    @pytest.mark.parametrize('method, path', [
+        ('post', '/api/refuges/r1/visits/2027-01-02/'),
+        ('patch', '/api/refuges/r1/visits/2027-01-02/'),
+        ('get', '/api/admin/media-reports/'),
+        ('head', '/api/admin/media-reports/'),
+        ('patch', '/api/admin/text-reports/t1/'),
+        ('get', '/api/users/u1/moderation-notices/'),
+        ('post', '/api/refuges-proposals/p1/approve/'),
+    ])
+    def test_visites_i_moderacio(self, client, method, path):
+        with patch.object(app_check, 'problem', return_value='missing'):
+            assert getattr(client, method)(path).status_code == 403
+
     def test_les_lectures_queden_obertes(self, client):
         assert not _rejected(client.get('/api/doubts/'))
 
@@ -108,4 +121,4 @@ def _names(patterns):
 
 
 def test_les_rutes_protegides_existeixen():
-    assert PROTECTED <= set(_names(get_resolver().url_patterns))
+    assert {name for _, name in PROTECTED} <= set(_names(get_resolver().url_patterns))

@@ -2,12 +2,15 @@
 
 > **[FET]** comprovat al codi · **[INFERÈNCIA]** deducció · **[NO VERIFICAT]** depèn de config externa.
 
-Crear un compte, pujar fotos i publicar només es pot fer des de l'app autèntica. L'app envia a la capçalera `X-Firebase-AppCheck` un token que Firebase signa després de comprovar l'app i el telèfon (Play Integrity) **[FET]** (`apps/core/app_check.py`).
+Crear un compte, pujar fotos, publicar i moderar només es pot fer des de l'app autèntica. L'app envia a la capçalera `X-Firebase-AppCheck` un token que Firebase signa després de comprovar l'app i el telèfon (Play Integrity) **[FET]** (`apps/core/app_check.py`).
 
 ## Què protegeix [FET]
-Només aquests `POST` (`PROTECTED`): `/users/`, `/media/upload-intents/` i `/confirm/`, `/refuges-proposals/`, dubtes, respostes i rèpliques, `/experiences/`, `/renovations/`, `/media/reports/` i `/text-reports/`.
+Mètode i ruta, a `PROTECTED`:
+- **Crear (`POST`):** compte, intents de pujada i confirmació, dubtes, respostes i rèpliques, experiències, reformes i propostes.
+- **Visites:** apuntar-s'hi i canviar-ne el nombre de persones (`POST` i `PATCH`). Desapuntar-se, no.
+- **Moderació:** enviar denúncies, llistar-les i resoldre-les, els avisos de l'usuari, i aprovar o rebutjar propostes.
 
-La resta no en demana: totes les lectures (els refugis continuen oberts a tothom, decisió del PO, 26/12/2026), preferits, visites, edicions i esborrats. Un `POST` nou que creï contingut s'ha d'afegir a `PROTECTED`.
+La resta no en demana: la resta de lectures (els refugis continuen oberts a tothom, decisió del PO, 26/12/2026), preferits, edicions i esborrats. Un `POST` nou que creï contingut s'ha d'afegir a `PROTECTED`.
 
 ## Modes [FET]
 `APP_CHECK_MODE`, per defecte `off`. Un altre valor no deixa arrencar el servidor.

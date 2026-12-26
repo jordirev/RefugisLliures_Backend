@@ -1,5 +1,5 @@
 """
-Firebase App Check: les operacions que creen comptes o contingut han de venir de l'app autèntica
+Firebase App Check: crear comptes o contingut i moderar ha de venir de l'app autèntica
 (docs/flows/15-app-check.md).
 
 `APP_CHECK_MODE`: `off` no comprova res, `observe` només apunta al log el que es rebutjaria i `enforce` ho rebutja amb un
@@ -20,19 +20,30 @@ OFF, OBSERVE, ENFORCE = MODES = ('off', 'observe', 'enforce')
 HEADER = 'X-Firebase-AppCheck'
 MESSAGE = "No s'ha pogut comprovar que la petició ve de l'app. Actualitza-la i torna-ho a provar"
 
-# Rutes que només pot cridar l'app, sempre amb POST. Consultar els refugis i la resta de lectures queda obert.
+# Rutes que només pot cridar l'app: crear comptes i contingut, i tota la moderació. La resta (consultar refugis,
+# preferits, esborrar...) queda oberta a qualsevol client.
 PROTECTED = frozenset({
-    'users_collection',
-    'media_upload_intents',
-    'media_upload_intents_confirm',
-    'refuge_proposal_collection',
-    'doubt_list',
-    'answer_list',
-    'answer_reply',
-    'experience_list',
-    'renovation_list',
-    'media_reports',
-    'text_reports',
+    ('POST', 'users_collection'),
+    ('POST', 'media_upload_intents'),
+    ('POST', 'media_upload_intents_confirm'),
+    ('POST', 'doubt_list'),
+    ('POST', 'answer_list'),
+    ('POST', 'answer_reply'),
+    ('POST', 'experience_list'),
+    ('POST', 'renovation_list'),
+    ('POST', 'refuge_visit_detail'),
+    ('PATCH', 'refuge_visit_detail'),
+    ('POST', 'refuge_proposal_collection'),
+    # Moderació
+    ('POST', 'refuge_proposal_approve'),
+    ('POST', 'refuge_proposal_reject'),
+    ('POST', 'media_reports'),
+    ('POST', 'text_reports'),
+    ('GET', 'admin_media_reports'),
+    ('PATCH', 'admin_media_report_detail'),
+    ('GET', 'admin_text_reports'),
+    ('PATCH', 'admin_text_report_detail'),
+    ('GET', 'user_moderation_notices'),
 })
 
 
@@ -60,7 +71,8 @@ class AppCheckMiddleware:
 
     def process_view(self, request, *_view):
         mode, name = settings.APP_CHECK_MODE, request.resolver_match.url_name
-        if mode == OFF or request.method != 'POST' or name not in PROTECTED:
+        method = 'GET' if request.method == 'HEAD' else request.method
+        if mode == OFF or (method, name) not in PROTECTED:
             return None
         reason = problem(request.headers.get(HEADER))
         if not reason:
