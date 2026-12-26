@@ -81,6 +81,7 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 19. **Esborrat d'usuari (chunk 10, GOTCHAS #87–92)**: `DELETE /users/{uid}/` és `non_atomic_requests` (el `dispatch` embolcalla GET/PATCH en `atomic`); `delete_user` = UNA transacció amb `FOR UPDATE` de la fila + R2 dins (si falla, tot desfet) i Firebase Auth **després del COMMIT**; idempotent (sense `HasProfile`: sense fila → Firebase → 204); sense `media_deletion_queue`; el DELETE no passa pel hook de RLS (`skip_rls_hook`); `DELETE` d'usuari reintenta fins a 2 cops si Postgres tria la transacció com a víctima d'un deadlock.
 20. **`Idempotency-Key`** (`apps/idempotency`, GOTCHAS #101): un `POST` nou que crea files porta `@idempotent`; la clau es desa a la transacció de la creació i només si la resposta és 2xx. La migració ha d'estar aplicada **abans** de desplegar el codi.
 21. **Límit de peticions** (`apps/core/rate_limit.py`, [flux 14](docs/flows/14-rate-limiting.md)): una ruta nova queda limitada amb `read`/`write`; si és cara, afegeix-la a `ROUTES`. La IP del client només amb `client_ip` (GOTCHAS #102).
+22. **App Check** (`apps/core/app_check.py`, [flux 15](docs/flows/15-app-check.md)): un `POST` nou que crea contingut s'afegeix a `PROTECTED`. Apagat per defecte (`APP_CHECK_MODE`).
 
 ## Seguretat
 - **No llegeixis ni imprimeixis** fitxers de `env/` (service accounts, `.env.*`, `api-keys.env`). No estan versionats; només se'n poden esmentar els noms de variables.
@@ -89,7 +90,7 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 ## Índex de docs
 - `docs/ARCHITECTURE.md` — stack, capes, taula de rutes i permisos, auth, health check, convencions, excepcions, tests.
 - `docs/GOTCHAS.md` — què NO fer · `docs/TECH_DEBT.md` — bugs i deute per severitat.
-- `docs/flows/` — 00 auth · 01 perfil · 02 avatar · 03 fotos refugi · 04 cerca/detall · 05 propostes · 06 visites · 07 renovations · 08 experiències · 09 dubtes · 10 preferits/visitats · 11 health check · 12 denúncies/moderació/edat/auditoria · 13 `Idempotency-Key` · 14 límit de peticions.
+- `docs/flows/` — 00 auth · 01 perfil · 02 avatar · 03 fotos refugi · 04 cerca/detall · 05 propostes · 06 visites · 07 renovations · 08 experiències · 09 dubtes · 10 preferits/visitats · 11 health check · 12 denúncies/moderació/edat/auditoria · 13 `Idempotency-Key` · 14 límit de peticions · 15 App Check.
 - `docs/integrations/` — firebase-auth · cloudflare-r2 · neon · docker · render-deploy-ci (`firestore` i `redis-cache` eliminats: només història a `docs/migration/`).
 - `docs/recipes/` — add-endpoint · add-service · add-model (patró `apps/<feature>/`).
 - `docs/guides/` — passos per executar/configurar: local-setup · testing · seeds · e2e · firebase-credentials · r2-render-setup · admin-management · client-auth-usage · daily-visits-process · hash-blocklist (`load_hash_blocklist` + purgues) · cloudflare-domain-csam (futur: domini + CSAM).

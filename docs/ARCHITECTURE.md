@@ -112,6 +112,8 @@ Fora de `/api/`: `admin/` (Django admin), `swagger/`, `swagger.json|yaml`, `redo
 
 **Límit de peticions** [FET]: totes les rutes poden respondre 429 `rate_limited` ([flux 14](flows/14-rate-limiting.md)).
 
+**App Check** [FET]: els `POST` que creen comptes o contingut poden respondre 403 `app_check_failed` ([flux 15](flows/15-app-check.md)).
+
 Notes de nomenclatura **[FET]**: URLs en anglès (`refuges`, `favorite-refuges` amb ortografia americana) però noms de vista `Favourite` (britànica). Les proposals usen `refuges-proposals` (amb "s" a refuges).
 
 ## 5. Autenticació i autorització (resum)
