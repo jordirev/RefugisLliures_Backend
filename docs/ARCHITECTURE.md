@@ -45,7 +45,7 @@ env/                    .env.* i service accounts — NO versionat, NO llegir va
 ### 3.1 Features migrades a PostgreSQL (patró nou: `apps/<feature>/`, referència: `apps/refuges`)
 
 ```
-HTTP → FirebaseAuthenticationMiddleware → RateLimitMiddleware (429) → hook de RLS (set_config) → View (APIView) + permission_classes
+HTTP → IpGateMiddleware (429) → FirebaseAuthenticationMiddleware → RateLimitMiddleware (429, o 403 si està bloquejat) → hook de RLS (set_config) → View (APIView) + permission_classes
      → Serializer (entrada) → selectors (lectures) / services (escriptures) → models (ORM + RLS) [+ R2MediaService]
 ```
 
@@ -110,7 +110,7 @@ Fora de `/api/`: `admin/` (Django admin), `swagger/`, `swagger.json|yaml`, `redo
 
 **`Idempotency-Key`** [FET]: capçalera opcional dels `POST` de propostes, dubtes, respostes, experiències, reformes i denúncies. Reenviar la mateixa petició torna la primera resposta sense crear res ([flux 13](flows/13-idempotency.md)).
 
-**Límit de peticions** [FET]: totes les rutes poden respondre 429 `rate_limited` ([flux 14](flows/14-rate-limiting.md)).
+**Límit de peticions** [FET]: totes les rutes poden respondre 429 `rate_limited` i 403 `temporarily_blocked` ([flux 14](flows/14-rate-limiting.md)).
 
 **App Check** [FET]: crear comptes o contingut, les visites i la moderació poden respondre 403 `app_check_failed` ([flux 15](flows/15-app-check.md)).
 

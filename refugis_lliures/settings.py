@@ -109,6 +109,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     #'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.core.rate_limit.IpGateMiddleware',                 # 429 per IP, abans de verificar cap token
     'apps.auth.middleware.FirebaseAuthenticationMiddleware',  # Firebase Auth Middleware
     'apps.core.rate_limit.RateLimitMiddleware',              # 429; necessita l'UID que verifica el de Firebase
     'apps.core.app_check.AppCheckMiddleware',                # 403 si un POST protegit no ve de l'app
