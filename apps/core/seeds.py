@@ -5,6 +5,7 @@ from django.db.models.functions import Now
 from apps.accounts.models import UserAccount, UserPublicProfile
 from apps.core.seeding import IS_SEED_REFUGE, seed_id, seed_name, seed_uid
 from apps.refuges.models import Refuge, RefugeAmenities
+from apps.refuges.translations import translation_hashes
 
 REQUIRES = ()
 
@@ -41,5 +42,6 @@ def load(s):
         refuge = s.create(Refuge, id=seed_id(name), name=seed_name(name), coord=coord,
                           description=f'Refugi de prova «{name}»',
                           description_translations={'ca': f'«{name}» en català', 'en': f'«{name}» in English'},
+                          description_translation_hashes=translation_hashes(f'Refugi de prova «{name}»', ('ca', 'en')),
                           region='Seed', departement='Seed', condition=1.0, **fields)
         s.create(RefugeAmenities, refuge=refuge, cheminee=name == 'llac', eau=name != 'cim')

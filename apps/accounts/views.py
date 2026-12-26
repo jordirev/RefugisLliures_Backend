@@ -118,7 +118,7 @@ class UsersCollectionAPIView(APIView):
             type=openapi.TYPE_OBJECT,
             properties={
                 'username': openapi.Schema(type=openapi.TYPE_STRING, description="Nom d'usuari"),
-                'language': openapi.Schema(type=openapi.TYPE_STRING, description='Idioma (ca, es, en, fr, eu), per defecte en'),
+                'language': openapi.Schema(type=openapi.TYPE_STRING, description='Idioma (ca, es, en, fr, eu, gl, oc, pt), per defecte en'),
                 'birth_date': openapi.Schema(
                     type=openapi.TYPE_STRING, format='date',
                     description="Data de naixement YYYY-MM-DD (opcional). Si es dona i l'usuari té < 16 anys → 403 "

@@ -262,12 +262,13 @@ def test_patch_idioma_no_toca_el_username(client):
     assert r.status_code == 200 and r.json()['language'] == 'es' and r.json()['username'] == 'Anna'
 
 
-def test_el_basc_es_un_idioma_de_compte(client):
+@pytest.mark.parametrize('language', ['eu', 'gl', 'oc', 'pt'])
+def test_els_idiomes_afegits_ho_son_del_compte(client, language):
     make_user('u1', username='Anna', language_id='ca')
-    r = api_patch(client, url('u1'), user_claims('u1'), {'language': 'eu'})
-    assert r.status_code == 200 and r.json()['language'] == 'eu' and user_row('u1')['language'] == 'eu'
-    r = api_post(client, USERS, user_claims('n1'), {'username': 'Ane', 'language': 'eu'})
-    assert r.status_code == 201 and r.json()['language'] == 'eu'
+    r = api_patch(client, url('u1'), user_claims('u1'), {'language': language})
+    assert r.status_code == 200 and r.json()['language'] == language and user_row('u1')['language'] == language
+    r = api_post(client, USERS, user_claims('n1'), {'username': 'Ane', 'language': language})
+    assert r.status_code == 201 and r.json()['language'] == language
 
 
 def test_patch_resposta_te_la_forma_del_perfil_propi(client):

@@ -291,7 +291,7 @@ Catàleg dels idiomes acceptats (decisió del PO: obert-tancat). Afegir-ne un é
 |---|---|---|---|
 | `code` | `varchar(8)` | NO | **PK**; codi ISO 639-1 en minúscules (o BCP 47 curt, p. ex. `pt-br`); `CHECK (code ~ '^[a-z]{2}(-[a-z0-9]{2,4})?$')` |
 
-Files inicials (migració `0001`): `ca`, `es`, `en`, `fr`; `accounts.0004` hi afegeix el basc (`eu`). RLS: `languages_select … FOR SELECT TO app USING (true)`; sense cap altra política (només el `migrator` hi escriu). Grants: `SELECT`.
+Files inicials (migració `0001`): `ca`, `es`, `en`, `fr`; `accounts.0004` hi afegeix el basc (`eu`) i `accounts.0005`, el gallec (`gl`), l'aranès (`oc`) i el portuguès (`pt`). RLS: `languages_select … FOR SELECT TO app USING (true)`; sense cap altra política (només el `migrator` hi escriu). Grants: `SELECT`.
 
 ### 2.2 `users.user_public_profiles` (app `accounts`; **RLS sí**, lectura oberta)
 
@@ -409,8 +409,9 @@ Grants: `SELECT, INSERT, DELETE` i `UPDATE (visited_on)`.
 | `coord` | `geography(Point,4326)` → `PointField(geography=True, srid=4326, spatial_index=False)` | NO | — | **x = long, y = lat** |
 | `altitude` | `integer` | SÍ | — | m |
 | `places` | `integer` | SÍ | — | 349 refugis sense dada → `NULL` (no 0) |
-| `description` | `text` | NO | `''` | text base; el del catàleg és en francès |
-| `description_translations` | `jsonb` | NO | `{}` | `{"ca": …, "es": …, "en": …, "eu": …}`; `refuges_translations_ck` exigeix un objecte. Es buida si una proposta canvia `description` (§9.4) |
+| `description` | `text` | NO | `''` | text original; el del catàleg és en francès i el que edita un usuari, en el seu idioma |
+| `description_translations` | `jsonb` | NO | `{}` | `{"ca": …, "es": …, "en": …, "eu": …, "gl": …, "oc": …, "pt": …}`; `refuges_translations_ck` exigeix un objecte |
+| `description_translation_hashes` | `jsonb` | NO | `{}` | `{"fr": "<md5>", "ca": "<md5>", …}`: de quin text original surt cada idioma (§9.4); `refuges_translation_hashes_ck` exigeix un objecte |
 | `region` | `varchar(255)` | SÍ | — | `''` → `NULL` |
 | `departement` | `varchar(255)` | SÍ | — | `''` → `NULL` |
 | `modified_at` | `date` | SÍ | — | data de negoci (per a refugis nous = data de la proposta aprovada); 885 refugis del JSON sense dada |
@@ -1253,7 +1254,7 @@ Els **catàlegs oberts** (idiomes i tipus de refugi) són **taules amb FK** (§2
 
 | Enum (`TextChoices`) | Columna(es) | Valors | Origen |
 |---|---|---|---|
-| *(catàleg `users.languages`)* | `users.language` (FK) | `ca`, `es`, `en`, `fr`, `eu` | `UserValidatorMixin.VALID_LANGUAGES` |
+| *(catàleg `users.languages`)* | `users.language` (FK) | `ca`, `es`, `en`, `fr`, `eu`, `gl`, `oc`, `pt` | `UserValidatorMixin.VALID_LANGUAGES` |
 | *(catàleg `refuges.refuge_types`)* | `refuges.type` (FK), `payload.type` (validat pel serializer contra la taula) | `non gardé`, `fermée`, `cabane ouverte mais ocupee par le berger l ete`, `orri`, `emergence`, `key_needed` | `VALID_TYPES` / `ALLOWED_REFUGE_TYPES` (el JSON només porta els 4 primers). Equivalència amb l'UML: `non gardé` = *No guardat*, `fermée` = *Tancat*, `cabane ouverte…` = *Ocupat als estius per pastor*, `orri` = *Orri*, `emergence` = *Emergència*; `key_needed` (refugi amb clau) **no és a l'UML** |
 | (smallint) `condition` | `experiences.condition`; `refuges.condition` (double) | `0` pobre, `1` correcte, `2` bé, `3` excel·lent | `ConditionService.validate_condition_value` |
 | `MediaStatus` | `refuge_media.status` | `visible`, `hidden_pending_review`, `removed` | `media_metadata.MEDIA_STATUSES` (eliminat; ara només el `CHECK` de la BD) |
@@ -1919,7 +1920,7 @@ def puntua_refugi(info):
 | `places` | 1.148 enters (0–30), **349 `null`** | `places` | `null` → `NULL` (no 0) |
 | `type` | `non gardé` 1.056 · `fermée` 222 · `cabane ouverte mais ocupee par le berger l ete` 115 · `orri` 104 | `type` | directe (FK al catàleg `refuges.refuge_types`) |
 | `description` | 1.497 `str` en francès (9 buides: cap font en diu res) | `description` | `''` es manté; `null` → `''` |
-| `description_translations` | objecte `{ca, es, en, eu}` | `description_translations` | absent → `{}`; un idioma o un text no vàlid → registre invàlid |
+| `description_translations` | objecte `{ca, es, en, eu, gl, oc, pt}` | `description_translations` | absent → `{}`; un idioma o un text no vàlid → registre invàlid |
 | `remarque` | **absent** als 1.497 | — | no es carrega (columna eliminada, decisió del PO) |
 | `region`, `departement` | 1.497 `str` | `region`, `departement` | `NULLIF(btrim(x), '')`; municipi en la llengua oficial i departament, comunitat autònoma o Andorra |
 | `modified_at` | 650 `'YYYY-MM-DD'`, **847 `null`** | `modified_at` | `date.fromisoformat`; `null` → `NULL` |
@@ -1939,9 +1940,10 @@ def puntua_refugi(info):
 ### 9.4 Descripcions en l'idioma de l'app i catàleg de desembre de 2026
 - **Un text base i les seves traduccions a la mateixa fila.** Són textos del catàleg que sempre es llegeixen i s'esborren amb el refugi i no es filtren mai per idioma: una taula a part hi afegiria un `JOIN` i una política de RLS sense donar res a canvi.
 - `description` continua sent el text canònic i el que s'edita. `GET /api/refuges/…` tria l'idioma amb `Accept-Language` (`apps/refuges/translations.py`) i cau al text base si no hi ha traducció; el contracte JSON no canvia. La resposta porta `Vary: Accept-Language`.
-- Una proposta aprovada amb `description` posa `description_translations = {}`: les traduccions eren del text anterior. Fins que no se n'hi posin de noves, tothom veu el text nou.
+- **Un hash diu quines traduccions falten.** `description_translation_hashes` desa per a cada idioma l'MD5 del text original que cobreix. L'idioma en què està escrit l'original també hi és, sense traducció. Un idioma sense hash, o amb el d'un altre text, està pendent, i mentrestant s'hi veu l'original. Quan una proposta aprovada canvia `description`, tots els idiomes queden pendents sense tocar res més, i si es recupera el text antic les traduccions tornen a valer. `python manage.py pending_translations` llista les pendents en JSON; qui les tradueixi ha de desar el text i el hash de cada idioma.
 - **`refuges.0004_catalog_2026_12`** porta el catàleg nou a les BD ja carregades (`load_refuges` és d'un sol ús). Reconeix cada refugi pels enllaços, no trepitja el que ha canviat una proposta aprovada ni les condicions amb vots, i no esborra cap refugi del qual pengi contingut d'usuaris. El detall dels canvis és a [apps/refuges/data/README.md](../../apps/refuges/data/README.md).
-- **`refuges.0005_basque_descriptions`** afegeix el basc a les BD ja carregades. Només el rep el refugi que té exactament el text del catàleg: una descripció editada per una proposta es queda sense traducció.
+- **`refuges.0009_description_translation_hashes`** crea la columna i l'omple per a les traduccions que ja hi havia.
+- **`refuges.0005_basque_descriptions`** i **`refuges.0010_galician_aranese_portuguese`** afegeixen el basc, el gallec, l'aranès i el portuguès a les BD ja carregades. Només els rep el refugi que té exactament el text del catàleg: una descripció editada per una proposta es queda sense traducció.
 - **`refuges.0007_emergency_refuges`** passa a tipus `emergence` els refugis amb un enllaç de la FEEC i dos de la UEC (Mataró i Baborte): 7 en total. Val també per als que tinguin el tipus editat per una proposta (decisió del PO, 25/12/2026).
 
 ## 10. UML físic (Mermaid)

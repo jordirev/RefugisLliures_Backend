@@ -23,7 +23,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connections, transaction
 
 from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia, RefugeType
-from apps.refuges.translations import TRANSLATED_LANGUAGES
+from apps.refuges.translations import BASE_LANGUAGE, TRANSLATED_LANGUAGES, translation_hashes
 
 DEFAULT_JSON = Path(settings.BASE_DIR) / 'apps' / 'refuges' / 'data' / 'final_data_refuges.json'
 DEFAULT_ALIAS = 'migrator'
@@ -221,6 +221,8 @@ class Command(BaseCommand):
                 name=v['name'], surname=v['surname'], type_id=v['type'], coord=Point(v['long'], v['lat'], srid=4326),
                 altitude=v['altitude'], places=v['places'], description=v['description'],
                 description_translations=v['description_translations'],
+                description_translation_hashes=translation_hashes(
+                    v['description'], (BASE_LANGUAGE, *v['description_translations'])),
                 region=v['region'], departement=v['departement'], modified_at=v['modified_at'],
                 condition=v['condition'], num_contributed_conditions=0)
             refuges.append(refuge)
