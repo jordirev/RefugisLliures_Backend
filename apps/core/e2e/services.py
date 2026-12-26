@@ -118,7 +118,8 @@ class Stack:
         if _listening(SERVER_PORT):
             raise ServiceError(f'El port {SERVER_PORT} està ocupat')
         # L'emulador accepta tokens sense signar: el servidor només escolta a 127.0.0.1.
-        env = {**os.environ, **STORAGE_ENV, 'FIREBASE_AUTH_EMULATOR_HOST': self.auth_host, 'GCLOUD_PROJECT': PROJECT,
+        env = {**os.environ, **STORAGE_ENV, 'RATE_LIMIT_ENABLED': 'false',     # els e2e creen molts usuaris seguits
+               'FIREBASE_AUTH_EMULATOR_HOST': self.auth_host, 'GCLOUD_PROJECT': PROJECT,
                'PYTHONUTF8': '1', 'PYTHONUNBUFFERED': '1'}
         env.pop('TESTING', None)
         process = self._spawn('servidor', [

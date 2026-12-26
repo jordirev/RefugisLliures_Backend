@@ -6,6 +6,7 @@ oculta mai el text, i retirar-lo és esborrar-lo.
 import pytest
 from botocore.exceptions import EndpointConnectionError
 from django.db import IntegrityError, connection, transaction
+from django.test import override_settings
 
 from apps.core.rls import system_context
 from apps.doubts.tests.helpers import make_answer, make_doubt
@@ -80,6 +81,7 @@ def test_denunciar_un_text(client, world, texts, content_type):
         'u2', content_type, texts[content_type], False)
 
 
+@override_settings(RATE_LIMIT_ENABLED=False)          # més denúncies seguides de les que el límit permet
 def test_tots_els_motius_i_la_prioritat(client, world):
     high = {'child_sexual_abuse', 'child_endangerment', 'sexual_nonconsensual', 'terrorism_extremism', 'my_image'}
     for reason in REASONS:

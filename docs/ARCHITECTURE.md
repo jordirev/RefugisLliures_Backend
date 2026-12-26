@@ -45,7 +45,7 @@ env/                    .env.* i service accounts — NO versionat, NO llegir va
 ### 3.1 Features migrades a PostgreSQL (patró nou: `apps/<feature>/`, referència: `apps/refuges`)
 
 ```
-HTTP → FirebaseAuthenticationMiddleware → hook de RLS (set_config) → View (APIView) + permission_classes
+HTTP → FirebaseAuthenticationMiddleware → RateLimitMiddleware (429) → hook de RLS (set_config) → View (APIView) + permission_classes
      → Serializer (entrada) → selectors (lectures) / services (escriptures) → models (ORM + RLS) [+ R2MediaService]
 ```
 
@@ -109,6 +109,8 @@ Fora de `/api/`: `admin/` (Django admin), `swagger/`, `swagger.json|yaml`, `redo
 **`HasProfile`** [FET]: tot endpoint autenticat llevat de `POST /users/` exigeix fila a `users.users` (403 `profile_required`); el rep abans d'`IsNotBlocked`/`IsAgeConfirmed`. Els admins també necessiten perfil (`scripts/manage_admins.py add` el crea).
 
 **`Idempotency-Key`** [FET]: capçalera opcional dels `POST` de propostes, dubtes, respostes, experiències, reformes i denúncies. Reenviar la mateixa petició torna la primera resposta sense crear res ([flux 13](flows/13-idempotency.md)).
+
+**Límit de peticions** [FET]: totes les rutes poden respondre 429 `rate_limited` ([flux 14](flows/14-rate-limiting.md)).
 
 Notes de nomenclatura **[FET]**: URLs en anglès (`refuges`, `favorite-refuges` amb ortografia americana) però noms de vista `Favourite` (britànica). Les proposals usen `refuges-proposals` (amb "s" a refuges).
 

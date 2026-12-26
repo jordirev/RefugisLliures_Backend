@@ -73,4 +73,6 @@ Regles:
 - No comptis files globals: a `dev` hi ha dades reals.
 - Els refugis de prova es diuen `[seed] …` (`make_refuge` ja ho fa). El cleanup es guia per aquesta marca.
 
+El servidor dels e2e arrenca amb `RATE_LIMIT_ENABLED=false`: els tests creen molts usuaris seguits des de la mateixa IP.
+
 Dins d'un `pytest` normal i a la CI, els e2e se salten.

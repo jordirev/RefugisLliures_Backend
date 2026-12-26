@@ -18,6 +18,9 @@ imageio-ffmpeg==0.6.0
 ImageHash==4.3.2
 blurhash==1.1.4
 
+# Límit de peticions: Upstash (Redis) per HTTP
+requests==2.34.2
+
 # Gestió d'arxius estàtics
 whitenoise==6.6.0
 
