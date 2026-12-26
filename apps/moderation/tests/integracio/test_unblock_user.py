@@ -63,3 +63,18 @@ def test_llista_els_bloquejats(world):
     with patch.object(rate_limit, '_upstash', return_value=[str(int(time.time() * 1000) + 3_600_000)]):
         call_command('unblock_user', '--list', stdout=out)
     assert 'u1  fins a ' in out.getvalue() and '1 usuaris bloquejats' in out.getvalue()
+
+
+def test_sense_uid_o_sense_upstash_la_llista_es_command_error(world):
+    with pytest.raises(CommandError):
+        call_command('unblock_user')
+    rate_limit._block_user('u1', '203.0.113.7', 'read')
+    with pytest.raises(CommandError):
+        call_command('unblock_user', '--list')
+
+
+def test_diu_si_no_n_hi_havia_cap_d_automatic(blocked):
+    out = StringIO()
+    with patch.object(rate_limit, '_upstash', return_value=0):
+        call_command('unblock_user', 'u1', stdout=out)
+    assert 'No tenia cap bloqueig automàtic' in out.getvalue()

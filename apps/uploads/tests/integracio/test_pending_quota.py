@@ -4,6 +4,7 @@ caducar per usuari, comptant els que es demanen (un per fitxer). Si se supera: 4
 crea res ni se signa cap URL. Els `confirmed`, els `failed`, els caducats i els d'altres usuaris no compten.
 """
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.db import connection
@@ -68,3 +69,12 @@ def test_la_quota_es_comprova_amb_un_bloqueig_per_usuari(client, world, r2store)
     with CaptureQueriesContext(connection) as ctx:
         assert post(client, world[0], 1).status_code == 201
     assert any('pg_advisory_xact_lock' in q['sql'] for q in ctx.captured_queries)
+
+
+def test_el_cubell_de_fotos_talla_abans_de_crear_cap_intent(client, world, r2store):
+    from apps.core import rate_limit
+    with patch.object(rate_limit, 'PHOTOS', rate_limit.Bucket(10, 60)):
+        assert post(client, world[0], 8).status_code == 201
+        resp = post(client, world[0], 3)
+    assert (resp.status_code, resp.json()['code']) == (429, 'rate_limited')
+    assert services.UploadIntent.objects.filter(user_id='u1').count() == 8

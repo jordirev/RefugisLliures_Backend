@@ -329,3 +329,37 @@ class TestFotos:
 
     def test_un_admin_pot_importar_fotos(self, clock):
         assert {self._charge(['video/mp4'] * 10, 'adm', 'admin') for _ in range(20)} == {200}
+
+    def test_qui_insisteix_en_pujar_fotos_queda_bloquejat(self, clock, audited):
+        codes = [self._charge(['video/mp4'] * 10) for _ in range(63)]
+        assert (codes.count(200), codes.count(429), codes[-1]) == (2, 60, 403)
+        audited.assert_called_once_with('anna', {'hours': 1, 'count': 1, 'bucket': 'photos'})
+
+    def test_apagat_no_gasta_res(self, clock, settings):
+        settings.RATE_LIMIT_ENABLED = False
+        assert {self._charge(['video/mp4'] * 10) for _ in range(5)} == {200}
+
+
+class TestEstatDelBloqueig:
+    def test_tres_comptes_bloquejats_bloquegen_la_ip(self, clock, audited):
+        with patch.object(rate_limit, '_upstash', side_effect=[1, 3, 1]):       # bloqueig, comptes de la IP, bloqueig
+            rate_limit._block_user('c', '203.0.113.7', 'read')
+        assert _middleware('GET', 'x').status_code == 403
+        assert _middleware('POST', 'users_collection', 'nou').status_code == 403
+        assert _middleware('GET', 'x', 'anna') is None
+
+    def test_un_error_de_la_bd_no_impedeix_bloquejar(self, clock, caplog):
+        with patch('apps.core.rls.system_context', side_effect=RuntimeError('secret')):
+            rate_limit._block_user('bot', '203.0.113.7', 'read')
+        assert _middleware('GET', 'x', 'bot').status_code == 403
+        assert 'auditoria (RuntimeError)' in caplog.text and 'secret' not in caplog.text
+
+    def test_si_upstash_cau_un_bloqueig_conegut_es_mante(self, clock, audited):
+        rate_limit._block('uid:bot')
+        clock.return_value += 61                        # ja s'hauria de tornar a mirar
+        assert _middleware('GET', 'x', 'bot').status_code == 403
+
+    def test_sense_upstash_no_es_pot_saber_qui_hi_ha(self):
+        assert rate_limit.blocked_until([]) == {}
+        with pytest.raises(rate_limit.UpstashUnavailable):
+            rate_limit.blocked_until(['a'])
