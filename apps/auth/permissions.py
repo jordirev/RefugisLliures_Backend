@@ -75,6 +75,11 @@ def _request_uid(request):
     return uid if isinstance(uid, str) else None
 
 
+def actor(request):
+    """Qui fa la petició: `(uid, és admin)`."""
+    return getattr(request, 'user_uid', None), is_firebase_admin(request)
+
+
 def get_user_for_permissions(uid):
     """Fila de `users.users` de PostgreSQL (la RLS del context de la petició la deixa veure). 1 consulta; sense cache."""
     if not uid:

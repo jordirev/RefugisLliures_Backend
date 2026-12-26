@@ -138,6 +138,9 @@ def list_users():
         return []
 
 
+ACTIONS = {'add': add_admin, 'remove': remove_admin, 'check': check_admin}
+
+
 def main():
     """Funció principal"""
     if len(sys.argv) < 2:
@@ -155,26 +158,11 @@ def main():
     
     action = sys.argv[1].lower()
     
-    if action == "add":
+    if action in ACTIONS:
         if len(sys.argv) != 3:
             print("✗ Error: Especifica el UID de l'usuari")
             sys.exit(1)
-        uid = sys.argv[2]
-        add_admin(uid)
-    
-    elif action == "remove":
-        if len(sys.argv) != 3:
-            print("✗ Error: Especifica el UID de l'usuari")
-            sys.exit(1)
-        uid = sys.argv[2]
-        remove_admin(uid)
-    
-    elif action == "check":
-        if len(sys.argv) != 3:
-            print("✗ Error: Especifica el UID de l'usuari")
-            sys.exit(1)
-        uid = sys.argv[2]
-        check_admin(uid)
+        ACTIONS[action](sys.argv[2])
     
     elif action == "list":
         list_users()

@@ -34,7 +34,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_UPLOAD_INTENT_RESPONSE,
 )
 from apps.core import rate_limit
-from apps.core.errors import invalid_data, server_error
+from apps.core.errors import invalid_data, not_found, server_error
 
 from . import services
 from .serializers import (
@@ -107,7 +107,7 @@ class UploadIntentsAPIView(APIView):
                 external_source_url=data.get('external_source_url'),
             )
         except (services.RefugeNotFound, services.ExperienceNotFound) as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(str(exc))
         except services.NotOwner:
             return Response(coded_error('not_owner', NOT_OWNER_MESSAGE), status=status.HTTP_403_FORBIDDEN)
         except services.SourceNotAllowed:

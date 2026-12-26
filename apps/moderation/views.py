@@ -34,7 +34,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_MEDIA_REPORT_REQUEST, EXAMPLE_MEDIA_REPORT_RESPONSE, EXAMPLE_MODERATION_NOTICES,
     EXAMPLE_TEXT_REPORT_REQUEST, EXAMPLE_TEXT_REPORT_RESPONSE)
 from apps.audit import services as audit
-from apps.core.errors import invalid_data, server_error
+from apps.core.errors import invalid_data, not_found, server_error
 from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 
 from . import selectors, services
@@ -102,9 +102,9 @@ class MediaReportsAPIView(APIView):
                 reporter_uid=_uid(request), refuge_id=data['refuge_id'], media_key=data['media_key'],
                 reason=data['reason'], details=data.get('details'))
         except services.RefugeNotFound:
-            return Response({'error': 'Refugi not found'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found('Refugi not found')
         except services.MediaNotFound:
-            return Response({'error': 'Media not found'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found('Media not found')
         except services.OwnMedia:
             return Response(coded_error('own_media', OWN_MESSAGE),
                             status=status.HTTP_403_FORBIDDEN)
@@ -266,7 +266,7 @@ class _AdminReportDetailAPIView(APIView):
                 report_id=report_id, action=serializer.validated_data['action'],
                 statement=serializer.validated_data['statement'], admin_uid=_uid(request))
         except services.ReportNotFound:
-            return Response({'error': 'Report not found'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found('Report not found')
         except services.AlreadyResolved:
             return Response(coded_error('already_resolved', 'La denúncia ja està resolta'),
                             status=status.HTTP_409_CONFLICT)

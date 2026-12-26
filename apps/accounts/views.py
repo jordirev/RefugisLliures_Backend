@@ -38,7 +38,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_USER_UPDATED,
     EXAMPLE_USER_WITH_DATA,
 )
-from apps.core.errors import invalid_data, server_error
+from apps.core.errors import invalid_data, not_found, server_error
 from apps.core.timezone_utils import isoformat_madrid
 
 from . import selectors, services
@@ -98,7 +98,7 @@ def _fetch_own_profile(uid):
     except Exception as exc:
         return None, server_error(ERR_PROFILE_DB, exc, logger=logger)
     if user is None:
-        return None, Response({'error': f'Usuari amb UID {uid} no trobat'}, status=status.HTTP_404_NOT_FOUND)
+        return None, not_found(f'Usuari amb UID {uid} no trobat')
     return user, None
 
 
@@ -204,13 +204,13 @@ class UserDetailAPIView(APIView):
             user, error = _fetch_own_profile(uid)
             return error or _own_profile_response(user, uid)
         if '\x00' in uid:           # un UID amb NUL no pot existir (i psycopg el rebutja: evita un 500 absurd)
-            return Response({'error': f'Usuari amb UID {uid} no trobat'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(f'Usuari amb UID {uid} no trobat')
         try:
             profile = selectors.get_public_profile(uid)
         except Exception as exc:
             return server_error(ERR_PROFILE_DB, exc, logger=logger)
         if profile is None:
-            return Response({'error': f'Usuari amb UID {uid} no trobat'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(f'Usuari amb UID {uid} no trobat')
         try:
             return Response(public_profile_to_dict(profile, r2_media_service.presign))
         except Exception as exc:
@@ -238,7 +238,7 @@ class UserDetailAPIView(APIView):
         try:
             services.update_user(uid, **serializer.validated_data)
         except services.UserNotFound:
-            return Response({'error': f'Usuari amb UID {uid} no trobat'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(f'Usuari amb UID {uid} no trobat')
         except Exception as exc:
             return server_error(ERR_UPDATE, exc, logger=logger)
         user, error = _fetch_own_profile(uid)
@@ -282,7 +282,7 @@ class UserAvatarAPIView(APIView):
         try:
             services.delete_avatar(uid)
         except services.AvatarNotFound as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(str(exc))
         except services.AvatarStorageError as exc:
             return server_error(ERR_AVATAR_R2, exc, logger=logger)
         except Exception as exc:
@@ -320,7 +320,7 @@ class UserAgeConfirmationAPIView(APIView):
         except services.UserUnderage:
             return Response(coded_error('underage', UNDERAGE_MESSAGE), status=status.HTTP_403_FORBIDDEN)
         except services.UserNotFound:
-            return Response({'error': f'Usuari amb UID {uid} no trobat'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(f'Usuari amb UID {uid} no trobat')
         except Exception as exc:
             return server_error(ERR_AGE, exc, logger=logger)
         user, error = _fetch_own_profile(uid)
@@ -360,7 +360,7 @@ class _RefugeListAPIView(APIView):
             row = getattr(services, self.add)(uid, **serializer.validated_data)
             found = selectors.get_refuge_with_first_media(serializer.validated_data['refuge_id'])
         except services.RefugeNotFound as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(str(exc))
         except Exception as exc:
             return server_error(ERR_LIST_WRITE, exc, logger=logger)
         try:
@@ -433,7 +433,7 @@ class _RefugeListDetailAPIView(APIView):
         try:
             getattr(services, self.remove)(uid, refuge_id)
         except services.RefugeNotFound as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(str(exc))
         except Exception as exc:
             return server_error(ERR_LIST_WRITE, exc, logger=logger)
         return Response(status=status.HTTP_204_NO_CONTENT)

@@ -79,39 +79,12 @@ EXAMPLE_REFUGI_COLOMERS = {
 }
 
 EXAMPLE_REFUGI_COLOMERS_DETAILED = {
-    'id': 'refugi_colomers',
-    'name': 'Refugi de Colomers',
-    'coord': {
-        'long': 0.9833,
-        'lat': 42.6667
-    },
-    'altitude': 2135,
-    'places': 40,
-    'remarque': 'Refugi guardat a la Vall d\'Aran',
-    'info_comp': {
-        'manque_un_mur': 0,
-        'cheminee': 1,
-        'poele': 1,
-        'couvertures': 1,
-        'latrines': 1,
-        'bois': 1,
-        'eau': 1,
-        'matelas': 1,
-        'couchage': 1,
-        'bas_flancs': 0,
-        'lits': 1,
-        'mezzanine_etage': 1
-    },
+    **EXAMPLE_REFUGI_COLOMERS,
     'description': 'Refugi molt ben equipat amb vistes espectaculars als Estanys de Colomers. Ideal per a excursions familiars i de diversos dies.',
     'links': [
         'https://www.feec.cat/refugis/colomers',
         'https://www.camptocamp.org/waypoints/123456'
     ],
-    'type': 'non gardé',
-    'modified_at': '2025-11-15T14:30:00Z',
-    'region': 'Val d\'Aran',
-    'departement': 'Lleida',
-    'condition': 3
 }
 
 EXAMPLE_REFUGI_RESTANCA = {
@@ -550,45 +523,7 @@ EXAMPLE_REFUGE_PROPOSAL_RESPONSE = {
 }
 
 EXAMPLE_REFUGE_PROPOSALS_LIST = [
-    {
-        'id': 'proposal_abc123',
-        'refuge_id': None,
-        'action': 'create',
-        'payload': {
-            'name': 'Refugi Nou de Prova',
-            'coord': {'long': 1.234, 'lat': 42.567},
-            'altitude': 1800,
-            'places': 15,
-            'remarque': 'Refugi en bon estat',
-            'info_comp': {
-                'manque_un_mur': 0,
-                'cheminee': 1,
-                'poele': 0,
-                'couvertures': 1,
-                'latrines': 1,
-                'bois': 1,
-                'eau': 1,
-                'matelas': 0,
-                'couchage': 1,
-                'bas_flancs': 0,
-                'lits': 1,
-                'mezzanine_etage': 0
-            },
-            'description': 'Refugi de muntanya amb bones condicions',
-            'links': [],
-            'type': 'non gardé',
-            'region': 'Pirineus',
-            'departement': 'Lleida',
-            'condition': 2
-        },
-        'comment': 'Nou refugi descobert',
-        'status': 'pending',
-        'creator_uid': 'uid_123abc',
-        'created_at': '2025-12-10',
-        'reviewer_uid': None,
-        'reviewed_at': None,
-        'rejection_reason': None
-    },
+    {**EXAMPLE_REFUGE_PROPOSAL_RESPONSE, 'comment': 'Nou refugi descobert'},
     {
         'id': 'proposal_def456',
         'refuge_id': 'refugi_colomers',

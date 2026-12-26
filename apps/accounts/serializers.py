@@ -174,12 +174,6 @@ class UserSerializer(serializers.Serializer):
     age_confirmed = serializers.BooleanField()
 
 
-class PublicUserSerializer(serializers.Serializer):
-    uid = serializers.CharField()
-    username = serializers.CharField(allow_blank=True)
-    avatar_metadata = MediaItemSerializer(allow_null=True)
-
-
 class UserRefugeInfoSerializer(serializers.Serializer):
     id = serializers.CharField()
     name = serializers.CharField()

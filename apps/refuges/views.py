@@ -33,7 +33,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_REFUGI_SEARCH_RESPONSE,
 )
 
-from apps.core.errors import server_error
+from apps.core.errors import not_found, server_error
 
 from . import elevation, selectors, services
 from .serializers import (
@@ -183,7 +183,7 @@ class RefugeDetailAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_DETAIL, exc, logger=logger)
         if refuge is None:
-            return Response({'error': 'Refugi not found'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found('Refugi not found')
         authenticated, uid, admin = _viewer(request)
         try:
             visitors = selectors.get_visitor_uids(refuge.pk) if admin else None
@@ -259,7 +259,7 @@ class RefugeMediaListAPIView(APIView):
         _, uid, admin = _viewer(request)
         try:
             if not selectors.refuge_exists(id):
-                return Response({'error': 'Refugi not found'}, status=status.HTTP_404_NOT_FOUND)
+                return not_found('Refugi not found')
             rows = selectors.get_refuge_media(id, uid, admin)
         except Exception as exc:
             return server_error(ERR_MEDIA_DB, exc, logger=logger)
@@ -303,7 +303,7 @@ class RefugeMediaDetailAPIView(APIView):
         except services.MediaForbidden as exc:
             return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except services.MediaNotFound as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(str(exc))
         except services.MediaStorageError as exc:
             return server_error(ERR_R2_DELETE, exc, logger=logger)
         except Exception as exc:

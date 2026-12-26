@@ -33,7 +33,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_REFUGE_PROPOSAL_RESPONSE,
     EXAMPLE_REFUGE_PROPOSALS_LIST,
 )
-from apps.core.errors import server_error
+from apps.core.errors import not_found, server_error
 from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 from apps.refuges.translations import request_language
 
@@ -69,7 +69,7 @@ def _status_filter(request):
 def _review_error(exc):
     """404/409 de les excepcions de revisió (`approve` i `reject`); `None` si no és una d'elles."""
     if isinstance(exc, services.ProposalNotFound):
-        return Response({'error': 'Proposal not found'}, status=status.HTTP_404_NOT_FOUND)
+        return not_found('Proposal not found')
     if isinstance(exc, services.ProposalAlreadyReviewed):
         return Response({'error': f'Proposal is already {exc.status}'}, status=status.HTTP_409_CONFLICT)
     return None

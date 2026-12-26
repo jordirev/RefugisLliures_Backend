@@ -1,5 +1,5 @@
 """
-Respostes d'error compartides: el 400 de validació (`invalid_data`) i els 500 amb traçabilitat (`server_error`).
+Respostes d'error compartides: el 400 de validació (`invalid_data`), el 404 (`not_found`) i els 500 amb traçabilitat (`server_error`).
 
 Un 500 porta un **missatge específic del punt que ha fallat** i un `error_id` (UUID v7, `uuid.uuid7()` de Python 3.14):
 
@@ -21,6 +21,11 @@ _default_logger = logging.getLogger(__name__)
 def invalid_data(errors):
     """`Response` 400 amb els errors del serializer."""
     return Response({'error': 'Dades invàlides', 'details': errors}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def not_found(message):
+    """`Response` 404 amb un missatge fix (o el d'una excepció de domini)."""
+    return Response({'error': message}, status=status.HTTP_404_NOT_FOUND)
 
 
 def server_error(message, exc=None, *, logger=None):

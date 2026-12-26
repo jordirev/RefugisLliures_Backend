@@ -40,7 +40,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_RENOVATION_WITH_PARTICIPANTS,
     EXAMPLE_RENOVATIONS_LIST,
 )
-from apps.core.errors import invalid_data, server_error
+from apps.core.errors import invalid_data, not_found, server_error
 from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 
 from . import selectors, services
@@ -131,7 +131,7 @@ class RenovationListAPIView(ContentWritePermissionsMixin, APIView):
         try:
             renovation = services.create_renovation(request.user_uid, **serializer.validated_data)
         except services.RefugeNotFound:
-            return Response({'error': MSG_REFUGE_NOT_FOUND}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(MSG_REFUGE_NOT_FOUND)
         except services.OverlappingRenovation as exc:
             return _overlap_response(exc)
         except Exception as exc:
@@ -157,7 +157,7 @@ class RenovationAPIView(ContentWritePermissionsMixin, APIView):
         except Exception as exc:
             return server_error(ERR_DETAIL, exc, logger=logger)
         if renovation is None:
-            return Response({'error': MSG_RENOVATION_NOT_FOUND}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(MSG_RENOVATION_NOT_FOUND)
         return _json(renovation)
 
     @swagger_auto_schema(
@@ -174,7 +174,7 @@ class RenovationAPIView(ContentWritePermissionsMixin, APIView):
         try:
             renovation = services.update_renovation(id, request.user_uid, **serializer.validated_data)
         except services.RenovationNotFound:
-            return Response({'error': MSG_RENOVATION_NOT_FOUND}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(MSG_RENOVATION_NOT_FOUND)
         except services.NotRenovationCreator:
             return Response({'error': MSG_NOT_CREATOR_EDIT}, status=status.HTTP_403_FORBIDDEN)
         except services.InvalidDates:
@@ -193,7 +193,7 @@ class RenovationAPIView(ContentWritePermissionsMixin, APIView):
         try:
             services.delete_renovation(id, request.user_uid)
         except services.RenovationNotFound:
-            return Response({'error': MSG_RENOVATION_NOT_FOUND}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(MSG_RENOVATION_NOT_FOUND)
         except services.NotRenovationCreator:
             return Response({'error': MSG_NOT_CREATOR_DELETE}, status=status.HTTP_403_FORBIDDEN)
         except Exception as exc:
@@ -221,7 +221,7 @@ class RenovationParticipantsAPIView(ContentWritePermissionsMixin, APIView):
         try:
             renovation = services.add_participant(id, request.user_uid)
         except services.RenovationNotFound:
-            return Response({'error': MSG_RENOVATION_NOT_FOUND}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(MSG_RENOVATION_NOT_FOUND)
         except services.CreatorCannotJoin:
             return Response({'error': MSG_CREATOR_CANNOT_JOIN}, status=status.HTTP_400_BAD_REQUEST)
         except services.UserExpelled:
@@ -250,7 +250,7 @@ class RenovationParticipantDetailAPIView(APIView):
         try:
             renovation = services.remove_participant(id, uid, request.user_uid)
         except services.RenovationNotFound:
-            return Response({'error': MSG_RENOVATION_NOT_FOUND}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(MSG_RENOVATION_NOT_FOUND)
         except services.NotAllowed:
             return Response({'error': MSG_NOT_ALLOWED}, status=status.HTTP_403_FORBIDDEN)
         except services.NotAParticipant:
@@ -286,5 +286,5 @@ class RefugeRenovationsAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_REFUGE_LIST, exc, logger=logger)
         if renovations is None:
-            return Response({'error': MSG_REFUGE_NOT_FOUND}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(MSG_REFUGE_NOT_FOUND)
         return Response(RenovationSerializer(renovations, many=True).data)

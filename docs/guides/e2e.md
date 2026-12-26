@@ -25,6 +25,8 @@ Passos de la comanda (`apps/core/management/commands/e2e.py`) **[FET]**:
 5. Executa pytest.
 6. Esborra les dades de prova, compara l'empremta amb la inicial i atura el que ha engegat. Si una sola fila ha canviat, falla i diu a quina taula. Si l'execució passa per mitjanit, les dates de les seeds i les dels tests no coincideixen i `visits` pot fallar: repeteix-la.
 
+El servidor dels e2e va sense límit de peticions i amb `APP_CHECK_MODE=off`: cap test no necessita token d'App Check ([flux 15](../flows/15-app-check.md#proves)).
+
 Els logs de cada servei queden en una carpeta temporal que la comanda escriu a l'inici.
 
 ### Contra quina BD

@@ -18,7 +18,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile, coded_error, is_firebase_admin
+from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile, actor, coded_error
 from apps.uploads.media import r2_media_service
 from apps.core.swagger.error_responses import (
     ERROR_400_INVALID_DATA,
@@ -27,7 +27,7 @@ from apps.core.swagger.error_responses import (
     ERROR_422_IDEMPOTENCY_KEY_REUSED,
     ERROR_500_INTERNAL_ERROR,
 )
-from apps.core.errors import invalid_data, server_error
+from apps.core.errors import invalid_data, not_found, server_error
 from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 from apps.refuges import selectors as refuge_selectors
 
@@ -51,14 +51,6 @@ ERR_R2_DELETE = "Error en esborrar els fitxers de l'experiència a R2"
 
 NOT_OWNER_MESSAGE = "No ets el creador d'aquesta experiència"
 DELETED_MESSAGE = 'Experiència eliminada correctament'
-
-
-def _actor(request):
-    return getattr(request, 'user_uid', None), is_firebase_admin(request)
-
-
-def _not_found(message):
-    return Response({'error': message}, status=status.HTTP_404_NOT_FOUND)
 
 
 def _not_owner():
@@ -94,10 +86,10 @@ class ExperienceListAPIView(_ExperiencesAPIView):
         if not refuge_id:
             return Response({'error': 'El refuge_id és requerit. El path és /api/experiences/?refuge_id=refuge_id'},
                             status=status.HTTP_400_BAD_REQUEST)
-        uid, admin = _actor(request)
+        uid, admin = actor(request)
         try:
             if not refuge_selectors.refuge_exists(refuge_id):
-                return _not_found('Refuge not found')
+                return not_found('Refuge not found')
             experiences = selectors.list_experiences(refuge_id, uid, admin)
         except Exception as exc:
             return server_error(ERR_LIST, exc, logger=logger)
@@ -124,14 +116,14 @@ class ExperienceListAPIView(_ExperiencesAPIView):
         serializer = ExperienceCreateSerializer(data=request.data)
         if not serializer.is_valid():
             return invalid_data(serializer.errors)
-        uid, _ = _actor(request)
+        uid, _ = actor(request)
         data = serializer.validated_data
         try:
             experience = services.create_experience(refuge_id=data['refuge_id'], creator_uid=uid,
                                                     comment=data['comment'], condition=data['condition'],
                                                     visited_on=data.get('visited_on'))
         except services.RefugeNotFound as exc:
-            return _not_found(str(exc))
+            return not_found(str(exc))
         except Exception as exc:
             return server_error(ERR_CREATE, exc, logger=logger)
         return Response({'experience': experience_to_dict(experience, [], None)}, status=status.HTTP_201_CREATED)
@@ -155,12 +147,12 @@ class ExperienceDetailAPIView(_ExperiencesAPIView):
         serializer = ExperienceUpdateSerializer(data=request.data)
         if not serializer.is_valid():
             return invalid_data(serializer.errors)
-        uid, admin = _actor(request)
+        uid, admin = actor(request)
         try:
             experience = services.update_experience(experience_id=experience_id, actor_uid=uid, is_admin=admin,
                                                     **serializer.validated_data)
         except services.ExperienceNotFound as exc:
-            return _not_found(str(exc))
+            return not_found(str(exc))
         except services.NotOwner:
             return _not_owner()
         except Exception as exc:
@@ -186,11 +178,11 @@ class ExperienceDetailAPIView(_ExperiencesAPIView):
                    500: ERROR_500_INTERNAL_ERROR},
     )
     def delete(self, request, experience_id):
-        uid, admin = _actor(request)
+        uid, admin = actor(request)
         try:
             services.delete_experience(experience_id=experience_id, actor_uid=uid, is_admin=admin)
         except services.ExperienceNotFound as exc:
-            return _not_found(str(exc))
+            return not_found(str(exc))
         except services.NotOwner:
             return _not_owner()
         except services.MediaStorageError as exc:
