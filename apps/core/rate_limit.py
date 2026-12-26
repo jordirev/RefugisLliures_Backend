@@ -214,7 +214,7 @@ class RateLimitMiddleware:
     def __call__(self, request):
         return self.get_response(request)
 
-    def process_view(self, request, view_func, view_args, view_kwargs):
+    def process_view(self, request, *_view):
         if not settings.RATE_LIMIT_ENABLED or request.method == 'OPTIONS':
             return None
         name = bucket_for(request.method, request.resolver_match.url_name)
