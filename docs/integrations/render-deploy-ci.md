@@ -12,7 +12,7 @@
 - URL pública: `https://refugislliures-backend.onrender.com` (segons `.github/workflows/ping-website.yml:16-17`) **[FET]**.
 
 ## Gunicorn (`gunicorn.conf.py`)
-`bind 0.0.0.0:$PORT`, **1 worker** `sync`, `timeout 30`, `max_requests 1000` (+jitter 100), `preload_app=True`, logs a stdout/stderr.
+`bind 0.0.0.0:$PORT`, **1 worker** `sync`, `timeout 30`, `max_requests 10000` (+jitter 1000; en reciclar-se el worker es pot tallar una petició i els comptadors en memòria tornen a zero), `preload_app=True`, logs a stdout/stderr.
 
 El registre d'accés només té hora, mètode, camí, estat, mida i mil·lisegons. Al camí, tot el que no és una paraula fixa de les rutes surt com a `*` (`GET /api/users/*/visits/ 200`): ni UID, ni query, ni IP, ni navegador. Una petició HTTP mal formada hi surt sense camí (`POST - 400`) i, a part, gunicorn n'escriu un avís al registre d'errors que sí que porta la IP. Per lligar una petició amb un error serveix l'`error_id` de les respostes 500 **[FET]**.
 
