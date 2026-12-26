@@ -9,7 +9,7 @@ from django.contrib.gis.geos import Point
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connections, transaction
 
-from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia, RefugeType
+from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeType
 from apps.refuges.translations import BASE_LANGUAGE, TRANSLATED_LANGUAGES, translation_hashes
 
 DEFAULT_JSON = Path(settings.BASE_DIR) / 'apps' / 'refuges' / 'data' / 'final_data_refuges.json'
@@ -225,5 +225,5 @@ class Command(BaseCommand):
         `VACUUM`, i sense elles el planificador menysprea els índexs GIN trigram i fa `Seq Scan` fins que arriba l'autovacuum.
         """
         with connections[db].cursor() as cursor:
-            for model in (Refuge, RefugeAmenities, RefugeLink, RefugeMedia):
-                cursor.execute(f'VACUUM (ANALYZE) "{model._meta.db_table}"')
+            cursor.execute(
+                'VACUUM (ANALYZE) refuges.refuges, refuges.refuge_amenities, refuges.refuge_links, refuges.refuge_media')

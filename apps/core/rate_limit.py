@@ -143,7 +143,7 @@ class Charge(NamedTuple):
 
 class Rejection(NamedTuple):
     seconds: int
-    charge: Charge = None
+    charge: Charge | None = None
 
 
 def reset():
