@@ -8,6 +8,7 @@
 - Start: `gunicorn --config=gunicorn.conf.py refugis_lliures.wsgi:application` (L6).
 - Variables definides al YAML: `RENDER="1"`, `DJANGO_SETTINGS_MODULE` (L7-11). La resta (comentades a L12-22) es configuren al dashboard → **[NO VERIFICAT]**: `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `CORS_*`, `SECURE_SSL_REDIRECT`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`; a més el codi necessita `FIREBASE_SERVICE_ACCOUNT_KEY` (només Auth) i `R2_*`. `REDIS_URL` ja no cal (D43).
 - Límit de peticions: `UPSTASH_REDIS_REST_URL` i `UPSTASH_REDIS_REST_TOKEN` (sense elles, compta en memòria). Fora de Render cal també `RATE_LIMIT_IP_HEADER` ([flux 14](../flows/14-rate-limiting.md)) **[FET]**.
+- App Check: `APP_CHECK_MODE` (`off` per defecte, `observe`, `enforce`; [flux 15](../flows/15-app-check.md)) **[FET]**.
 - URL pública: `https://refugislliures-backend.onrender.com` (segons `.github/workflows/ping-website.yml:16-17`) **[FET]**.
 
 ## Gunicorn (`gunicorn.conf.py`)
