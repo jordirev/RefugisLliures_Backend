@@ -173,7 +173,6 @@ def _refuge_columns(payload: dict) -> dict:
         columns['coord'] = Point(payload['coord']['long'], payload['coord']['lat'], srid=4326)
     if 'description' in payload:
         columns['description'] = payload['description'] or ''                 # NOT NULL: `null` -> ''
-        columns['description_translations'] = {}                              # eren del text anterior
     for key in ('region', 'departement'):
         if key in payload:
             columns[key] = _blank_to_none(payload[key])                       # '' -> NULL

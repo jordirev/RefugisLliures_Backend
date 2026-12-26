@@ -57,12 +57,12 @@ def test_create_invalid(S, data, field):
 
 
 def test_create_el_cataleg_d_idiomes_es_a_la_bd_no_al_codi(S, AM):
-    assert not S.UserCreateSerializer(data={'language': 'pt'}).is_valid()
+    assert not S.UserCreateSerializer(data={'language': 'it'}).is_valid()
     with as_owner():
-        AM.Language.objects.create(code='pt')
-    s = S.UserCreateSerializer(data={'language': 'pt'})
+        AM.Language.objects.create(code='it')
+    s = S.UserCreateSerializer(data={'language': 'it'})
     assert s.is_valid(), s.errors
-    assert s.validated_data['language'] == 'pt'
+    assert s.validated_data['language'] == 'it'
 
 
 # ---------- UserUpdateSerializer (TECH_DEBT M1) ----------
