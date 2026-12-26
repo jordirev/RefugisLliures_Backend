@@ -7,7 +7,7 @@ from django.test import Client, RequestFactory, override_settings
 from django.urls import URLPattern, get_resolver
 
 from apps.core import rate_limit
-from apps.core.rate_limit import BUCKETS, ROUTES, Bucket, bucket_for, client_ip, take
+from apps.core.rate_limit import BUCKETS, ROUTES, Bucket, Charge, bucket_for, client_ip
 
 pytestmark = pytest.mark.unit
 
@@ -17,8 +17,13 @@ def clock():
         yield mocked
 
 
-def _reply(allowed, full_at):
-    return Mock(json=Mock(return_value={'result': [allowed, str(full_at)]}))
+def _reply(*result):
+    return Mock(json=Mock(return_value={'result': [result[0], *map(str, result[1:])]}))
+
+
+def take(key, bucket, cost=1):
+    rejection = rate_limit.take([Charge(key, bucket, cost)], 'bloqueig')
+    return rejection.seconds if rejection else 0
 
 
 def _drain(key, bucket):
@@ -59,6 +64,25 @@ class TestCubell:
                 take(f'k{i}', Bucket(2, 10))
         assert len(rate_limit._local) <= 3
 
+    def test_moltes_ip_no_fan_oblidar_un_cubell_buit(self, clock):
+        with patch.object(rate_limit, '_MAX_LOCAL_KEYS', 20):
+            _drain('buit', Bucket(5, 10))
+            for i in range(200):
+                take(f'k{i}', Bucket(5, 10))
+            assert take('buit', Bucket(5, 10)) > 0
+
+    def test_gasta_de_tots_els_cubells_o_de_cap(self, clock):
+        small, big = Charge('petit', Bucket(1, 10)), Charge('gran', Bucket(3, 10))
+        assert rate_limit.take([big, small], 'b') is None
+        assert rate_limit.take([big, small], 'b').charge == small
+        assert _drain('gran', Bucket(3, 10)) == 2
+
+    def test_una_peticio_pot_costar_mes_d_una_fitxa(self, clock):
+        bucket = Bucket(10, 5)
+        assert take('k', bucket, 8) == 0
+        assert take('k', bucket, 4) == 10               # n'hi queden 2: en falten 2
+        assert take('k', bucket, 2) == 0
+
 
 class TestUpstash:
     @pytest.fixture(autouse=True)
@@ -67,15 +91,24 @@ class TestUpstash:
 
     def test_mana_la_resposta_d_upstash(self, clock):
         now = 1_800_000_000_000
-        with patch.object(requests.Session, 'post', return_value=_reply(0, now + 50_000)):
+        with patch.object(requests.Session, 'post', return_value=_reply(1, now + 50_000)):
             assert take('k', Bucket(5, 10)) == 10       # un altre procés ja l'havia buidat
 
     def test_un_cubell_buit_no_gasta_mes_comandes(self, clock):
         now = 1_800_000_000_000
-        with patch.object(requests.Session, 'post', return_value=_reply(1, now + 50_000)) as post:
+        with patch.object(requests.Session, 'post', return_value=_reply(0, now + 50_000)) as post:
             assert take('k', Bucket(5, 10)) == 0
             assert take('k', Bucket(5, 10)) == 10
             assert post.call_count == 1
+
+    def test_un_bloqueig_es_torna_a_mirar_cada_minut(self, clock):
+        until = 1_800_003_600_000
+        with patch.object(requests.Session, 'post', return_value=_reply(-1, until)) as post:
+            assert [take('k', Bucket(5, 10)) for _ in range(5)] == [3600] * 5
+            assert post.call_count == 1
+            clock.return_value += 61
+            post.return_value = _reply(0, until)        # un admin l'ha tret
+            assert take('k', Bucket(5, 10_000)) == 0
 
     @pytest.mark.parametrize('failure', [
         {'side_effect': requests.ConnectionError()},
@@ -131,6 +164,8 @@ class TestRutes:
         known = set(names(get_resolver().url_patterns))
         assert {name for _, name in ROUTES} <= known
         assert set(ROUTES.values()) | {'read', 'write'} == set(BUCKETS)
+        assert rate_limit.SHARED_BY_IP <= set(BUCKETS)
+        assert {name for _, name in rate_limit.NEVER_BLOCKED} <= known
 
     def test_una_ruta_nova_tambe_queda_limitada(self):
         assert bucket_for('GET', 'nova') == 'read'
@@ -167,6 +202,12 @@ class TestPeticio:
         body = response.json()
         assert (body['error'], body['code'], body['retry_after']) == ('rate_limited', 'rate_limited', 10)
 
+    def test_un_token_dolent_i_una_ruta_inexistent_tambe_compten(self, clock):
+        with patch.object(rate_limit, 'IP_GATE', Bucket(3, 10)):
+            codes = [Client().get(path, HTTP_AUTHORIZATION='Bearer x').status_code
+                     for path in ('/api/doubts/', '/no-existeix', '/api/doubts/', '/no-existeix')]
+        assert codes == [401, 401, 401, 429]
+
     def test_dos_usuaris_de_la_mateixa_ip_no_es_molesten(self, small, clock):
         assert [_middleware('GET', 'x', 'anna') for _ in range(2)] == [None, None]
         assert _middleware('GET', 'x', 'anna').status_code == 429
@@ -189,3 +230,136 @@ class TestPeticio:
     def test_es_pot_apagar(self, small, clock):
         for _ in range(5):
             assert _middleware('GET', 'x') is None
+
+
+def _hammer(times, *args, **kwargs):
+    """Codis de `times` peticions seguides, sense esperar mai el que diu `Retry-After`."""
+    responses = [_middleware(*args, **kwargs) for _ in range(times)]
+    return [response.status_code if response else 200 for response in responses]
+
+
+@pytest.fixture
+def audited():
+    with patch.object(rate_limit, '_audit_block') as mocked:
+        yield mocked
+
+
+class TestBloqueig:
+    def test_qui_no_espera_queda_bloquejat(self, small, clock, audited):
+        codes = _hammer(303, 'GET', 'x', 'bot')
+        assert (codes.count(200), codes.count(429), codes[-1]) == (2, 300, 403)
+        audited.assert_called_once_with('bot', {'hours': 1, 'count': 1, 'bucket': 'read'})
+        clock.return_value += 3601
+        assert _middleware('GET', 'x', 'bot') is None
+
+    def test_la_resposta_diu_fins_quan(self, small, clock, audited):
+        _hammer(302, 'GET', 'x', 'bot')
+        response = _middleware('GET', 'x', 'bot')
+        assert (response.status_code, response['Retry-After']) == (403, '3600')
+        assert b'"code": "temporarily_blocked"' in response.content
+
+    def test_bloquejat_es_a_tot_arreu_menys_esborrar_el_compte(self, small, clock, audited):
+        _hammer(302, 'GET', 'x', 'bot')
+        assert _middleware('POST', 'doubt_list', 'bot').status_code == 403
+        assert _middleware('GET', 'x', 'bot', ip='198.51.100.1').status_code == 403
+        assert _middleware('DELETE', 'user_detail', 'bot') is None
+        assert _middleware('GET', 'x', 'anna') is None          # la mateixa IP
+
+    def test_repartir_els_rebuigs_en_el_temps_no_bloqueja(self, small, clock, audited):
+        for _ in range(10):
+            assert 403 not in _hammer(100, 'GET', 'x', 'pesat')
+            clock.return_value += 601
+
+    def test_un_rebuig_en_pujar_fotos_pesa_mes(self, clock, audited):
+        codes = _hammer(100, 'POST', 'media_upload_intents', 'bot')
+        assert (codes.count(200), codes.count(429)) == (20, 60)
+
+    def test_una_ip_necessita_tres_vegades_mes(self, small, clock, audited):
+        assert 403 not in _hammer(901, 'GET', 'x')
+        assert _hammer(2, 'GET', 'x')[-1] == 403
+        assert _middleware('GET', 'x', 'anna') is None          # qui té sessió hi continua entrant
+
+    def test_un_admin_no_es_bloqueja_mai(self, small, clock, audited):
+        assert 403 not in _hammer(500, 'GET', 'x', 'adm', 'admin')
+
+    def test_moltes_peticions_lentes_tambe_buiden_el_total(self, clock, audited):
+        with patch.object(rate_limit, 'TOTAL', Bucket(5, 1000)):
+            codes = []
+            for _ in range(8):
+                codes += _hammer(1, 'GET', 'x', 'formiga')
+                clock.return_value += 10
+        assert codes == [200] * 5 + [429] * 3
+
+
+class TestMoltsComptesIMoltesIp:
+    def test_molts_comptes_d_una_ip_comparteixen_les_operacions_cares(self, clock, audited):
+        codes = [_hammer(10, 'GET', 'refugi_lliure_collection', f'u{i}') for i in range(11)]
+        assert codes[:10] == [[200] * 10] * 10 and codes[10] == [429] * 10
+        assert _middleware('GET', 'refugi_lliure_collection', 'u11', ip='198.51.100.1') is None
+
+    def test_un_atac_repartit_atura_l_anonim_pero_no_qui_te_sessio(self, clock, audited, caplog):
+        def anonymous(i):
+            return _middleware('GET', 'refugi_lliure_collection', ip=f'10.0.{i // 250}.{i % 250}')
+        assert all(anonymous(i) is None for i in range(300))
+        assert anonymous(301).status_code == anonymous(302).status_code == 429
+        assert _middleware('GET', 'refugi_lliure_collection', 'anna') is None
+        assert _middleware('GET', 'refugi_lliure_detail', ip='10.9.9.9') is None      # la resta segueix oberta
+        assert caplog.text.count('Possible atac repartit') == 1
+
+    def test_el_monitoratge_no_compta_com_a_atac(self, clock):
+        with patch.object(rate_limit, 'ANONYMOUS', Bucket(1, 10)):
+            assert _middleware('GET', 'x') is None and _middleware('GET', 'x').status_code == 429
+            assert _middleware('GET', 'health_check') is None
+
+
+class TestFotos:
+    def _charge(self, types, uid='anna', role=None):
+        request = RequestFactory().post('/', REMOTE_ADDR='203.0.113.7')
+        request.user_uid, request.user_claims = uid, {'role': role}
+        response = rate_limit.charge_photos(request, types)
+        return response.status_code if response else 200
+
+    def test_compten_els_fitxers_i_un_video_en_val_deu(self, clock):
+        assert [self._charge(['image/jpeg'] * 10) for _ in range(19)] == [200] * 19
+        assert self._charge(['video/mp4'] * 2) == 429
+        assert self._charge(['video/mp4']) == 200
+        assert self._charge(['image/jpeg']) == 429
+        clock.return_value += 300
+        assert self._charge(['image/jpeg']) == 200
+
+    def test_un_admin_pot_importar_fotos(self, clock):
+        assert {self._charge(['video/mp4'] * 10, 'adm', 'admin') for _ in range(20)} == {200}
+
+    def test_qui_insisteix_en_pujar_fotos_queda_bloquejat(self, clock, audited):
+        codes = [self._charge(['video/mp4'] * 10) for _ in range(63)]
+        assert (codes.count(200), codes.count(429), codes[-1]) == (2, 60, 403)
+        audited.assert_called_once_with('anna', {'hours': 1, 'count': 1, 'bucket': 'photos'})
+
+    def test_apagat_no_gasta_res(self, clock, settings):
+        settings.RATE_LIMIT_ENABLED = False
+        assert {self._charge(['video/mp4'] * 10) for _ in range(5)} == {200}
+
+
+class TestEstatDelBloqueig:
+    def test_tres_comptes_bloquejats_bloquegen_la_ip(self, clock, audited):
+        with patch.object(rate_limit, '_upstash', side_effect=[1, 3, 1]):       # bloqueig, comptes de la IP, bloqueig
+            rate_limit._block_user('c', '203.0.113.7', 'read')
+        assert _middleware('GET', 'x').status_code == 403
+        assert _middleware('POST', 'users_collection', 'nou').status_code == 403
+        assert _middleware('GET', 'x', 'anna') is None
+
+    def test_un_error_de_la_bd_no_impedeix_bloquejar(self, clock, caplog):
+        with patch('apps.core.rls.system_context', side_effect=RuntimeError('secret')):
+            rate_limit._block_user('bot', '203.0.113.7', 'read')
+        assert _middleware('GET', 'x', 'bot').status_code == 403
+        assert 'auditoria (RuntimeError)' in caplog.text and 'secret' not in caplog.text
+
+    def test_si_upstash_cau_un_bloqueig_conegut_es_mante(self, clock, audited):
+        rate_limit._block('uid:bot')
+        clock.return_value += 61                        # ja s'hauria de tornar a mirar
+        assert _middleware('GET', 'x', 'bot').status_code == 403
+
+    def test_sense_upstash_no_es_pot_saber_qui_hi_ha(self):
+        assert rate_limit.blocked_until([]) == {}
+        with pytest.raises(rate_limit.UpstashUnavailable):
+            rate_limit.blocked_until(['a'])
