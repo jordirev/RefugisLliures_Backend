@@ -23,9 +23,10 @@ timeout = 30  # Puedes aumentarlo si tienes peticiones largas.
 # keepalive controla cuánto tiempo mantener conexiones HTTP abiertas.
 keepalive = 2  # Puedes aumentarlo si esperas muchas conexiones persistentes.
 
-# Restart workers after this many requests, to help prevent memory leaks
-max_requests = 1000
-max_requests_jitter = 100
+# Reciclar el worker allibera memòria, però amb un de sol pot tallar una petició (502) i posa a zero el que es compta en
+# memòria (límits per IP, flux 14): que passi poques vegades.
+max_requests = 10000
+max_requests_jitter = 1000
 
 # Logging
 loglevel = "info"
