@@ -1,15 +1,3 @@
-"""
-Porta als refugis que ja són a la BD els canvis del catàleg de desembre de 2026 (apps/refuges/data/README.md).
-
-- Un refugi es reconeix pels seus enllaços a les webs d'origen: els UUID són diferents a cada base de dades.
-- No trepitja cap camp que hagi canviat una proposta aprovada (l'única manera d'editar un refugi des de l'app) ni la
-  condició que ja té vots.
-- Els duplicats i els refugis que ja no existeixen només s'esborren si no hi penja res de cap usuari (experiències,
-  fotos, visites, preferits...). Si no, es conserven; els que ja no existeixen queden com a `fermée`.
-- Amb la BD buida no fa res: `load_refuges` ja carrega el catàleg nou.
-
-No es pot desfer: la reversa conserva les dades noves, que també són vàlides per al codi anterior.
-"""
 import json
 from pathlib import Path
 
@@ -19,7 +7,6 @@ DATA = Path(__file__).resolve().parents[1] / 'data'
 COLUMNS = ('name', 'surname', 'type', 'altitude', 'places', 'description', 'region', 'departement')
 AMENITIES = ('manque_un_mur', 'cheminee', 'poele', 'couvertures', 'latrines', 'bois', 'eau', 'matelas', 'couchage',
              'bas_flancs', 'lits', 'mezzanine_etage')
-# Què hi pot penjar un usuari: tot el que apunta a un refugi menys el catàleg mateix.
 REFERENCES = """
     SELECT c.conrelid::regclass::text, a.attname FROM pg_constraint c
       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
@@ -32,7 +19,6 @@ def read(name):
 
 
 def edited_fields(cur):
-    """`{refuge_id: {camps}}` que ha canviat alguna proposta aprovada."""
     cur.execute("SELECT refuge_id, jsonb_object_keys(payload) FROM proposals.refuge_proposals "
                 "WHERE status = 'approved' AND action = 'update' AND refuge_id IS NOT NULL")
     edited = {}
@@ -84,9 +70,7 @@ def create(cur, record, condition):
 
 
 def write_links(cur, records):
-    """`records`: parells `(refuge_id, registre)`. Primer s'alliberen tots: un enllaç pot canviar de refugi."""
     cur.execute('DELETE FROM refuges.refuge_links WHERE refuge_id = ANY(%s)', [[pk for pk, _ in records]])
-    # Un enllaç pot ser encara d'un refugi que s'ha conservat perquè té contingut d'usuaris.
     cur.executemany('INSERT INTO refuges.refuge_links (url, refuge_id, position) VALUES (%s, %s, %s) '
                     'ON CONFLICT (url) DO NOTHING',
                     [(url, pk, i) for pk, record in records for i, url in enumerate(record['links'])])
@@ -114,7 +98,6 @@ def forwards(apps, schema_editor):
         cur.execute(REFERENCES)
         references = cur.fetchall()
 
-        # Els que surten van primer: els seus enllaços poden passar al refugi que els absorbeix.
         for gone in changes['surten']:
             refuge_id = next((owner[url] for url in gone['links'] if url in owner), None)
             if refuge_id is None:
@@ -132,9 +115,9 @@ def forwards(apps, schema_editor):
             refuge_id = next((owner[url] for url in own if url in owner), None)
             if refuge_id is not None:
                 update(cur, refuge_id, record, condition, edited.get(refuge_id, set()))
-            elif own:                       # era al catàleg però no a la BD: es va esborrar des de l'app
+            elif own:
                 continue
-            else:                           # surt de separar dos refugis mal fusionats
+            else:
                 refuge_id = create(cur, record, condition)
             if 'links' not in edited.get(refuge_id, ()):
                 linked.append((refuge_id, record))

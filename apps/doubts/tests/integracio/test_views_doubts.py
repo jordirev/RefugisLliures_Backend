@@ -1,17 +1,3 @@
-"""
-Contracte HTTP de `GET/POST /api/doubts/` i `DELETE /api/doubts/{doubt_id}/` (chunk 6), vistes a `apps/doubts/views.py`
-(`DoubtListAPIView`, `DoubtDetailAPIView`; mateixos noms de ruta que ara: `doubt_list`, `doubt_detail`).
-
-- `GET /api/doubts/?refuge_id=X` -> 200 `[Doubt]` (dubtes `created_at DESC`; cada un amb `answers_count` i `answers`
-  planes `created_at ASC`); sense `refuge_id` 400; refugi inexistent o id no UUID 404 `{error: 'Refuge not found'}`.
-  No hi ha paginació (llista completa, com ara).
-- `POST /api/doubts/` cos `{refuge_id, message}` (el refugi va al COS) -> 201 amb el dubte (`answers_count` 0);
-  validació 400 `{error: 'Dades invàlides', details}`; refugi inexistent o id no UUID 404 `{error: 'Refuge not found'}`.
-  El creador és sempre l'usuari del token.
-- `DELETE /api/doubts/{id}/` -> 204 sense cos; 404 `{error: 'Doubt not found'}` (també id no UUID); 403 `not_owner`
-  (`{error, code, message}` amb `error == code == 'not_owner'`) si no és el creador ni admin (C1).
-- Ordre de comprovacions: permisos -> validació del cos (400) -> existència (404) -> propietat (403).
-"""
 import json
 import uuid
 from datetime import datetime
@@ -27,8 +13,6 @@ from apps.doubts.tests.helpers import (
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
 
-
-# =================================== GET ===================================
 
 def test_llista_buida_d_un_refugi_sense_dubtes(client, world):
     r = api_get(client, list_url(world[0].pk), user_claims('u1'))
@@ -46,12 +30,12 @@ def test_forma_i_ordre_de_la_llista(client, world):
     resp = api_get(client, list_url(r1.pk), user_claims('u3'))
     assert resp.status_code == 200
     body = resp.json()
-    assert [d['id'] for d in body] == [new, old]                                  # created_at DESC
+    assert [d['id'] for d in body] == [new, old]
     n, o = body
     assert set(n) == DOUBT_BASE_KEYS | {'answers'} and set(o) == DOUBT_BASE_KEYS | {'answers'}
     assert (n['answers_count'], answers_of(n)) == (0, [])
     assert o['answers_count'] == 3
-    assert [a['id'] for a in o['answers']] == [a1, a2, a3]                        # created_at ASC, llista plana
+    assert [a['id'] for a in o['answers']] == [a1, a2, a3]
     assert all(set(a) == ANSWER_KEYS for a in o['answers'])
     assert [a['parent_answer_id'] for a in o['answers']] == [None, None, a1]
     assert o['refuge_id'] == str(r1.pk) and o['creator_uid'] == 'u1' and o['message'] == 'antic'
@@ -98,8 +82,6 @@ def test_answers_count_inclou_totes_les_respostes_de_l_arbre(client, world):
     assert doubt['answers_count'] == 5 and len(doubt['answers']) == 5
 
 
-# =================================== POST ===================================
-
 def test_post_crea_el_dubte_201(client, world):
     r1, _ = world
     resp = api_post(client, DOUBTS, user_claims('u1'), {'refuge_id': str(r1.pk), 'message': 'Hi ha llenya?'})
@@ -115,7 +97,7 @@ def test_post_crea_el_dubte_201(client, world):
 def test_post_created_at_es_el_de_la_bd_amb_desplacament_de_madrid(client, world):
     resp = api_post(client, DOUBTS, user_claims('u1'), {'refuge_id': str(world[0].pk), 'message': 'x'})
     created = datetime.fromisoformat(resp.json()['created_at'])
-    assert created == doubt_rows()[0][4]                                          # un sol rellotge (GOTCHAS #62)
+    assert created == doubt_rows()[0][4]
     assert created.utcoffset() == created.astimezone(ZoneInfo('Europe/Madrid')).utcoffset()
     assert created.utcoffset().total_seconds() in (3600, 7200)
 
@@ -189,8 +171,6 @@ def test_post_rep_dos_dubtes_iguals_com_a_dos_dubtes(client, world):
     assert len(doubt_ids()) == 2
 
 
-# =================================== DELETE ===================================
-
 def test_delete_propi_204_sense_cos_i_esborra_les_respostes(client, world):
     d = make_doubt(world[0], 'u1')
     other = make_doubt(world[0], 'u2', minutes=1)
@@ -204,7 +184,7 @@ def test_delete_propi_204_sense_cos_i_esborra_les_respostes(client, world):
 def test_delete_d_un_altre_403_not_owner_i_no_esborra_res(client, world):
     d = make_doubt(world[0], 'u1')
     a = make_answer(d, 'u2')
-    resp = api_delete(client, doubt_url(d), user_claims('u2'))                    # u2 ha respost, però no n'és el creador
+    resp = api_delete(client, doubt_url(d), user_claims('u2'))
     assert resp.status_code == 403
     body = resp.json()
     assert body['error'] == NOT_OWNER and body['code'] == NOT_OWNER and isinstance(body['message'], str)
@@ -241,8 +221,6 @@ def test_delete_un_dubte_no_toca_els_d_altres_refugis(client, world):
     api_delete(client, doubt_url(d), user_claims('u1'))
     assert doubt_ids() == [keep]
 
-
-# =================================== mètodes no permesos ===================================
 
 @pytest.mark.parametrize('method,path', [
     ('put', DOUBTS), ('patch', DOUBTS), ('delete', DOUBTS),

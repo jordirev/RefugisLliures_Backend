@@ -1,11 +1,3 @@
-"""
-Lectures de `accounts` (substitueixen el `UserDAO` de Firestore; docs/design/postgres-schema.md §4, §5.2, §5.3).
-
-Totes les consultes van amb el rol `app`: la RLS ja limita `users` i les llistes al propi usuari (l'admin veu `users`
-i els visitats). Pressupost de consultes constant (no depèn del nombre de files):
-- `get_user`: 1; `get_own_profile` i `get_public_profile`: 1 (llistes, claus de fotos i avatar com a subconsultes);
-- llistes de preferits/visitats: 1 (JOIN amb els refugis) + 1 (primera imatge visible de cada refugi, en bloc).
-"""
 from typing import Optional
 
 from django.contrib.postgres.expressions import ArraySubquery
@@ -23,14 +15,12 @@ LIST_MODELS = {'favourite': FavouriteRefuge, 'visited': VisitedRefuge}
 
 
 def get_user(uid: str) -> Optional[UserAccount]:
-    """Fila de `users.users` (1 consulta). La RLS només deixa veure la pròpia (o totes a admin/sistema)."""
     if not uid:
         return None
     return UserAccount.objects.filter(pk=uid).first()
 
 
 def _avatar_json(outer: str = 'pk'):
-    """Avatar (0..1) com a objecte JSON d'una subconsulta escalar: no afegeix cap consulta ni cap JOIN multiplicador."""
     return Subquery(
         UserAvatar.objects.filter(user_id=OuterRef(outer))
         .annotate(data=JSONObject(key='key', thumb_key='thumb_key', content_type='content_type', width='width',
@@ -39,11 +29,6 @@ def _avatar_json(outer: str = 'pk'):
 
 
 def get_own_profile(uid: str) -> Optional[UserAccount]:
-    """
-    Perfil complet del propi usuari (1 consulta): `users` + `user_public_profiles` (JOIN) i, com a subconsultes, les
-    llistes de refugis (`favourite_ids`, `visited_ids`, ordenades de més recent a menys, per `(created_at DESC, refuge_id DESC)`), les claus de les
-    fotos pujades (`photo_keys`, tots els estats, de més recent a menys: `(uploaded_at DESC, key DESC)`) i l'avatar (`avatar_json`).
-    """
     def ids(model):
         return ArraySubquery(model.objects.filter(user_id=OuterRef('pk')).order_by('-created_at', '-refuge_id')
                              .values('refuge_id'))
@@ -57,22 +42,14 @@ def get_own_profile(uid: str) -> Optional[UserAccount]:
 
 
 def get_public_profile(uid: str) -> Optional[UserPublicProfile]:
-    """Perfil públic d'un altre usuari: `{uid, username, avatar}` (1 consulta; cap comptador ni llista)."""
     return UserPublicProfile.objects.filter(pk=uid).annotate(avatar_json=_avatar_json()).first()
 
 
 def get_avatar(uid: str) -> Optional[UserAvatar]:
-    """Avatar de l'usuari (1 consulta)."""
     return UserAvatar.objects.filter(user_id=uid).first()
 
 
 def list_refuges(kind: str, uid: str) -> list:
-    """
-    Preferits (`'favourite'`) o visitats (`'visited'`) de l'usuari, de més recent a menys: `(created_at DESC, refuge_id DESC)`.
-
-    Retorna `[(fila de la llista, first_media | None)]`, amb el refugi a `fila.refuge`: 1 consulta amb JOIN als
-    refugis + 1 amb la primera imatge **visible** de cada refugi (`DISTINCT ON (refuge_id)`), sense N+1.
-    """
     rows = list(LIST_MODELS[kind].objects.filter(user_id=uid).select_related('refuge')
                 .order_by('-created_at', '-refuge_id'))
     first = first_visible_media([r.refuge_id for r in rows])
@@ -80,7 +57,6 @@ def list_refuges(kind: str, uid: str) -> list:
 
 
 def first_visible_media(refuge_ids: list) -> dict:
-    """`{refuge_id: foto visible més recent}` (1 consulta): la mateixa portada que a la llista de refugis."""
     if not refuge_ids:
         return {}
     covers = cover_photos(RefugeMedia.objects.filter(refuge_id__in=refuge_ids, status='visible'))
@@ -88,7 +64,6 @@ def first_visible_media(refuge_ids: list) -> dict:
 
 
 def get_refuge_with_first_media(refuge_id):
-    """`(refuge, first_media | None)` d'un refugi (2 consultes) o `None` si no existeix."""
     from apps.refuges.models import Refuge
     pk = parse_uuid(refuge_id)
     refuge = Refuge.objects.filter(pk=pk).first() if pk else None
@@ -97,15 +72,7 @@ def get_refuge_with_first_media(refuge_id):
     return refuge, first_visible_media([refuge.pk]).get(refuge.pk)
 
 
-# ---------- Comptadors del perfil propi ----------
-
 def get_profile_counts(uid: str) -> dict:
-    """
-    `num_shared_experiences` i `num_renovated_refuges` del perfil propi (§4): agregacions SQL en **una sola consulta**.
-
-    - Experiències (chunk 7): `count(*)` d'`activity.experiences` del creador (inclou diversos refugis i repetits).
-    - Reformes (chunk 5): creades + unides, passades incloses; els expulsats no compten.
-    """
     from apps.renovations.selectors import RENOVATED_REFUGES_SQL
     with connection.cursor() as cur:
         cur.execute(

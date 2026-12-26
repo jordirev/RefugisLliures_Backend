@@ -1,10 +1,3 @@
-"""
-Models `FavouriteRefuge` / `VisitedRefuge` (chunk 3, §2.3-2.4) i les seves restriccions, amb el rol `app`.
-
-Contracte de models (apps/accounts/models.py): `FavouriteRefuge` i `VisitedRefuge` amb `user` (FK a `UserAccount`,
-`db_column='user_uid'`), `refuge` (FK a `refuges.Refuge`, `db_column='refuge_id'`), `created_at` (`db_default=Now()`) i
-`pk = models.CompositePrimaryKey('user', 'refuge')` (Django 5.2; sense `id`).
-"""
 import uuid
 
 import pytest
@@ -32,12 +25,11 @@ def test_db_table_i_pk_composta(AM, name, kind, table):
     pk = m._meta.pk
     assert isinstance(pk, models.CompositePrimaryKey)
     assert tuple(pk.field_names) == ('user', 'refuge')
-    assert 'id' not in {f.name for f in m._meta.get_fields()}          # sense `id` (decisio S-3)
+    assert 'id' not in {f.name for f in m._meta.get_fields()}
 
 
 @pytest.mark.parametrize('name,kind,table', MODELS)
 def test_les_fk_son_do_nothing_sense_constraint_de_django(AM, name, kind, table):
-    """§6.3: les cascades son del DDL, no de Django."""
     m = _model(AM, name)
     for field in ('user', 'refuge'):
         f = m._meta.get_field(field)
@@ -99,7 +91,7 @@ def test_fk_inexistents_fallen_en_comprovar_les_fk(AM, name, kind, table):
                 cur.execute('SET CONSTRAINTS ALL IMMEDIATE')
     with connection.cursor() as cur:
         cur.execute('SET CONSTRAINTS ALL DEFERRED')
-    sql(f'DELETE FROM {table.replace(chr(34), "")}')             # perque el teardown no falli
+    sql(f'DELETE FROM {table.replace(chr(34), "")}')
 
     make_refuge()
     with pytest.raises(IntegrityError):
@@ -111,8 +103,6 @@ def test_fk_inexistents_fallen_en_comprovar_les_fk(AM, name, kind, table):
         cur.execute('SET CONSTRAINTS ALL DEFERRED')
     sql(f'DELETE FROM {table.replace(chr(34), "")}')
 
-
-# ---------- cascades del DDL amb el rol app (sense que la RLS les talli) ----------
 
 @pytest.mark.parametrize('name,kind,table', MODELS)
 def test_esborrar_l_usuari_cascadeja_les_llistes_amb_un_sol_delete(AM, name, kind, table):

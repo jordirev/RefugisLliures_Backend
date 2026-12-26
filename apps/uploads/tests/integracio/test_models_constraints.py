@@ -1,13 +1,3 @@
-"""
-Model `UploadIntent` (chunk 7, §2.19) i les seves restriccions, amb el rol `app`.
-
-Contracte de models (`apps/uploads/models.py`): `UploadIntent` amb `id` (UUID `db_default=uuidv7()`), `user` (FK a
-`accounts.UserAccount`, `db_column='user_uid'`), `target`, `content_type`, `size`, `quarantine_key`, `refuge` (FK nullable
-a `refuges.Refuge`), `experience` (FK nullable a `experiences.Experience`), `status` (`pending`), `rights_confirmed_at`,
-`created_at`, `expire_at` (`created_at + 1 dia`), `result_key`, `failure_reason`; `db_table = 'moderation"."upload_intents'`;
-FK `DO_NOTHING` + `db_constraint=False`. Les enumeracions són `TextChoices` (`UploadTarget`, `UploadStatus`,
-`UploadFailureReason`). Les restriccions es proven amb SQL pla (sense dependre del nom dels camps).
-"""
 import uuid
 from datetime import timedelta
 
@@ -28,8 +18,6 @@ def _fails(fn):
             fn()
 
 
-# ---------- metadades ----------
-
 def test_db_table_pk_i_fk(UM):
     M = UM.UploadIntent
     assert M._meta.db_table == 'moderation"."upload_intents'
@@ -48,8 +36,6 @@ def test_textchoices_amb_els_valors_del_disseny(UM):
                                                   'moderation_blocked'}
 
 
-# ---------- defaults de la BD ----------
-
 def test_crear_usa_uuidv7_pending_i_expiracio_a_un_dia(UM, world):
     with system_context():
         i = UM.UploadIntent.objects.create(
@@ -60,8 +46,6 @@ def test_crear_usa_uuidv7_pending_i_expiracio_a_un_dia(UM, world):
     assert row['status'] == 'pending' and row['result_key'] is None and row['failure_reason'] is None
     assert row['expire_at'] - row['created_at'] == timedelta(days=1)
 
-
-# ---------- CHECK de forma (target) ----------
 
 def test_forma_valida_per_a_cada_target(world):
     e = make_experience(world[0], 'u1')
@@ -87,17 +71,15 @@ def test_target_desconegut_rebutjat(world):
     _fails(lambda: make_intent('u1', 'banner'))
 
 
-# ---------- CHECK d'estat ----------
-
 @pytest.mark.parametrize('kwargs', [
-    dict(status='confirmed'),                                           # confirmat sense result_key
-    dict(status='pending', result_key='refugis-lliures/x/y.webp'),      # result_key sense estar confirmat
-    dict(status='failed'),                                              # fallat sense motiu
-    dict(status='pending', failure_reason='too_large'),                 # motiu sense estar fallat
+    dict(status='confirmed'),
+    dict(status='pending', result_key='refugis-lliures/x/y.webp'),
+    dict(status='failed'),
+    dict(status='pending', failure_reason='too_large'),
     dict(status='confirmed', result_key='k', failure_reason='too_large'),
     dict(status='failed', failure_reason='too_large', result_key='k'),
-    dict(status='failed', failure_reason='no_existeix'),                # motiu fora del catàleg
-    dict(status='caducat'),                                             # estat fora del catàleg
+    dict(status='failed', failure_reason='no_existeix'),
+    dict(status='caducat'),
 ])
 def test_estat_incoherent_rebutjat(world, kwargs):
     _fails(lambda: make_intent('u1', 'avatar', **kwargs))
@@ -124,10 +106,8 @@ def test_pas_de_pending_a_confirmed_i_a_failed_amb_update(world):
     sql("UPDATE moderation.upload_intents SET status = 'failed', failure_reason = 'too_large' WHERE id = %s", [b])
     assert (intent_row(a)['status'], intent_row(b)['failure_reason']) == ('confirmed', 'too_large')
     c = make_intent('u1', 'avatar')
-    _fails(lambda: sql("UPDATE moderation.upload_intents SET status = 'confirmed' WHERE id = %s", [c]))   # sense result_key
+    _fails(lambda: sql("UPDATE moderation.upload_intents SET status = 'confirmed' WHERE id = %s", [c]))
 
-
-# ---------- mida, caducitat, unicitat ----------
 
 @pytest.mark.parametrize('size', [0, -1])
 def test_mida_ha_de_ser_positiva(world, size):
@@ -153,8 +133,6 @@ def test_usuari_inexistent_rebutjat_amb_constraints_immediate(world):
         sql('SET CONSTRAINTS ALL IMMEDIATE')
     _fails(go)
 
-
-# ---------- cascades ----------
 
 def test_esborrar_l_usuari_cascadeja_els_seus_intents(world):
     a, b = make_intent('u1', 'avatar'), make_intent('u2', 'avatar')

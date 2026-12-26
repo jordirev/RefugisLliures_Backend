@@ -1,11 +1,3 @@
-"""
-Concurrencia: apuntar-se alhora al mateix (refugi, data) es un `INSERT ... ON CONFLICT DO NOTHING` per usuari, de manera
-que ningu espera ningu ni cap peticio falla amb un 500. Dues peticions simultanies del mateix usuari: una te exit i
-l'altra `AlreadyRegistered` (la PK composta ho garanteix).
-
-Cada fil usa la seva propia connexio `app`; les dades es comprometen de debo amb la connexio `migrator` (fixture
-`commit_world`, que les esborra abans i despres).
-"""
 import threading
 from datetime import timedelta
 
@@ -20,7 +12,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.integration, pytest.mark.slow, p
 
 
 def run_parallel(django_db_blocker, jobs):
-    """Executa cada `job()` en un fil (barrera d'inici); retorna `[('ok', valor) | ('err', excepcio)]` en ordre."""
     barrier = threading.Barrier(len(jobs))
     results = [None] * len(jobs)
 
@@ -43,7 +34,6 @@ def run_parallel(django_db_blocker, jobs):
 
 
 def participants(migrator_db):
-    """`{uid: num_visitors}` del que hi ha comes a la BD (cada test fa servir una sola visita)."""
     with migrator_db.cursor() as cur:
         cur.execute('SELECT user_uid, num_visitors FROM activity.visit_participants ORDER BY 1')
         return dict(cur.fetchall())
@@ -63,8 +53,6 @@ def test_primeres_inscripcions_simultanees_comparteixen_la_visita(commit_world, 
     results = run_parallel(django_db_blocker, [make_job(u) for u in uids])
     assert [r[0] for r in results] == ['ok'] * 8, results
     assert participants(migrator_db) == {u: 2 for u in uids}
-    # Cada resposta es llegeix abans del seu COMMIT: el total que veu pot no incloure els qui comitegen despres
-    # (READ COMMITTED), de manera que «l'ultim veu tothom» no es garantit. El total final si: 8 x 2.
     assert all(2 <= r[1].total_visitors <= 16 for r in results)
     with django_db_blocker.unblock(), system_context(), connection.cursor() as cur:
         cur.execute('SELECT total_visitors FROM activity.refuge_visit_totals')
@@ -89,7 +77,6 @@ def test_mateix_usuari_dues_vegades_nomes_una_te_exit(commit_world, migrator_db,
 
 
 def test_actualitzacions_simultanees_de_diferents_usuaris_no_es_pisen(commit_world, migrator_db, django_db_blocker):
-    """Sense `visitors` reescrit sencer (lost updates de Firestore): el total es la suma de les files."""
     rid, uids = commit_world(6)
     S = visit_services()
     when = today() + timedelta(days=5)
@@ -108,12 +95,9 @@ def test_actualitzacions_simultanees_de_diferents_usuaris_no_es_pisen(commit_wor
     assert participants(migrator_db) == {u: 4 for u in uids}
 
 
-# ---------- s'apunta algu mentre se'n va l'ultim ----------
-
 @pytest.mark.parametrize('first,second', [('join', 'leave'), ('leave', 'join'), ('join', 'delete_user')])
 def test_apuntar_se_i_anar_se_n_l_ultim_no_s_esperen_ni_es_trepitgen(
         commit_world, migrator_db, django_db_blocker, first, second):
-    """`u0` hi es sol i se'n va (o s'esborra el compte) mentre `u1` s'hi apunta: nomes hi queda `u1`."""
     rid, (u0, u1) = commit_world(2)
     S = visit_services()
     when = today() + timedelta(days=5)
@@ -143,7 +127,6 @@ def test_apuntar_se_i_anar_se_n_l_ultim_no_s_esperen_ni_es_trepitgen(
 
 
 def test_apuntar_se_mentre_s_esborra_el_refugi_es_refuge_not_found(commit_world, migrator_db, django_db_blocker):
-    """L'esborrat encara no ha comes: la comprovacio de la FK l'espera i despres no hi ha refugi (404, no 500)."""
     rid, (u0,) = commit_world(1)
     S = visit_services()
 
@@ -164,7 +147,6 @@ def test_apuntar_se_mentre_s_esborra_el_refugi_es_refuge_not_found(commit_world,
 @pytest.mark.parametrize('parent', ['refuges.refuges', 'users.users'])
 def test_esborrar_el_refugi_o_l_usuari_mentre_s_apunta_no_deixa_cap_fila(
         commit_world, migrator_db, django_db_blocker, parent):
-    """Apuntar-se encara no ha comes: l'esborrat l'espera i la cascada ja veu la fila nova."""
     rid, (u0,) = commit_world(1)
 
     def delete_parent():

@@ -1,12 +1,9 @@
-"""Client HTTP dels e2e: una instància per usuari, amb el token al dia a cada petició."""
 import requests
 
 TIMEOUT = 90
 
 
 class ApiClient:
-    """`client.get('/refuges/')` -> `requests.Response`. Sense `uid` és un client anònim."""
-
     def __init__(self, base_url, uid=None, tokens=None):
         self.base_url = base_url.rstrip('/')
         self.uid = uid

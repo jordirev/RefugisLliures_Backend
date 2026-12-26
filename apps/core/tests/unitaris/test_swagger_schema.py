@@ -1,10 +1,3 @@
-"""
-`/swagger/` i `/redoc/` han de poder generar l'esquema OpenAPI sencer.
-
-drf-yasg falla (500) si dos serializers diferents comparteixen nom (`ref_name` implícit), cosa que passa fàcilment
-mentre un serializer té àlies o subclasses buides (cas d'un àlies buit de `MediaItemSerializer`, ja eliminat). Aquest test
-genera l'esquema sense BD, de manera que la CI ho detecta. Servit per HTTP, es genera un sol cop per procés.
-"""
 from unittest.mock import patch
 
 import pytest

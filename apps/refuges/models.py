@@ -1,14 +1,3 @@
-"""
-Models de `refuges` (schema `refuges`), docs/design/postgres-schema.md §2.5-2.8, §6.
-
-- Les PK substitutes són `uuid` v7 generats per la BD (`DEFAULT uuidv7()`, Postgres 18; §1.4); `RefugeMedia.key` és
-  la clau R2 i `RefugeLink.url`, l'enllaç.
-- El tipus de refugi és un catàleg (`refuges.refuge_types`) amb FK: un tipus nou és un `INSERT`, no un canvi de codi.
-- Les FK són `DO_NOTHING` + `db_constraint=False`: la restricció real (amb `ON DELETE` del DDL) la crea la migració
-  per `RunSQL` (§6.3). Així `Refuge.delete()` emet un sol `DELETE` i la BD cascadeja amb els privilegis del propietari.
-- `condition` és una mitjana desada (`double precision`, 0-3); només s'arrodoneix en mostrar-la i en filtrar
-  (`core.round_half_even`, que coincideix amb el `round()` de Python).
-"""
 from django.contrib.gis.db.models import PointField
 from django.contrib.postgres.indexes import GinIndex, GistIndex, OpClass
 from django.db import models
@@ -32,7 +21,6 @@ class MediaType(models.TextChoices):
 
 
 def norm_name(expression):
-    """`core.norm_name(expr)`: sense accents i en minúscules (mateixa expressió a l'índex i a les consultes)."""
     return Func(expression, function='core.norm_name', output_field=TextField())
 
 
@@ -41,8 +29,6 @@ def _not_blank(field):
 
 
 class RefugeType(models.Model):
-    """`refuges.refuge_types`: catàleg obert dels tipus de refugi (lectura pública; només el `migrator` hi escriu)."""
-
     DEFAULT = 'non gardé'
 
     code = models.CharField(max_length=64, primary_key=True)
@@ -56,27 +42,25 @@ class RefugeType(models.Model):
 
 
 class Refuge(models.Model):
-    """`refuges.refuges`: lectura pública; escriptura només admin/sistema (RLS)."""
-
     id = models.UUIDField(primary_key=True, db_default=UUIDV7, editable=False)
     name = models.CharField(max_length=255)
-    surname = models.CharField(max_length=255, null=True, blank=True)    # àlies: es desa i només s'usa a la cerca
+    surname = models.CharField(max_length=255, null=True, blank=True)
     type = models.ForeignKey(
         RefugeType, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='type',
         db_default=RefugeType.DEFAULT, related_name='+')
-    coord = PointField(geography=True, srid=4326, spatial_index=False)   # x = longitud, y = latitud
+    coord = PointField(geography=True, srid=4326, spatial_index=False)
     altitude = models.IntegerField(null=True, blank=True)
     places = models.IntegerField(null=True, blank=True)
-    description = models.TextField(db_default='', blank=True)             # text base (`translations.py`)
+    description = models.TextField(db_default='', blank=True)
     description_translations = models.JSONField(default=dict, db_default=Value({}, models.JSONField()), blank=True)
     description_translation_hashes = models.JSONField(default=dict, db_default=Value({}, models.JSONField()), blank=True)
     region = models.CharField(max_length=255, null=True, blank=True)
     departement = models.CharField(max_length=255, null=True, blank=True)
     modified_at = models.DateField(null=True, blank=True)
-    condition = models.FloatField(null=True, blank=True)                 # mitjana 0-3 sense arrodonir
+    condition = models.FloatField(null=True, blank=True)
     num_contributed_conditions = models.IntegerField(db_default=0)
     condition_reset_at = models.DateTimeField(null=True, blank=True)
-    condition_seed = models.FloatField(null=True, blank=True)            # la d'abans del primer vot (la posa el trigger)
+    condition_seed = models.FloatField(null=True, blank=True)
     created_at = models.DateTimeField(db_default=Now())
 
     class Meta:
@@ -94,8 +78,6 @@ class Refuge(models.Model):
             models.CheckConstraint(condition=Q(altitude__isnull=True) | Q(altitude__gte=0, altitude__lte=8848),
                                    name='refuges_altitude_ck'),
             models.CheckConstraint(condition=Q(places__isnull=True) | Q(places__gte=0), name='refuges_places_ck'),
-            # `refuges_translations_ck` i `refuges_translation_hashes_ck` (objectes JSON): migracions 0003 i 0009.
-            # `refuges_coord_ck` (punt 0,0 prohibit) no és expressable amb l'ORM: es crea per RunSQL a la migració.
         ]
         indexes = [
             GistIndex(fields=['coord'], name='refuges_coord_gist'),
@@ -112,8 +94,6 @@ class Refuge(models.Model):
 
 
 class RefugeAmenities(models.Model):
-    """`refuges.refuge_amenities`: 1-1 amb el refugi (`info_comp`); `info_couchage`/`info_eau` s'ignoren."""
-
     AMENITY_FIELDS = ('manque_un_mur', 'cheminee', 'poele', 'couvertures', 'latrines', 'bois', 'eau', 'matelas',
                       'couchage', 'bas_flancs', 'lits', 'mezzanine_etage')
 
@@ -138,8 +118,6 @@ class RefugeAmenities(models.Model):
 
 
 class RefugeLink(models.Model):
-    """`refuges.refuge_links`: enllaços ordenats per `position`; la URL és la PK (un enllaç és d'un sol refugi)."""
-
     url = models.TextField(primary_key=True)
     refuge = models.ForeignKey(
         Refuge, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='refuge_id',
@@ -152,15 +130,12 @@ class RefugeLink(models.Model):
             models.CheckConstraint(condition=Q(position__gte=0), name='refuge_links_position_ck'),
             models.CheckConstraint(condition=Q(url__iregex=r'^https?://') & Q(LessThanOrEqual(Length('url'), 2048)),
                                    name='refuge_links_url_ck'),
-            # Diferible: permet reordenar (intercanviar posicions) dins la mateixa transacció.
             models.UniqueConstraint(fields=['refuge', 'position'], name='refuge_links_refuge_position_uq',
                                     deferrable=models.Deferrable.DEFERRED),
         ]
 
 
 class RefugeMedia(models.Model):
-    """`refuges.refuge_media`: imatge o vídeo d'un refugi (la clau és la clau R2)."""
-
     key = models.TextField(primary_key=True)
     refuge = models.ForeignKey(
         Refuge, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='refuge_id',
@@ -179,11 +154,9 @@ class RefugeMedia(models.Model):
     thumb_key = models.TextField(null=True, blank=True)
     blurhash = models.CharField(max_length=100, null=True, blank=True)
     rights_confirmed_at = models.DateTimeField()
-    # Mitjà d'una experiència (substitueix `experiences.media_keys`); la FK real `ON DELETE CASCADE` és de `refuges.0002`.
     experience = models.ForeignKey(
         'experiences.Experience', null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False,
         db_index=False, db_column='experience_id', related_name='media')
-    # Pàgina web d'on ve la foto (només les importades per un admin); l'app hi enllaça amb una etiqueta.
     external_source_url = models.TextField(null=True, blank=True)
 
     class Meta:

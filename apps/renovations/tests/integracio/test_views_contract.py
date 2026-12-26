@@ -1,20 +1,3 @@
-"""
-Contracte HTTP dels endpoints de reformes a PostgreSQL (chunk 5), rol `app` + RLS reals. Mateixos codis i mateixa forma
-JSON que els endpoints de Firestore d'avui (`api/views/renovation_views.py`), amb les decisions del PO (PLAN.md):
-
-- `GET /renovations/` (actives: `fin_date >= avui de Madrid`), `POST /renovations/`;
-- `GET|PATCH|DELETE /renovations/{id}/`;
-- `POST /renovations/{id}/participants/`, `DELETE /renovations/{id}/participants/{uid}/`;
-- `GET /refuges/{id}/renovations/[?active_only=true]` (B1: la query es llegeix; per defecte, totes com avui).
-
-Forma d'una reforma: `{id, creator_uid ('unknown' si anònima), refuge_id, ini_date, fin_date ('YYYY-MM-DD'),
-description, materials_needed, participants_uids[, group_link]}`. **`group_link`** només hi és per al creador, els
-participants i els admins (clau omesa per a la resta); **`expelled_uids` no surt mai**.
-
-Codis: 400 validació `{error, details}` o creador que s'uneix; 401 anònim; 403 `profile_required`, no creador, expulsat,
-sense permís per treure; 404 reforma/refugi inexistent o id no UUID; 409 solapament (`error` conté «solapa» +
-`overlapping_renovation`) o ja participant; 500 `{error, error_id}` (vegeu `test_server_errors.py`).
-"""
 import uuid
 
 import pytest
@@ -51,8 +34,6 @@ def DELETE(client, path, uid=None):
 BAD_IDS = ['abc', '12345', 'a' * 40, '%00']
 
 
-# =============================================== autenticació i perfil ===============================================
-
 @pytest.fixture
 def one(world):
     world.rid = make_renovation(world.refuge, 'u1', participants=['u2'])
@@ -81,7 +62,6 @@ def test_anonim_401(client, one, idx):
 
 @pytest.mark.parametrize('idx', range(8))
 def test_sense_perfil_403_profile_required(client, one, idx):
-    """Gotcha 15: `HasProfile` darrere `IsAuthenticated`; un token vàlid sense fila a `users` rep `profile_required`."""
     method, path = _endpoints(one)[idx]
     resp = _call(client, method, path, 'sense-perfil', {})
     assert resp.status_code == 403 and resp.json()['error'] == PROFILE_REQUIRED
@@ -110,12 +90,9 @@ def test_les_vistes_porten_is_authenticated_i_has_profile_en_aquest_ordre():
 
 
 def test_un_usuari_bloquejat_pot_llegir_les_reformes_com_ara(client, one):
-    """Els permisos d'aquest domini són només `IsAuthenticated + HasProfile` (sense `IsNotBlocked`/`IsAgeConfirmed`)."""
     sql("UPDATE users.users SET is_blocked = true, blocked_reason = 'strikes', blocked_at = now() WHERE uid = 'u3'")
     assert GET(client, RENOVATIONS, 'u3').status_code == 200
 
-
-# =============================================== GET /renovations/ ===============================================
 
 def test_llista_buida(client, world):
     r = GET(client, RENOVATIONS, 'u3')
@@ -128,7 +105,7 @@ def test_llista_forma_per_a_un_alie_sense_enllac_ni_expulsats(client, world):
     data = GET(client, RENOVATIONS, 'u4').json()
     assert isinstance(data, list) and len(data) == 1
     item = data[0]
-    assert set(item) == BASE_KEYS                                     # cap `group_link` ni `expelled_uids`
+    assert set(item) == BASE_KEYS
     assert item == {'id': str(rid), 'creator_uid': 'u1', 'refuge_id': str(world.refuge.pk),
                     'ini_date': day(5).isoformat(), 'fin_date': day(9).isoformat(),
                     'description': 'Pintar la cabana', 'materials_needed': 'Fusta',
@@ -138,14 +115,13 @@ def test_llista_forma_per_a_un_alie_sense_enllac_ni_expulsats(client, world):
 def test_llista_nomes_actives_inclou_la_que_acaba_avui_i_ordena_per_inici(client, world):
     late = make_renovation(world.refuge, 'u1', ini=day(20), fin=day(22))
     ends_today = make_renovation(world.refuge2, 'u1', ini=day(-4), fin=day(0))
-    make_renovation(world.refuge, 'u1', ini=day(-20), fin=day(-1))                 # acabada ahir: fora
+    make_renovation(world.refuge, 'u1', ini=day(-20), fin=day(-1))
     soon = make_renovation(world.refuge, 'u1', ini=day(3), fin=day(4))
     ids = [r['id'] for r in GET(client, RENOVATIONS, 'u3').json()]
     assert ids == [str(ends_today), str(soon), str(late)]
 
 
 def test_llista_reforma_d_un_dia_apareix_a_les_actives(client, world):
-    """A1: abans una reforma d'un dia deixava la llista buida per a tothom."""
     make_renovation(world.refuge, 'u1', ini=day(3), fin=day(3))
     assert len(GET(client, RENOVATIONS, 'u3').json()) == 1
 
@@ -175,7 +151,7 @@ def test_llista_barreja_enllacos_nomes_de_les_reformes_on_s_es_participant(clien
 
 
 def test_llista_unknown_per_a_reforma_anonima(client, world):
-    make_renovation(world.refuge, None, ini=day(-1), fin=day(2))                    # en curs i sense creador
+    make_renovation(world.refuge, None, ini=day(-1), fin=day(2))
     item = GET(client, RENOVATIONS, 'u1').json()[0]
     assert item['creator_uid'] == 'unknown' and 'group_link' not in item
 
@@ -186,10 +162,7 @@ def test_llista_sense_paginacio(client, world):
     assert len(GET(client, RENOVATIONS, 'u3').json()) == 12
 
 
-# =============================================== GET /refuges/{id}/renovations/ ===============================================
-
 def test_refugi_per_defecte_retorna_totes_les_del_refugi_ordenades(client, world):
-    """B1 / comportament actual: sense `active_only` també surten les acabades."""
     past = make_renovation(world.refuge, 'u1', ini=day(-20), fin=day(-10))
     cur = make_renovation(world.refuge, 'u1', ini=day(2), fin=day(3))
     make_renovation(world.refuge2, 'u1', ini=day(2), fin=day(3))
@@ -230,8 +203,6 @@ def test_refugi_group_link_segons_l_usuari(client, world):
     assert 'group_link' not in GET(client, refuge_reno_url(world.refuge.pk), 'u3').json()[0]
 
 
-# =============================================== GET /renovations/{id}/ ===============================================
-
 def test_detall_forma_i_valors(client, world):
     rid = make_renovation(world.refuge, 'u1', ini=day(5), fin=day(9), participants=['u3', 'u2'])
     r = GET(client, reno_url(rid), 'u2')
@@ -266,8 +237,6 @@ def test_detall_inexistent_o_no_uuid_404(client, world, rid):
     assert r.status_code == 404 and 'error' in r.json()
 
 
-# =============================================== POST /renovations/ ===============================================
-
 def test_post_crea_reforma_201_amb_forma_i_bd(client, world):
     r = POST(client, RENOVATIONS, 'u1', new_body(world.refuge, materials_needed='Taulons'))
     assert r.status_code == 201, r.content
@@ -294,7 +263,6 @@ def test_post_el_creador_es_el_del_token_i_s_ignoren_camps_alienes(client, world
 
 
 def test_post_reforma_d_un_dia_201_i_surt_a_la_llista(client, world):
-    """Decisió del PO #1 (A1): `ini_date == fin_date` és vàlid."""
     body = new_body(world.refuge, ini_date=day(4).isoformat(), fin_date=day(4).isoformat())
     assert POST(client, RENOVATIONS, 'u1', body).status_code == 201
     assert len(GET(client, RENOVATIONS, 'u3').json()) == 1
@@ -350,7 +318,6 @@ def test_post_solapament_409_amb_la_reforma_en_conflicte(client, world, ini, fin
     assert r.status_code == 409
     data = r.json()
     assert 'solapa' in data['error'].lower() and data['overlapping_renovation']['id'] == str(other)
-    # La reforma en conflicte és d'una altra persona: ni l'enllaç ni els expulsats es filtren.
     assert set(data['overlapping_renovation']) == BASE_KEYS
     assert count_renovations() == 1
 
@@ -375,7 +342,6 @@ def test_post_mateixes_dates_a_un_altre_refugi_201(client, world):
 
 
 def test_post_solapament_que_la_comprovacio_previa_no_veu_tambe_es_409(client, world):
-    """Carrera entre dues creacions: l'`EXCLUDE` de la BD s'ha de traduir a 409 (no a 500)."""
     from unittest.mock import patch
     make_renovation(world.refuge, 'u2', ini=day(5), fin=day(9))
     with patch('apps.renovations.services.selectors.find_overlapping', return_value=None):
@@ -383,8 +349,6 @@ def test_post_solapament_que_la_comprovacio_previa_no_veu_tambe_es_409(client, w
     assert r.status_code == 409 and 'solapa' in r.json()['error'].lower()
     assert count_renovations() == 1
 
-
-# =============================================== PATCH /renovations/{id}/ ===============================================
 
 @pytest.fixture
 def mine(world):
@@ -501,8 +465,6 @@ def test_patch_inexistent_o_no_uuid_404(client, world, rid):
     assert PATCH(client, reno_url(rid), 'u1', {'description': 'x'}).status_code == 404
 
 
-# =============================================== DELETE /renovations/{id}/ ===============================================
-
 def test_delete_204_buit_i_cascada(client, mine):
     r = DELETE(client, reno_url(mine.rid), 'u1')
     assert r.status_code == 204 and r.content == b''
@@ -539,8 +501,6 @@ def test_delete_dues_vegades_la_segona_es_404(client, mine):
     assert DELETE(client, reno_url(mine.rid), 'u1').status_code == 204
     assert DELETE(client, reno_url(mine.rid), 'u1').status_code == 404
 
-
-# =============================================== POST /renovations/{id}/participants/ ===============================================
 
 @pytest.fixture
 def open_reno(world):
@@ -599,8 +559,6 @@ def test_unir_se_inexistent_o_no_uuid_404(client, world, rid):
     assert POST(client, reno_url(rid, 'participants'), 'u3').status_code == 404
 
 
-# =============================================== DELETE /renovations/{id}/participants/{uid}/ ===============================================
-
 @pytest.fixture
 def crew(world):
     world.rid = make_renovation(world.refuge, 'u1', participants=['u2', 'u3'])
@@ -611,7 +569,7 @@ def test_sortir_un_mateix_200_i_pot_tornar(client, crew):
     r = DELETE(client, reno_url(crew.rid, 'participants', 'u2'), 'u2')
     assert r.status_code == 200
     data = r.json()
-    assert data['participants_uids'] == ['u3'] and 'group_link' not in data           # ja no hi participa
+    assert data['participants_uids'] == ['u3'] and 'group_link' not in data
     assert participants_of(crew.rid) == ['u3'] and expelled_of(crew.rid) == []
     assert POST(client, reno_url(crew.rid, 'participants'), 'u2').status_code == 200
 
@@ -665,8 +623,6 @@ def test_expulsio_atomica_si_falla_la_inserció_a_expulsats_no_es_perd_el_partic
     assert r.status_code == 500 and set(r.json()) == {'error', 'error_id'}
     assert participants_of(crew.rid) == ['u2', 'u3'] and expelled_of(crew.rid) == []
 
-
-# =============================================== flux complet ===============================================
 
 def test_flux_crear_unir_expulsar_esborrar(client, world):
     created = POST(client, RENOVATIONS, 'u1', new_body(world.refuge))

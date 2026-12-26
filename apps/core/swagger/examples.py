@@ -1,9 +1,3 @@
-"""
-Exemples reutilitzables per a la documentació Swagger/OpenAPI
-"""
-
-# ========== EXEMPLES D'USUARIS ==========
-
 EXAMPLE_USER_BASIC = {
     'uid': 'uid_123abc',
     'username': 'joan_muntanyenc',
@@ -42,8 +36,6 @@ EXAMPLE_USER_UPDATED = {
     'num_renovated_refuges': 2,
     'created_at': '2024-06-15T09:20:00Z'
 }
-
-# ========== EXEMPLES DE REFUGIS ==========
 
 EXAMPLE_REFUGI_COLOMERS = {
     'id': 'refugi_colomers',
@@ -120,8 +112,6 @@ EXAMPLE_REFUGI_RESTANCA = {
     'condition': 2
 }
 
-# ========== EXEMPLES DE RENOVATIONS ==========
-
 EXAMPLE_RENOVATION_1 = {
     'id': 'renovation_1',
     'creator_uid': 'uid_abc123',
@@ -194,8 +184,6 @@ EXAMPLE_RENOVATION_PARTICIPANT_REMOVED = {
     'participants_uids': ['uid_zab234']
 }
 
-# ========== EXEMPLES DE REQUEST BODY ==========
-
 EXAMPLE_USER_CREATE_REQUEST = {
     'birth_date': '2000-05-17',
     'username': 'joan_muntanyenc',
@@ -207,8 +195,6 @@ EXAMPLE_USER_UPDATE_REQUEST = {
     'username': 'joan_muntanyenc_updated',
     'language': 'es'
 }
-
-# ========== EXEMPLES DE RESPOSTES COMPOSTES ==========
 
 EXAMPLE_REFUGI_SEARCH_RESPONSE = {
     'count': 2,
@@ -236,10 +222,6 @@ EXAMPLE_HEALTH_CHECK_UNHEALTHY = {
     'firebase': True,
     'database': False
 }
-
-# ========== EXEMPLES D'AVATAR ==========
-
-# ========== EXEMPLES DE MITJANS (forma MediaItem del contracte) ==========
 
 R2 = 'https://test.r2.cloudflarestorage.com/bucket'
 
@@ -288,13 +270,9 @@ EXAMPLE_MEDIA_ITEM_LEGACY = {
     'external_source_url': None,
 }
 
-# ========== EXEMPLES DE MITJANS (REFUGIS) ==========
-
 EXAMPLE_REFUGI_MEDIA_LIST = {
     'media': [EXAMPLE_MEDIA_ITEM_IMAGE, EXAMPLE_MEDIA_ITEM_VIDEO, EXAMPLE_MEDIA_ITEM_LEGACY]
 }
-
-# ========== EXEMPLES DE PUJADA DIRECTA (upload-intents) ==========
 
 EXAMPLE_UPLOAD_INTENT_REQUEST = {
     'target': 'refuge',
@@ -331,8 +309,6 @@ EXAMPLE_UPLOAD_CONFIRM_RESPONSE = {
     'uploaded': [EXAMPLE_MEDIA_ITEM_IMAGE],
     'failed': [{'upload_id': 'Vmlld1BvcnQ5ODc2NTQz', 'reason': 'invalid_type'}]
 }
-
-# ========== EXEMPLES DE DENÚNCIES I MODERACIÓ ==========
 
 EXAMPLE_MEDIA_REPORT_REQUEST = {
     'refuge_id': 'refugi_colomers',
@@ -477,8 +453,6 @@ EXAMPLE_AGE_CONFIRMATION_REQUEST = {
     'birth_date': '2000-05-17'
 }
 
-# ========== EXEMPLES DE PROPOSTES DE REFUGIS ==========
-
 EXAMPLE_REFUGE_PROPOSAL_RESPONSE = {
     'id': 'proposal_abc123',
     'refuge_id': None,
@@ -555,8 +529,6 @@ EXAMPLE_REFUGE_PROPOSALS_LIST = [
     }
 ]
 
-
-# ========== EXEMPLES DE DOUBTS I ANSWERS ==========
 
 EXAMPLE_ANSWER_DETAIL = {
     'id': 'answer_abc123',

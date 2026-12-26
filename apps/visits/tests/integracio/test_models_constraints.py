@@ -1,15 +1,3 @@
-"""
-Models de `apps/visits/models.py` (§2.10, §4.1, §6.3) i les seves restriccions, amb el rol `app`.
-
-Contracte de models:
-- `VisitParticipant`: `pk = CompositePrimaryKey('refuge', 'visit_date', 'user')` (sense `id`); `refuge` (FK a
-  `refuges.Refuge`, `db_column='refuge_id'`), `visit_date` (DateField), `user` (FK a `accounts.UserAccount`,
-  `db_column='user_uid'`), `num_visitors` (enter), `created_at` (`db_default=now()`);
-  `db_table = 'activity"."visit_participants'`.
-- `VisitTotal`: model `managed = False` de la vista `activity.refuge_visit_totals`, amb
-  `pk = CompositePrimaryKey('refuge', 'visit_date')` i `total_visitors`.
-- Totes les FK son `DO_NOTHING` amb `db_constraint=False` (les cascades son del DDL, §6.3).
-"""
 import uuid
 
 import pytest
@@ -43,7 +31,6 @@ def test_pk_composta_sense_id(VM, model, fields):
 
 
 def test_les_fk_son_do_nothing_sense_constraint_de_django(VM):
-    """§6.3: les cascades son del DDL, no de Django."""
     for model, field, column in ((VM.VisitParticipant, 'refuge', 'refuge_id'), (VM.VisitTotal, 'refuge', 'refuge_id'),
                                  (VM.VisitParticipant, 'user', 'user_uid')):
         f = model._meta.get_field(field)
@@ -100,15 +87,12 @@ def test_fk_inexistents_fallen_en_comprovar_les_fk():
             cur.execute('SET CONSTRAINTS ALL DEFERRED')
 
 
-# ---------- La vista de totals ----------
-
 def test_total_visitors_suma_num_visitors_de_tots_els_participants(VM):
     for u in ('u1', 'u2', 'u3'):
         make_user(u)
     r = make_refuge()
     vid = make_visit(r, day(1), {'u1': 3, 'u2': 2, 'u3': 4})
     assert total_of(vid) == 9
-    # un usuari qualsevol (que no hi participa) veu el total complet a traves del model de la vista
     with rls_context(uid='u1'):
         assert VM.VisitTotal.objects.get(pk=vid).total_visitors == 9
     with rls_context(uid='ningu'):
@@ -123,7 +107,6 @@ def test_sense_participants_no_hi_ha_fila_a_la_vista(VM):
 
 
 def test_la_vista_no_admet_escriptures_per_a_app():
-    """`app` nomes te `SELECT` a la vista (no es pot inserir/actualitzar)."""
     make_user('u1')
     r = make_refuge()
     vid = make_visit(r, day(1), {'u1': 1})
@@ -135,8 +118,6 @@ def test_la_vista_no_admet_escriptures_per_a_app():
                 sql(stmt, vid)
     assert total_of(vid) == 1
 
-
-# ---------- Cascades del DDL amb el rol app (sense que la RLS les talli) ----------
 
 def test_esborrar_el_refugi_cascadeja_les_visites():
     make_user('u1')
@@ -156,7 +137,7 @@ def test_esborrar_l_usuari_cascadeja_els_seus_participants_i_conserva_la_visita_
     assert total_of(vid) == 5
     with system_context():
         from apps.accounts.models import UserAccount
-        UserAccount.objects.filter(pk='u1').delete()                 # un sol DELETE; la BD fa la resta
+        UserAccount.objects.filter(pk='u1').delete()
     assert participant_rows(vid) == {'u2': 2}
-    assert total_of(vid) == 2                                        # M3: resta num_visitors (3), no 1
+    assert total_of(vid) == 2
     assert len(visit_rows()) == 1

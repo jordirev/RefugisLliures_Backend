@@ -1,4 +1,3 @@
-"""Seed d'`experiences`: dues valoracions d'un refugi (la mitjana la calcula el *trigger*) i una foto adjunta."""
 from datetime import date
 
 from django.db.models.functions import Now

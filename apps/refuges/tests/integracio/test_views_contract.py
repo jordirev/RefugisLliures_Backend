@@ -1,10 +1,3 @@
-"""
-Contracte HTTP del domini refugi contra Postgres real (rol `app`, RLS activa): `GET /api/refuges/`,
-`GET /api/refuges/{id}/`, `GET /api/refuges/{id}/media/` i `DELETE /api/refuges/{id}/media/{key}/`.
-
-La forma JSON és la d'avui (IDs string, `coord: {lat, long}`, `info_comp` com a enters 0/1…): el frontend no canvia.
-Les vistes viuen a `apps/refuges/views.py`; no hi ha cap accés a Firestore (el conftest el bloqueja).
-"""
 import uuid
 from datetime import timedelta
 
@@ -34,8 +27,6 @@ def refuge(RM):
         links=['https://www.refuges.info/a', 'https://example.org/b'])
 
 
-# ============ Detall ============
-
 def test_detall_anonim_forma_exacta(client, refuge):
     r = api_get(client, detail(refuge))
     assert r.status_code == 200
@@ -45,7 +36,7 @@ def test_detall_anonim_forma_exacta(client, refuge):
     assert data['name'] == 'Refugi de Colomers'
     assert data['coord'] == pytest.approx({'lat': 42.6321, 'long': 0.9984})
     assert (data['altitude'], data['places'], data['type']) == (2135, 12, 'fermée')
-    assert data['description'] == 'Un refugi' and 'remarque' not in data           # S-6: ja no s'emet
+    assert data['description'] == 'Un refugi' and 'remarque' not in data
     assert (data['region'], data['departement']) == ('Pirineus', 'Lleida')
     assert data['modified_at'] == '2024-05-17'
     assert data['links'] == ['https://www.refuges.info/a', 'https://example.org/b']
@@ -75,7 +66,6 @@ def test_detall_camps_nuls(client, RM):
 
 
 def test_detall_refugi_sense_fila_d_amenities_torna_tot_a_zero(client, RM):
-    """Invariant «tot refugi té amenities» no forçat per la BD: la lectura fa LEFT JOIN (§2.6)."""
     from django.contrib.gis.geos import Point
     from apps.refuges.tests.helpers import as_owner
     with as_owner():
@@ -106,7 +96,6 @@ def test_detall_anonim_no_veu_els_mitjans(client, refuge):
 
 
 def test_detall_visitors_nomes_admin(client, refuge):
-    """Decisió 5: `visitors` només per a admins. Fins al chunk 3 (`user_visited_refuges`) és sempre buit."""
     admin = api_get(client, detail(refuge), admin_claims()).json()
     assert admin['visitors'] == []
     normal = api_get(client, detail(refuge), user_claims('u1')).json()
@@ -149,8 +138,6 @@ def test_detall_no_filtra_dades_internes(client, refuge):
     assert body.count('Colomers') == 1, "l'àlies (surname) no s'emet: només el nom"
 
 
-# ============ Llista sense filtres: refuge_map ============
-
 def test_llista_sense_filtres_forma_i_ordre(client, RM):
     make_refuge(name='Zeta', lat=42.1, long=1.1, surname='Alias')
     make_refuge(name='Alfa', lat=42.2, long=1.2)
@@ -188,8 +175,6 @@ def test_llista_ignora_la_rls_d_altres_taules_i_veu_tots_els_punts(client, RM):
     assert api_get(client, URL).json()['count'] == 5
 
 
-# ============ Llista amb filtres: refugis complets ============
-
 def test_llista_amb_filtres_retorna_refugis_complets(client, refuge):
     d = api_get(client, URL + '?type=fermée').json()
     assert set(d) == {'count', 'results'} and d['count'] == 1
@@ -207,10 +192,9 @@ def test_llista_amb_filtres_autenticat_afegeix_images_metadata(client, refuge):
 
 
 def test_la_llista_nomes_porta_la_foto_mes_recent(client, refuge):
-    """Més recent = quan es va fer; sense aquesta data, o si és posterior a la pujada, quan es va pujar."""
     make_user('u1')
     empty = make_refuge(name='Sense fotos', type='fermée')
-    make_media(refuge, 'u1', key='k/antiga.webp', minutes=50, taken_at=T0 - timedelta(days=900))    # l'última pujada
+    make_media(refuge, 'u1', key='k/antiga.webp', minutes=50, taken_at=T0 - timedelta(days=900))
     make_media(refuge, 'u1', key='k/pujada.webp', minutes=10)
     make_media(refuge, 'u1', key='k/recent.webp', minutes=40, taken_at=T0 + timedelta(minutes=20))
     make_media(refuge, 'u1', key='k/futura.webp', minutes=5, taken_at=T0 + timedelta(days=900))
@@ -234,8 +218,6 @@ def test_parametres_invalids_400(client, RM, qs):
     assert body['error'] == 'Invalid query parameters' and 'details' in body
 
 
-# ============ Mitjans: GET /refuges/{id}/media/ ============
-
 def test_media_list_requereix_autenticacio(client, refuge):
     assert api_get(client, f'{detail(refuge)}media/').status_code == 401
 
@@ -248,7 +230,7 @@ def test_media_list_forma_i_ordre(client, refuge):
     r = api_get(client, f'{detail(refuge)}media/', user_claims('u2'))
     assert r.status_code == 200
     media = r.json()['media']
-    assert [m['key'] for m in media] == ['k/a.webp', 'k/b.webp', 'k/c.mp4']      # de més recent a més antic
+    assert [m['key'] for m in media] == ['k/a.webp', 'k/b.webp', 'k/c.mp4']
     assert all(set(m) == MEDIA_ITEM_KEYS for m in media)
     assert media[-1]['media_type'] == 'video'
 
@@ -272,8 +254,6 @@ def test_media_list_no_barreja_refugis(client, refuge, RM):
     keys = [m['key'] for m in api_get(client, f'{detail(refuge)}media/', user_claims('u1')).json()['media']]
     assert keys == ['k/mine.webp']
 
-
-# ============ Mitjans: DELETE /refuges/{id}/media/{key}/ ============
 
 def mkey(refuge, name='a.webp'):
     return f'refugis-lliures/{refuge.pk}/{name}'
@@ -312,7 +292,6 @@ def test_delete_media_anonim_401(client, refuge):
 
 
 def test_delete_media_inexistent(client, refuge):
-    """Comportament actual (`IsMediaUploader`): un no-admin rep 403 si el mitjà no existeix; un admin, 404."""
     key = mkey(refuge, 'fantasma.webp')
     assert api_delete(client, del_url(refuge, key), user_claims('u1')).status_code == 403
     r = api_delete(client, del_url(refuge, key), admin_claims())
@@ -320,7 +299,6 @@ def test_delete_media_inexistent(client, refuge):
 
 
 def test_delete_media_d_un_altre_refugi_no_funciona(client, refuge, RM):
-    """La clau és del refugi A; amb l'id del refugi B no s'esborra."""
     make_user('u1')
     other = make_refuge(name='B', lat=43)
     key = mkey(refuge)
@@ -339,7 +317,6 @@ def test_delete_media_amb_clau_amb_barres_i_punts(client, refuge, RM):
 
 
 def test_delete_media_r2_que_falla_no_deixa_la_fila_esborrada(client, refuge, RM):
-    """`R2MediaService.delete_file` retorna False (no llança): si l'objecte no s'esborra, la BD no es perd."""
     from unittest.mock import patch
     from apps.uploads.media.r2_media_service import R2MediaService
     make_user('u1')
@@ -353,10 +330,7 @@ def test_delete_media_r2_que_falla_no_deixa_la_fila_esborrada(client, refuge, RM
         assert RM.RefugeMedia.objects.filter(pk=key).exists()
 
 
-# ============ Cap accés a Firestore ni a la cache ============
-
 def test_el_domini_refugi_no_depen_de_firestore_ni_de_cache(client, refuge):
-    """Cap client de Firestore ni lectura/escriptura a la cache de Django: la lectura funciona igualment."""
     from unittest.mock import patch
     with patch('google.cloud.firestore.Client', side_effect=AssertionError('Firestore!')),             patch('django.core.cache.cache.get', side_effect=AssertionError('cache de dades')),             patch('django.core.cache.cache.set', side_effect=AssertionError('cache de dades')):
         assert api_get(client, detail(refuge)).status_code == 200

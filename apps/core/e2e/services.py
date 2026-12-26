@@ -1,4 +1,3 @@
-"""Serveis que necessiten els e2e, tots a 127.0.0.1. S'atura només el que s'ha engegat aquí."""
 import json
 import os
 import shutil
@@ -17,13 +16,12 @@ from .tokens import PROJECT
 
 AUTH_PORT, STORAGE_PORT, SERVER_PORT = 9099, 9010, 8020
 BUCKET = 'refugis-e2e'
-# El servidor i les comandes (`manage`) fan servir l'R2 simulat, mai el de debò
 STORAGE_ENV = {'R2_ACCESS_KEY_ID': 'e2e', 'R2_SECRET_ACCESS_KEY': 'e2e',
                'R2_ENDPOINT': f'http://127.0.0.1:{STORAGE_PORT}', 'R2_BUCKET_NAME': BUCKET}
 
 
 class ServiceError(Exception):
-    """Un servei no s'ha pogut engegar."""
+    pass
 
 
 def _listening(port):
@@ -54,7 +52,6 @@ def _executable(name):
 
 
 def _stop_tree(process):
-    """Atura el procés i els seus fills (`npx` i el `runserver` del launcher de Windows en tenen)."""
     if process.poll() is None:
         if os.name == 'nt':
             subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True, check=False)
@@ -64,8 +61,6 @@ def _stop_tree(process):
 
 
 class Stack:
-    """`with Stack(log_dir) as stack:` engega emulador, magatzem i servidor; en sortir ho atura tot."""
-
     def __init__(self, log_dir):
         self.log_dir = Path(log_dir)
         self.auth_host = f'127.0.0.1:{AUTH_PORT}'
@@ -94,7 +89,7 @@ class Stack:
         return process
 
     def _start_auth(self):
-        if _listening(AUTH_PORT):       # ja n'hi ha un d'engegat (arrencar-lo és el més lent): es reaprofita
+        if _listening(AUTH_PORT):
             return
         folder = tempfile.mkdtemp(prefix='refugis-e2e-')
         self._undo.append(lambda: shutil.rmtree(folder, ignore_errors=True))
@@ -107,7 +102,6 @@ class Stack:
         _wait(f'http://{self.auth_host}/', 300, 'El Firebase Auth Emulator', process)
 
     def _start_storage(self):
-        """S3 simulat (`moto`) en lloc de R2: buit a cada execució i sense credencials de debò."""
         endpoint = STORAGE_ENV['R2_ENDPOINT']
         process = self._spawn('r2', [sys.executable, '-m', 'moto.server', '-H', '127.0.0.1', '-p', str(STORAGE_PORT)])
         _wait(f'{endpoint}/moto-api/', 60, "L'R2 simulat", process)

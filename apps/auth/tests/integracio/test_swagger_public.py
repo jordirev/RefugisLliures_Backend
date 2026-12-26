@@ -1,4 +1,3 @@
-"""L'esquema de l'API és públic: el middleware no demana token a cap ruta de documentació."""
 import pytest
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integration]

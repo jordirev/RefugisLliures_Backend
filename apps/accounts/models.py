@@ -1,9 +1,3 @@
-"""
-Models de `accounts` (schema `users`): idiomes, usuari, perfil públic, avatar i llistes de preferits i visitats.
-
-Les FK són `DO_NOTHING` + `db_constraint=False`: la restricció real (amb `ON DELETE`) la crea la migració per
-`RunSQL` (§6.3). Les escriptures passen per la RLS del rol `app` (vegeu la migració).
-"""
 from django.db import models
 from django.db.models import F, Q, Value
 from django.db.models.functions import Length, Now, Trim
@@ -13,8 +7,6 @@ from apps.core.db_functions import TransactionNow
 
 
 class Language(models.Model):
-    """`users.languages`: catàleg obert dels idiomes (un idioma nou és un `INSERT` en una migració de dades)."""
-
     DEFAULT = 'en'
 
     code = models.CharField(max_length=8, primary_key=True)
@@ -30,9 +22,7 @@ class Language(models.Model):
 
 
 class UserAccount(models.Model):
-    """`users.users`: dades privades i minimitzades (sense email ni data de naixement)."""
-
-    uid = models.CharField(max_length=128, primary_key=True)          # UID de Firebase
+    uid = models.CharField(max_length=128, primary_key=True)
     language = models.ForeignKey(
         Language, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='language',
         db_default=Language.DEFAULT, related_name='+')
@@ -73,8 +63,6 @@ class UserAccount(models.Model):
 
 
 class UserPublicProfile(models.Model):
-    """`users.user_public_profiles`: 1-1 amb `users`, lectura oberta (nom d'usuari; l'avatar és a `UserAvatar`)."""
-
     user = models.OneToOneField(
         UserAccount, primary_key=True, on_delete=models.DO_NOTHING, db_constraint=False, db_column='uid',
         related_name='public_profile')
@@ -94,10 +82,7 @@ class UserPublicProfile(models.Model):
 
 
 class UserAvatar(models.Model):
-    """`users.user_avatars`: avatar (0..1 per usuari); la PK és la clau R2. Canviar-lo = `DELETE` + `INSERT`."""
-
     key = models.TextField(primary_key=True)
-    # FK + `UNIQUE` amb nom explícit (un `OneToOneField` crearia la unicitat amb un nom generat).
     user = models.ForeignKey(
         UserAccount, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='user_uid',
         related_name='+')
@@ -119,7 +104,7 @@ class UserAvatar(models.Model):
                 condition=(Q(width__isnull=True) | Q(width__gt=0)) & (Q(height__isnull=True) | Q(height__gt=0))
                 & (Q(size_bytes__isnull=True) | Q(size_bytes__gt=0)),
                 name='user_avatars_dims_ck'),
-            models.UniqueConstraint(fields=['user'], name='user_avatars_user_uq'),     # un avatar per usuari; índex de la FK
+            models.UniqueConstraint(fields=['user'], name='user_avatars_user_uq'),
             models.UniqueConstraint(fields=['thumb_key'], condition=Q(thumb_key__isnull=False),
                                     name='user_avatars_thumb_key_uq'),
         ]
@@ -129,15 +114,6 @@ class UserAvatar(models.Model):
 
 
 class _UserRefugeList(models.Model):
-    """
-    Base abstracta de les llistes d'un usuari (preferits i visitats): PK composta `(user_uid, refuge_id)`, sense `id`.
-
-    Afegir dues vegades és un `INSERT ... ON CONFLICT` (no una carrera): als preferits no fa res i als visitats es queda
-    la data de visita més recent (`services.add_visited`). `created_at` conserva l'ordre d'inserció
-    (decisió del PO, com l'`ArrayUnion` de Firestore). Les FK reals (`ON DELETE CASCADE`) i la RLS són a la migració per
-    `RunSQL` (§6.3).
-    """
-
     pk = models.CompositePrimaryKey('user', 'refuge')
     user = models.ForeignKey(
         UserAccount, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='user_uid',
@@ -155,24 +131,20 @@ class _UserRefugeList(models.Model):
 
 
 class FavouriteRefuge(_UserRefugeList):
-    """`users.user_favourite_refuges` (§2.3): privada (només el propi usuari)."""
-
     class Meta:
         db_table = 'users"."user_favourite_refuges'
         indexes = [
-            models.Index(fields=['user', '-created_at', 'refuge'], name='favourites_user_created_idx'),   # keyset
-            models.Index(fields=['refuge'], name='favourites_refuge_idx'),                                   # FK/cascada
+            models.Index(fields=['user', '-created_at', 'refuge'], name='favourites_user_created_idx'),
+            models.Index(fields=['refuge'], name='favourites_refuge_idx'),
         ]
 
 
 class VisitedRefuge(_UserRefugeList):
-    """`users.user_visited_refuges` (§2.4): font de veritat de «visitats» i de `refuge.visitors` (admins)."""
-
-    visited_on = models.DateField(null=True, blank=True)      # última visita coneguda; `created_at` és quan es marca
+    visited_on = models.DateField(null=True, blank=True)
 
     class Meta:
         db_table = 'users"."user_visited_refuges'
         indexes = [
-            models.Index(fields=['user', '-created_at', 'refuge'], name='visited_user_created_idx'),      # keyset
-            models.Index(fields=['refuge', 'user'], name='visited_refuge_user_idx'),                       # visitors + FK
+            models.Index(fields=['user', '-created_at', 'refuge'], name='visited_user_created_idx'),
+            models.Index(fields=['refuge', 'user'], name='visited_refuge_user_idx'),
         ]

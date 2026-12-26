@@ -1,6 +1,3 @@
-"""
-Tests de les operacions de R2MediaService (presigned PUT, head/get/put/copy/delete, claus UUID).
-"""
 import re
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
@@ -15,8 +12,6 @@ from apps.uploads.tests.media_helpers import fake_r2_service
 
 @pytest.fixture(autouse=True)
 def r2store():
-    """Sobreescriu l'autouse del conftest de l'app: aquí es proven el client real (URL prefirmada local, sense xarxa)
-    i els fakes de `fake_r2_service`."""
     yield None
 
 

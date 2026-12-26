@@ -1,4 +1,3 @@
-"""Rutes de `refuges`: s'inclouen des de `refugis_lliures/urls.py` sota `refuges/` (mateixos paths i `name=` d'abans)."""
 from django.urls import path
 
 from . import views

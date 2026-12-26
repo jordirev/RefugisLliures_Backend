@@ -1,11 +1,3 @@
-"""
-Tests e2e amb un servidor real: `python manage.py e2e visits` (docs/guides/e2e.md).
-
-Carrega les seeds, engega els serveis (`apps.core.e2e.services`), executa els `tests/e2e/` de les apps, ho esborra tot
-i comprova que la base de dades ha quedat com estava. Amb `--serve` no executa cap test: deixa l'API engegada amb les
-dades de prova fins que es prem Ctrl+C. Mentrestant, amb les variables que escriu, `pytest apps/visits/tests/e2e`
-executa els e2e sense tornar-ho a engegar tot.
-"""
 import os
 import subprocess
 import sys
@@ -21,7 +13,6 @@ from apps.core import seeding
 from apps.core.e2e.services import ServiceError, Stack
 from apps.core.seeding.base import DB
 
-# `user.deleted` no desa cap identificador (RGPD): l'únic que la relaciona amb els tests és quan s'ha escrit.
 _DELETE_ANONYMOUS_AUDIT = """DELETE FROM audit.audit_logs WHERE action = 'user.deleted' AND created_at >= %s
 AND actor_uid IS NULL AND subject_uid IS NULL AND target_id IS NULL"""
 

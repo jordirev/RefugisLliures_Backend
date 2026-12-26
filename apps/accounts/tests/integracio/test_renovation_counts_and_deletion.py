@@ -1,16 +1,3 @@
-"""
-Reformes dins `accounts` (chunk 5): comptador `num_renovated_refuges` del perfil propi (U1, D19, §4) i esborrat d'usuari
-(`DELETE /users/{uid}/`, §8.4, D21). Rol `app` + RLS reals.
-
-Contracte:
-- `apps.accounts.selectors.get_profile_counts(uid)` retorna `{'num_shared_experiences': int, 'num_renovated_refuges':
-  int}`; `num_renovated_refuges` són les reformes creades + les reformes on l'usuari és participant (passades i vigents;
-  els expulsats no compten).
-- `delete_user(uid)` fa, dins la mateixa transacció que `DELETE users.users` (el compte de Firebase va després, D42): esborra les
-  reformes vigents del creador (`fin_date >= avui de Madrid`; cascada a participants, expulsats i enllaç); les passades
-  queden anònimes per la FK `SET NULL` i el *trigger* esborra l'enllaç; les seves participacions i expulsions
-  s'esborren per cascada. Si falla el `DELETE`, es desfà tot (reformes incloses).
-"""
 import pytest
 
 from apps.accounts.tests.helpers import (
@@ -38,17 +25,15 @@ def own_profile(client, uid):
     return resp.json()
 
 
-# =============================================== num_renovated_refuges ===============================================
-
 def test_zero_sense_reformes(client, world):
     assert own_profile(client, 'u1')['num_renovated_refuges'] == 0
 
 
 def test_compta_creades_mes_unides_incloses_les_passades(client, world):
-    make_renovation(world.r1, 'u1', ini=day(2), fin=day(4))                                  # creada vigent
-    make_renovation(world.r2, 'u1', ini=day(-20), fin=day(-10))                             # creada passada
-    make_renovation(world.r3, 'u2', ini=day(2), fin=day(4), participants=['u1'])            # unida
-    make_renovation(world.r4, 'u2', ini=day(-9), fin=day(-5), participants=['u1'])          # unida passada
+    make_renovation(world.r1, 'u1', ini=day(2), fin=day(4))
+    make_renovation(world.r2, 'u1', ini=day(-20), fin=day(-10))
+    make_renovation(world.r3, 'u2', ini=day(2), fin=day(4), participants=['u1'])
+    make_renovation(world.r4, 'u2', ini=day(-9), fin=day(-5), participants=['u1'])
     assert own_profile(client, 'u1')['num_renovated_refuges'] == 4
     assert own_profile(client, 'u2')['num_renovated_refuges'] == 2
 
@@ -74,12 +59,12 @@ def test_el_flux_http_actualitza_el_comptador(client, world):
     assert own_profile(client, 'u1')['num_renovated_refuges'] == 1
     assert api_post(client, reno_url(rid, 'participants'), user_claims('u2'), None).status_code == 200
     assert own_profile(client, 'u2')['num_renovated_refuges'] == 1
-    assert delete(client, reno_url(rid, 'participants', 'u2'), user_claims('u2')).status_code == 200      # surt
+    assert delete(client, reno_url(rid, 'participants', 'u2'), user_claims('u2')).status_code == 200
     assert own_profile(client, 'u2')['num_renovated_refuges'] == 0
     assert api_post(client, reno_url(rid, 'participants'), user_claims('u3'), None).status_code == 200
-    assert delete(client, reno_url(rid, 'participants', 'u3'), user_claims('u1')).status_code == 200      # expulsat
+    assert delete(client, reno_url(rid, 'participants', 'u3'), user_claims('u1')).status_code == 200
     assert own_profile(client, 'u3')['num_renovated_refuges'] == 0
-    assert delete(client, reno_url(rid), user_claims('u1')).status_code == 204                            # esborrada
+    assert delete(client, reno_url(rid), user_claims('u1')).status_code == 204
     assert own_profile(client, 'u1')['num_renovated_refuges'] == 0
 
 
@@ -106,7 +91,6 @@ def test_selector_get_profile_counts_directe(world):
 
 
 def test_comptador_amb_pressupost_de_consultes_constant(client, world):
-    """Cap N+1 ni consulta extra per reforma: el recompte de consultes no depèn de quantes en té l'usuari."""
     results = []
     for n in (1, 12):
         for i in range(n):
@@ -119,14 +103,8 @@ def test_comptador_amb_pressupost_de_consultes_constant(client, world):
     assert results[0] == results[1] and results[0] <= 3, results
 
 
-# =============================================== esborrat d'usuari ===============================================
-
-
-
 @pytest.fixture
 def scene(world):
-    """`u1` crea una vigent (amb participant i expulsat), una que acaba avui, i una de passada (amb participant i
-    expulsat); participa a una vigent d'`u2` i està expulsat d'una altra d'`u2`. `u3` participa a la passada d'`u1`."""
     s = world
     s.current = make_renovation(s.r1, 'u1', ini=day(2), fin=day(6), participants=['u2'], expelled=['u4'])
     s.ends_today = make_renovation(s.r2, 'u1', ini=day(-3), fin=day(0), participants=['u3'])
@@ -140,11 +118,9 @@ def scene(world):
 def test_delete_esborra_les_vigents_i_anonimitza_les_passades(client, scene):
     resp = api_delete(client, url('u1'), user_claims('u1'))
     assert resp.status_code == 204 and resp.content == b''
-    # Vigents (inclosa la que acaba avui): fora, amb tot el que penja (participants, expulsats, enllaç).
     for rid in (scene.current, scene.ends_today):
         assert renovation_row(rid) is None, rid
         assert (participants_of(rid), expelled_of(rid), link_of(rid)) == ([], [], None)
-    # Passada: anònima, sense enllaç, i es conserven els altres participants i expulsats.
     row = renovation_row(scene.past)
     assert row is not None and row['creator_uid'] is None
     assert link_of(scene.past) is None
@@ -154,7 +130,7 @@ def test_delete_esborra_les_vigents_i_anonimitza_les_passades(client, scene):
 
 def test_delete_treu_les_participacions_i_expulsions_de_l_usuari_a_reformes_alienes(client, scene):
     api_delete(client, url('u1'), user_claims('u1'))
-    assert participants_of(scene.other) == ['u3']                      # u1 fora; u3 es queda
+    assert participants_of(scene.other) == ['u3']
     assert expelled_of(scene.other2) == [] and participants_of(scene.other2) == ['u3']
     assert renovation_row(scene.other)['creator_uid'] == 'u2' and renovation_row(scene.other2)['creator_uid'] == 'u2'
     assert link_of(scene.other) == LINK and link_of(scene.other2) == LINK
@@ -170,7 +146,6 @@ def test_delete_la_reforma_passada_anonima_surt_a_l_api_com_unknown_sense_enllac
 def test_delete_el_comptador_dels_altres_es_actualitza(client, scene):
     assert api_get(client, url('u3'), user_claims('u3')).json()['num_renovated_refuges'] == 4
     api_delete(client, url('u1'), user_claims('u1'))
-    # u3 conserva: la passada (ara anònima), l'`other` i l'`other2`; ha perdut la que acabava avui (esborrada).
     assert api_get(client, url('u3'), user_claims('u3')).json()['num_renovated_refuges'] == 3
 
 
@@ -186,7 +161,6 @@ def test_delete_d_un_usuari_sense_reformes_204(client, world):
 
 
 def test_delete_si_firebase_falla_500_i_les_reformes_ja_estan_tractades(client, scene, firebase_accounts):
-    """D42: Firebase va DESPRÉS del commit; si falla, 500 però les dades ja són fora (vigents esborrades, passades anònimes)."""
     firebase_accounts.delete_user.side_effect = RuntimeError('firebase caigut')
     resp = api_delete(client, url('u1'), user_claims('u1'))
     assert resp.status_code == 500 and set(resp.json()) == {'error', 'error_id'}
@@ -197,7 +171,6 @@ def test_delete_si_firebase_falla_500_i_les_reformes_ja_estan_tractades(client, 
 
 
 def test_delete_les_reformes_es_desfan_si_falla_el_delete_dels_passos_de_postgres(client, scene):
-    """Si falla qualsevol sentència de reformes, 500 i res no es perd (un sol savepoint)."""
     from django.db import DatabaseError, connection
 
     def boom(execute, sql_, params, many, context):
@@ -213,7 +186,7 @@ def test_delete_les_reformes_es_desfan_si_falla_el_delete_dels_passos_de_postgre
 
 @pytest.mark.parametrize('claims', [user_claims('u2'), admin_claims('adm')])
 def test_delete_d_un_altre_403_i_no_toca_les_reformes(client, scene, claims):
-    if user_row(claims['uid']) is None:                               # `u2` ja existeix al fixture `world`
+    if user_row(claims['uid']) is None:
         make_user(claims['uid'])
     assert api_delete(client, url('u1'), claims).status_code == 403
     discard_rollback()
@@ -227,15 +200,12 @@ def test_delete_idempotent_les_reformes_no_deixen_files_orfes(client, scene):
     assert sql("SELECT count(*) FROM activity.renovations WHERE creator_uid = 'u1'")[0][0] == 0
     assert sql("SELECT count(*) FROM activity.renovation_participants WHERE user_uid = 'u1'")[0][0] == 0
     assert sql("SELECT count(*) FROM activity.renovation_expelled WHERE user_uid = 'u1'")[0][0] == 0
-    # Cap enllaç de reformes anònimes (privacitat): les anònimes no en tenen.
     assert sql("SELECT count(*) FROM activity.renovation_group_links l JOIN activity.renovations r "
                "ON r.id = l.renovation_id WHERE r.creator_uid IS NULL")[0][0] == 0
-    # Queden la passada (anònima) i les dues d'`u2` (`other`, `other2`); les dues vigents d'`u1` s'han esborrat.
     assert count_all('activity.renovations') == 3
 
 
 def test_delete_les_vigents_s_esborren_amb_el_dia_de_madrid(client, world):
-    """La vigència és `fin_date >= avui de Madrid` (`get_madrid_today`), mai `CURRENT_DATE` (sessió en UTC)."""
     today_ends = make_renovation(world.r1, 'u1', ini=day(-2), fin=day(0))
     yesterday_ends = make_renovation(world.r2, 'u1', ini=day(-5), fin=day(-1))
     api_delete(client, url('u1'), user_claims('u1'))

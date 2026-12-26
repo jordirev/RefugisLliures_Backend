@@ -1,7 +1,6 @@
-"""Middleware comú a tota l'API."""
 from django.http import JsonResponse
 
-MAX_BODY_BYTES = 1024 * 1024        # cap petició JSON vàlida arriba a 300 KB; els fitxers van directes a R2
+MAX_BODY_BYTES = 1024 * 1024
 
 
 class RequestBodyLimitMiddleware:

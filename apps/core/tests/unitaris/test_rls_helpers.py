@@ -1,4 +1,3 @@
-"""Helper de polítiques RLS (macros {U}/{ADM}/{SYS}) — SQL pur, sense BD."""
 import pytest
 
 pytestmark = [pytest.mark.unit, pytest.mark.rls]
@@ -44,11 +43,11 @@ def test_create_policy_sql_validacions():
     with pytest.raises(ValueError):
         create_policy_sql('p', 'users.t', 'TRUNCATE', using='true')
     with pytest.raises(ValueError):
-        create_policy_sql('p', 'users.t', 'INSERT', using='true')          # INSERT no admet USING
+        create_policy_sql('p', 'users.t', 'INSERT', using='true')
     with pytest.raises(ValueError):
-        create_policy_sql('p', 'users.t', 'SELECT', with_check='true')     # SELECT no admet WITH CHECK
+        create_policy_sql('p', 'users.t', 'SELECT', with_check='true')
     with pytest.raises(ValueError):
-        create_policy_sql('p', 'users.t', 'SELECT')                        # cal alguna expressió
+        create_policy_sql('p', 'users.t', 'SELECT')
 
 
 @pytest.mark.parametrize('nom', ['x; DROP TABLE a', 'a b', '', "n'x"])

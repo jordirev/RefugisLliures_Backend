@@ -1,23 +1,3 @@
-"""
-Selectors i services de `apps.proposals` (chunk 8). Contracte proposat pels tests (l'implementador pot renomenar-lo
-justificant-ho). Les vistes hi accedeixen com a `selectors.x(...)` / `services.x(...)` (mòdul) perquè els tests de 500
-puguin fer `patch('apps.proposals.services.x')`.
-
-selectors (lectures; sense cache; la RLS filtra: propi o admin)
-- `list_proposals(*, status=None, refuge_id=None, creator_uid=None) -> list[RefugeProposal]`
-      1 consulta, `(created_at DESC, id DESC)`; `refuge_id` no UUID -> `[]`
-
-services (escriptures; excepcions de domini, cap tupla; s'executen dins `rls_context` de l'actor)
-- excepcions: `RefugeNotFound` (update/delete d'un refugi inexistent), `ProposalNotFound`, `ProposalAlreadyReviewed`
-  (amb `.status`), `LinkAlreadyUsed` (un enllaç del payload ja és d'un altre refugi: PK de `refuge_links`, R12)
-- `create_proposal(*, creator_uid, action, refuge_id=None, payload=None, comment=None) -> RefugeProposal`
-- `approve_proposal(*, proposal_id, reviewer_uid) -> None`      una sola `transaction.atomic()`
-- `reject_proposal(*, proposal_id, reviewer_uid, reason=None) -> None`
-
-Semàntica (idèntica a l'actual, §2.18): `modified_at` = data (Madrid) de **creació** de la proposta; d'`info_comp` i
-`links`, un `update` només aplica el que canvia respecte de la foto (`refuge_snapshot`); `coord` -> Point(long, lat); `condition`
-**reinicia** la mitjana (`c = valor`, `n = 1`, `condition_reset_at = now()`; ja no és una mitjana nova com avui).
-"""
 import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
 
@@ -59,7 +39,6 @@ def refuge(world):
 
 @pytest.fixture
 def full_refuge(world):
-    """Refugi amb totes les dades, mitjana de condició (1,5 de 3 vots) i enllaços."""
     return make_refuge(name='Refugi de Colomers', lat=42.6321, long=0.9984, surname='Colomers', altitude=2135,
                        places=12, type='fermée', description='Un refugi', region='Pirineus', departement='Lleida',
                        modified_at='2024-05-17', condition=1.5, num_contributed_conditions=3,
@@ -68,17 +47,13 @@ def full_refuge(world):
 
 
 def seen(refuge):
-    """La foto que desa l'API en crear una proposta, pel que fa a serveis i enllaços: el refugi tal com és ara."""
     state = refuge_state(refuge.pk)
     return snapshot_of(refuge, info_comp={f: int(v) for f, v in state['amenities'].items()}, links=state['links'])
 
 
 def flags(*on, **changes):
-    """Un `info_comp` sencer, com el que envia l'app."""
     return {**{f: int(f in on) for f in INFO_COMP_FIELDS}, **changes}
 
-
-# =================================== selectors ===================================
 
 def test_list_ordre_i_filtres(selectors, world):
     r1, r2 = world
@@ -130,8 +105,6 @@ def test_list_1_consulta(selectors, world):
     assert q.count == 1, q.queries
 
 
-# =================================== create_proposal ===================================
-
 def test_create_guarda_payload_sense_foto_ni_refugi(services, world):
     payload = new_payload()
     with user('u1'):
@@ -150,14 +123,14 @@ def test_create_update_desa_la_foto_del_refugi_en_forma_d_api(services, full_ref
                                      payload={'places': 45})
     row = proposal_row(str(p.pk))
     snap = row['refuge_snapshot']
-    assert set(snap) == SNAPSHOT_KEYS                                  # sense visitors, images_metadata, surname ni remarque
+    assert set(snap) == SNAPSHOT_KEYS
     assert row['refuge_id'] == str(full_refuge.pk) and row['payload'] == {'places': 45}
     assert snap['id'] == str(full_refuge.pk) and snap['name'] == 'Refugi de Colomers'
     assert snap['coord'] == pytest.approx({'lat': 42.6321, 'long': 0.9984})
     assert (snap['altitude'], snap['places'], snap['type'], snap['description']) == (2135, 12, 'fermée', 'Un refugi')
     assert (snap['region'], snap['departement'], snap['modified_at']) == ('Pirineus', 'Lleida', '2024-05-17')
     assert snap['links'] == ['https://a.test/1', 'https://a.test/2']
-    assert snap['condition'] == 2                                       # round(1,5) half-to-even, com l'API
+    assert snap['condition'] == 2
     assert set(snap['info_comp']) == set(INFO_COMP_FIELDS)
     assert all(type(v) is int for v in snap['info_comp'].values())
     assert (snap['info_comp']['eau'], snap['info_comp']['poele'], snap['info_comp']['lits'],
@@ -172,7 +145,6 @@ def test_create_delete_sense_payload_i_amb_foto(services, refuge):
 
 
 def test_la_foto_d_un_refugi_amb_tots_els_camps_al_maxim_hi_cap(services, world):
-    """Cap refugi construït amb propostes vàlides pot superar els 64 KiB de `refuge_proposals_size_ck` (D39)."""
     from apps.proposals import serializers as s
     links = [f'https://a.test/{i}/'.ljust(s.URL_MAX_LENGTH, 'x') for i in range(s.MAX_LINKS)]
     payload = new_payload(name='🏔' * 255, region='🏔' * 255, departement='🏔' * 255, links=links,
@@ -206,7 +178,6 @@ def test_create_d_un_refugi_inexistent_o_id_invalid(services, world, action, rid
 
 
 def test_create_d_un_refugi_proper_i_amb_nom_semblant_llanca_possible_duplicates(services, refuge):
-    """Decisió del PO (27/10): <= 500 m i nom semblant -> `PossibleDuplicates` (409 a l'API); no es crea res."""
     with pytest.raises(services.PossibleDuplicates) as info:
         with user('u1'):
             services.create_proposal(creator_uid='u1', action='create',
@@ -222,8 +193,6 @@ def test_create_com_a_un_altre_usuari_es_rebutjat_per_la_rls(services, world):
     assert proposal_ids() == set()
 
 
-# =================================== approve: create ===================================
-
 def test_approve_create_crea_refugi_amenities_i_enllacos(services, world):
     pid = make_proposal(payload=new_payload(description='Al costat del llac', region='Pirineus', departement='Lleida',
                                             links=['https://a.test/x', 'https://a.test/y']),
@@ -233,7 +202,7 @@ def test_approve_create_crea_refugi_amenities_i_enllacos(services, world):
     assert uuid7_ok(rid)
     s = refuge_state(rid)
     assert (s['name'], s['type'], s['altitude'], s['places']) == ('Refugi Nou', 'non gardé', 1800, 15)
-    assert (s['long'], s['lat']) == pytest.approx((1.234, 42.567))               # Point(long, lat)
+    assert (s['long'], s['lat']) == pytest.approx((1.234, 42.567))
     assert (s['description'], s['region'], s['departement']) == ('Al costat del llac', 'Pirineus', 'Lleida')
     assert s['modified_at'].isoformat() == '2025-03-04'
     assert s['surname'] is None and s['condition'] is None and s['n'] == 0 and s['condition_reset_at'] is None
@@ -243,7 +212,7 @@ def test_approve_create_crea_refugi_amenities_i_enllacos(services, world):
     assert (row['status'], row['reviewer_uid'], row['refuge_id']) == ('approved', 'adm', rid)
     assert row['rejection_reason'] is None and abs(timezone.now() - row['reviewed_at']) < timedelta(minutes=1)
     assert row['payload'] == new_payload(description='Al costat del llac', region='Pirineus', departement='Lleida',
-                                         links=['https://a.test/x', 'https://a.test/y'])      # el payload no es toca
+                                         links=['https://a.test/x', 'https://a.test/y'])
 
 
 def test_approve_create_minim_usa_els_valors_per_defecte(services, world):
@@ -251,12 +220,12 @@ def test_approve_create_minim_usa_els_valors_per_defecte(services, world):
     approve(services, pid)
     s = refuge_state(new_refuge_id(pid))
     assert (s['type'], s['description'], s['altitude'], s['places'], s['region']) == ('non gardé', '', None, None, None)
-    assert s['amenities'] == {f: False for f in INFO_COMP_FIELDS} and s['links'] == []   # la fila d'amenities hi és sempre
+    assert s['amenities'] == {f: False for f in INFO_COMP_FIELDS} and s['links'] == []
 
 
 def test_approve_create_modified_at_es_la_data_de_madrid_de_la_creacio_no_la_d_aprovacio(services, world):
-    late = make_proposal(created_at=datetime(2025, 3, 4, 23, 30, tzinfo=dt_timezone.utc))        # 00:30 del 5 a Madrid
-    early = make_proposal(created_at=datetime(2025, 3, 4, 22, 30, tzinfo=dt_timezone.utc), minutes=1)   # 23:30 del 4
+    late = make_proposal(created_at=datetime(2025, 3, 4, 23, 30, tzinfo=dt_timezone.utc))
+    early = make_proposal(created_at=datetime(2025, 3, 4, 22, 30, tzinfo=dt_timezone.utc), minutes=1)
     approve(services, late)
     approve(services, early)
     assert refuge_state(new_refuge_id(late))['modified_at'].isoformat() == '2025-03-05'
@@ -289,7 +258,7 @@ def test_approve_create_el_nou_refugi_es_veu_a_l_api_i_te_uuid_v7(services, worl
     assert detail['name'] == 'Cabana del Mirador' and detail['id'] == rid and detail['links'] == ['https://a.test/mirador']
     assert detail['coord'] == pytest.approx({'lat': 42.567, 'long': 1.234})
     assert detail['info_comp']['cheminee'] == 1 and detail['info_comp']['poele'] == 0
-    assert detail['modified_at'] == '2025-01-01'                                       # data de creació de la proposta
+    assert detail['modified_at'] == '2025-01-01'
     found = api_get(client, '/api/refuges/?name=Mirador', user_claims('u1')).json()
     assert [r['id'] for r in found['results']] == [rid]
 
@@ -304,8 +273,6 @@ def test_approve_create_amb_enllac_ja_usat_per_un_altre_refugi_es_desfa_tot(serv
     assert row['status'] == 'pending' and row['refuge_id'] is None and len(refuge_ids()) == n
     assert sql("SELECT count(*) FROM refuges.refuge_links WHERE url = 'https://a.test/ok'") == [(0,)]
 
-
-# =================================== approve: update ===================================
 
 def test_approve_update_nomes_toca_els_camps_enviats(services, full_refuge):
     pid = make_proposal('update', refuge=full_refuge, payload={'places': 45},
@@ -340,14 +307,14 @@ def test_approve_update_amb_null_buida_el_camp(services, full_refuge):
     approve(services, pid)
     s = refuge_state(full_refuge.pk)
     assert (s['altitude'], s['places'], s['region'], s['departement']) == (None, None, None, None)
-    assert s['description'] == ''                                       # NOT NULL a la BD: mai `null` (§2.5)
+    assert s['description'] == ''
 
 
 def test_approve_update_amb_regio_buida_la_desa_com_a_null(services, full_refuge):
     pid = make_proposal('update', refuge=full_refuge, payload={'region': '', 'departement': ''})
     approve(services, pid)
     s = refuge_state(full_refuge.pk)
-    assert (s['region'], s['departement']) == (None, None)               # decisió 15 del disseny
+    assert (s['region'], s['departement']) == (None, None)
 
 
 def test_approve_update_info_comp_deixa_els_12_indicadors_com_els_proposa_l_autor(services, full_refuge):
@@ -364,11 +331,10 @@ def test_approve_update_amb_info_comp_buit_ho_posa_tot_a_fals(services, full_ref
 
 
 def test_approve_update_no_desfa_els_serveis_que_ha_canviat_una_altra_proposta(services, full_refuge):
-    """La Marta proposa afegir llenya quan no hi constava latrina; mentre espera, se n'aprova una altra que n'hi posa."""
     old = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge), minutes=0,
                         payload={'info_comp': flags('eau', 'poele', 'lits', 'bois')})
     new = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge), minutes=5,
-                        payload={'info_comp': flags('eau', 'lits', 'latrines')})           # +latrines, -poele
+                        payload={'info_comp': flags('eau', 'lits', 'latrines')})
     approve(services, new)
     approve(services, old)
     assert {f for f, on in refuge_state(full_refuge.pk)['amenities'].items() if on} == {'eau', 'lits', 'latrines', 'bois'}
@@ -427,7 +393,6 @@ def test_approve_update_links_buits_esborra_els_enllacos(services, full_refuge):
 
 
 def test_approve_update_no_desfa_els_enllacos_que_ha_canviat_una_altra_proposta(services, full_refuge):
-    """Entremig, una altra proposta treu el 2 i afegeix el nou: cap de les dues coses es desfà."""
     old = make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
                         payload={'links': ['https://a.test/meu', 'https://a.test/1', 'https://a.test/2']})
     approve(services, make_proposal('update', refuge=full_refuge, snapshot=seen(full_refuge),
@@ -447,7 +412,6 @@ def test_approve_update_dues_propostes_que_afegeixen_i_treuen_el_mateix_enllac(s
 
 
 def test_approve_update_no_passa_mai_del_maxim_d_enllacos(services, full_refuge):
-    """Un refugi amb més enllaços dels que accepta una proposta ja no es podria tornar a editar."""
     from apps.proposals.serializers import MAX_LINKS
     foto = seen(full_refuge)
     mine, other = ([f'https://a.test/{who}{i}' for i in range(MAX_LINKS - 2)] for who in ('meu', 'altre'))
@@ -472,7 +436,7 @@ def test_approve_update_amb_condition_reinicia_la_mitjana(services, full_refuge,
     pid = make_proposal('update', refuge=full_refuge, payload={'condition': value})
     approve(services, pid)
     s = refuge_state(full_refuge.pk)
-    assert s['condition'] == float(value) and s['n'] == 1                 # no (1,5*3 + v)/4 com abans
+    assert s['condition'] == float(value) and s['n'] == 1
     assert abs(timezone.now() - s['condition_reset_at']) < timedelta(minutes=1)
 
 
@@ -494,8 +458,6 @@ def test_approve_update_no_canvia_l_id_ni_la_data_de_creacio_del_refugi(services
     approve(services, make_proposal('update', refuge=refuge, payload={'name': 'x'}))
     assert sql('SELECT id, created_at FROM refuges.refuges WHERE id = %s', [refuge.pk]) == before
 
-
-# =================================== approve: delete ===================================
 
 def test_approve_delete_esborra_refugi_serveis_i_enllacos(services, full_refuge):
     pid = make_proposal('delete', refuge=full_refuge)
@@ -523,7 +485,6 @@ def test_approve_delete_rebutja_primer_les_altres_pendents_del_refugi(services, 
         assert row['status'] == 'rejected' and row['rejection_reason'] == DELETED_REASON, pid
         assert row['reviewer_uid'] is None and row['reviewed_at'] is not None and row['refuge_id'] is None
     assert proposal_row(target)['status'] == 'approved'
-    # no toca ni les d'altres refugis, ni les creacions, ni les ja resoltes (que només perden el refuge_id)
     assert proposal_row(elsewhere)['status'] == 'pending' and proposal_row(elsewhere)['refuge_id'] == str(r2.pk)
     assert proposal_row(creation)['status'] == 'pending'
     assert proposal_row(done_approved)['status'] == 'approved' and proposal_row(done_approved)['refuge_id'] is None
@@ -546,8 +507,6 @@ def test_approve_delete_no_toca_la_mitjana_ni_els_altres_refugis(services, world
     approve(services, make_proposal('delete', refuge=r1))
     assert refuge_state(r2.pk) is not None and refuge_ids() == {str(r2.pk)}
 
-
-# =================================== approve: errors i estat ===================================
 
 @pytest.mark.parametrize('status,expected', [('approved', 'approved'), ('rejected', 'rejected')])
 def test_approve_d_una_proposta_ja_resolta_no_fa_res(services, world, status, expected):
@@ -583,15 +542,13 @@ def test_approve_per_part_d_un_usuari_normal_no_canvia_res(services, world):
     assert proposal_row(pid)['status'] == 'pending' and len(refuge_ids()) == n
 
 
-# =================================== reject ===================================
-
 def test_reject_amb_motiu(services, refuge):
     pid = make_proposal('update', refuge=refuge)
     reject(services, pid, 'Cal més evidència')
     row = proposal_row(pid)
     assert (row['status'], row['reviewer_uid'], row['rejection_reason']) == ('rejected', 'adm', 'Cal més evidència')
     assert abs(timezone.now() - row['reviewed_at']) < timedelta(minutes=1)
-    assert refuge_state(refuge.pk)['places'] == 10                          # no s'aplica res
+    assert refuge_state(refuge.pk)['places'] == 10
 
 
 @pytest.mark.parametrize('reason', [None, ''])

@@ -1,10 +1,3 @@
-"""
-Vistes de `accounts`: usuaris i les seves llistes de preferits/visitats (PostgreSQL).
-
-Les vistes només validen l'entrada, criden els `selectors` (lectures) o els `services` (escriptures) i serialitzen.
-El context de RLS (`app.uid`, `app.is_admin`) el fixa el hook de `apps/core/rls_hook.py` abans dels permisos.
-Tot endpoint autenticat llevat de `POST /users/` exigeix `HasProfile` (403 `profile_required`).
-"""
 import logging
 
 from django.db import transaction
@@ -80,7 +73,6 @@ ERR_LIST_PRESIGN = 'Error en generar la URL de la imatge'
 
 
 def _own_profile_response(user, uid, http_status=status.HTTP_200_OK):
-    """Perfil propi serialitzat (comptadors SQL i URL prefirmada de l'avatar)."""
     try:
         counts = selectors.get_profile_counts(uid)
     except Exception as exc:
@@ -92,7 +84,6 @@ def _own_profile_response(user, uid, http_status=status.HTTP_200_OK):
 
 
 def _fetch_own_profile(uid):
-    """`(user, None)` o `(None, Response)` amb l'error."""
     try:
         user = selectors.get_own_profile(uid)
     except Exception as exc:
@@ -102,10 +93,7 @@ def _fetch_own_profile(uid):
     return user, None
 
 
-# ========== /users/ ==========
-
 class UsersCollectionAPIView(APIView):
-    """POST /api/users/: crea l'usuari amb l'UID del token (l'únic endpoint autenticat sense `HasProfile`)."""
     permission_classes = [IsAuthenticated]
 
     @swagger_auto_schema(
@@ -151,7 +139,6 @@ class UsersCollectionAPIView(APIView):
                             status=status.HTTP_401_UNAUTHORIZED)
         except Exception as exc:
             return server_error(ERR_CREATE, exc, logger=logger)
-        # Usuari nou: sense llistes, fotos ni activitat (no cal consultar els comptadors).
         zero = {'num_shared_experiences': 0, 'num_renovated_refuges': 0}
         try:
             return Response(own_profile_to_dict(user, zero, r2_media_service.presign),
@@ -160,18 +147,8 @@ class UsersCollectionAPIView(APIView):
             return server_error(ERR_PRESIGN, exc, logger=logger)
 
 
-# ========== /users/{uid}/ ==========
-
 @method_decorator(transaction.non_atomic_requests, name='dispatch')
 class UserDetailAPIView(APIView):
-    """
-    GET (perfil propi complet o públic d'un altre), PATCH i DELETE (només el mateix usuari) de `/api/users/{uid}/`.
-
-    La vista és `non_atomic_requests` (D42): el DELETE ha de comprometre les dades abans de cridar Firebase Auth i
-    `delete_user` obre la seva pròpia transacció i context de RLS. GET i PATCH segueixen en una transacció (la del
-    `dispatch`), de manera que el hook de RLS i els permisos funcionen igual que amb `ATOMIC_REQUESTS`.
-    """
-
     def dispatch(self, request, *args, **kwargs):
         if request.method == 'DELETE':
             return super().dispatch(request, *args, **kwargs)
@@ -179,14 +156,13 @@ class UserDetailAPIView(APIView):
             return super().dispatch(request, *args, **kwargs)
 
     def skip_rls_hook(self, request):
-        """El DELETE no té transacció de petició: `delete_user` fixa el seu propi context de RLS (vegeu `apps/core/rls_hook.py`)."""
         return request.method == 'DELETE'
 
     def get_permissions(self):
         if self.request.method == 'GET':
             return [IsAuthenticated(), HasProfile()]
         if self.request.method == 'DELETE':
-            return [IsAuthenticated(), IsSameUser()]       # idempotent: sense perfil també es pot acabar l'esborrat
+            return [IsAuthenticated(), IsSameUser()]
         return [IsAuthenticated(), HasProfile(), IsSameUser()]
 
     @swagger_auto_schema(
@@ -260,15 +236,12 @@ class UserDetailAPIView(APIView):
         except services.ProtectedAccount:
             return Response(coded_error('protected_account', PROTECTED_ACCOUNT_MESSAGE),
                             status=status.HTTP_403_FORBIDDEN)
-        except Exception as exc:                    # inclou `UserDeletionError`: el detall només va al log
+        except Exception as exc:
             return server_error(ERR_DELETE_USER, exc, logger=logger)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-# ========== /users/{uid}/avatar/ ==========
-
 class UserAvatarAPIView(APIView):
-    """DELETE /api/users/{uid}/avatar/ (l'avatar es puja amb `POST /api/media/upload-intents/` + confirm)."""
     permission_classes = [IsAuthenticated, HasProfile, IsSameUser]
 
     @swagger_auto_schema(
@@ -290,10 +263,7 @@ class UserAvatarAPIView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-# ========== /users/{uid}/age-confirmation/ ==========
-
 class UserAgeConfirmationAPIView(APIView):
-    """PATCH /api/users/{uid}/age-confirmation/: només es desa `age_confirmed_at` i `age_threshold`."""
     permission_classes = [IsAuthenticated, HasProfile, IsSameUser]
 
     @swagger_auto_schema(
@@ -327,17 +297,13 @@ class UserAgeConfirmationAPIView(APIView):
         return error or _own_profile_response(user, uid)
 
 
-# ========== /users/{uid}/favorite-refuges/ i /users/{uid}/visited-refuges/ ==========
-
 class _RefugeListAPIView(APIView):
-    """GET (llista) i POST (afegeix, idempotent) d'una llista de refugis de l'usuari; només el propi usuari."""
     permission_classes = [IsAuthenticated, HasProfile, IsSameUser]
-    kind = None            # 'favourite' | 'visited'
-    add = None             # nom de la funció de `services`
+    kind = None
+    add = None
     body_serializer = RefugeIdSerializer
 
     def _extra(self, row):
-        """Camps propis de la llista, a més del resum del refugi."""
         return {}
 
     def _list(self, request, uid):
@@ -425,7 +391,6 @@ class UserVisitedRefugesAPIView(_RefugeListAPIView):
 
 
 class _RefugeListDetailAPIView(APIView):
-    """DELETE d'un refugi de la llista: 204 idempotent; refugi inexistent o ID invàlid, 404 (D23)."""
     permission_classes = [IsAuthenticated, HasProfile, IsSameUser]
     remove = None
 

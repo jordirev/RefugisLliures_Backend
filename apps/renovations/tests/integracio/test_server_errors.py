@@ -1,10 +1,3 @@
-"""
-Errors 500 de les vistes de reformes (chunk 5; gotcha 14): cos `{error, error_id}`, missatge específic del punt que ha
-fallat, `error_id` coincident amb el del log (amb la traça) i cap text d'excepció a la resposta.
-
-La fallada s'injecta amb `connection.execute_wrapper`, de manera que els tests no depenen de com el servei fa l'accés a
-la BD: qualsevol sentència del tipus indicat sobre les taules de reformes llança una excepció amb text «secret».
-"""
 import logging
 
 import pytest
@@ -21,7 +14,6 @@ SECRET = 'SELECT secret FROM host=db.neon.tech bucket=prod-bucket'
 
 
 def failing(prefix, table, exc=DatabaseError):
-    """Wrapper que fa fallar les sentències `prefix ...` que mencionen `table`."""
     def wrapper(execute, sql, params, many, context):
         text = sql if isinstance(sql, str) else str(sql)
         if text.lstrip().upper().startswith(prefix) and table in text:
@@ -94,7 +86,6 @@ def test_sortir_amb_error(client, scene, caplog):
 
 
 def test_els_errors_de_domini_no_son_500(client, scene):
-    """Control: 404/403/409 no passen pel camí d'`error_id`."""
     assert api_get(client, reno_url(scene.rid), user_claims('u3')).status_code == 200
     r = api_post(client, reno_url(scene.rid, 'participants'), user_claims('u2'), None)
     assert r.status_code == 409 and 'error_id' not in r.json()

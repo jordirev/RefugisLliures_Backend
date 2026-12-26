@@ -1,7 +1,3 @@
-"""
-Utilitats d'edat. La data de naixement només s'usa en memòria per calcular l'edat:
-MAI es desa ni es registra als logs (minimització, art. 5.1.c RGPD).
-"""
 from datetime import date, datetime
 from typing import Optional, Union
 
@@ -17,7 +13,6 @@ def _to_date(value: Union[date, datetime, str]) -> date:
 
 
 def is_old_enough(birth_date: Union[date, datetime, str], threshold: int, today: Optional[date] = None) -> bool:
-    """Té com a mínim `threshold` anys complerts a data d'avui (zona Europe/Madrid)."""
     born = _to_date(birth_date)
     today = today or get_madrid_today()
     age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))

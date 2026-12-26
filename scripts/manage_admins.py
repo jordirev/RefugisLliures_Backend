@@ -1,24 +1,15 @@
 #!/usr/bin/env python3
-"""
-Script per gestionar administradors del sistema mitjançant Custom Claims de Firebase
-"""
 import sys
 import os
 import django
 
-# Configurar Django
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'refugis_lliures.settings')
 django.setup()
 
 from firebase_admin import auth
 
-# `django.setup()` ja ha inicialitzat Firebase Admin (`FirebaseAuthConfig.ready()`) amb FIREBASE_SERVICE_ACCOUNT_KEY:
-# `PRODUCTION=true python scripts/manage_admins.py ...` usa el service account de `env/.env.production`.
-
-
 def add_admin(uid):
-    """Afegeix permisos d'administrador a un usuari"""
     try:
         user = auth.get_user(uid)
     except auth.UserNotFoundError:
@@ -28,8 +19,6 @@ def add_admin(uid):
         print(f"✗ Error: {str(e)}")
         return False
 
-    # Tot endpoint autenticat exigeix perfil (403 `profile_required`): primer es crea la fila de `users` + perfil
-    # públic (idempotent; no trepitja un perfil existent) i només després el claim, perquè cap admin quedi sense perfil.
     try:
         from apps.accounts import services
         from apps.core.rls import system_context
@@ -54,17 +43,14 @@ def add_admin(uid):
 
 
 def remove_admin(uid):
-    """Elimina permisos d'administrador d'un usuari"""
     try:
         user = auth.get_user(uid)
         current_claims = user.custom_claims or {}
         
-        # Eliminar rol admin (assignar role 'user' o eliminar el claim)
         if 'role' in current_claims:
             del current_claims['role']
         auth.set_custom_user_claims(uid, current_claims)
         try:
-            # Després de treure el claim: l'API rebutja els tokens d'admin emesos abans d'aquest moment
             auth.revoke_refresh_tokens(uid)
         except Exception as e:
             print(f"✗ Rol retirat, però les sessions continuen obertes (fins a 1 h) ({type(e).__name__}); "
@@ -83,7 +69,6 @@ def remove_admin(uid):
 
 
 def check_admin(uid):
-    """Comprova si un usuari és administrador"""
     try:
         user = auth.get_user(uid)
         claims = user.custom_claims or {}
@@ -103,7 +88,6 @@ def check_admin(uid):
 
 
 def list_users():
-    """Llista tots els usuaris amb els seus rols"""
     try:
         page = auth.list_users()
         users_info = []
@@ -119,14 +103,12 @@ def list_users():
                 })
             page = page.get_next_page()
         
-        # Imprimir taula
         print(f"\n{'UID':<30} {'Email':<35} {'Admin':<10}")
         print("-" * 80)
         for user_info in users_info:
             admin_status = '✓ Sí' if user_info['admin'] else '✗ No'
             print(f"{user_info['uid']:<30} {user_info['email']:<35} {admin_status:<10}")
         
-        # Resum
         total = len(users_info)
         admins = sum(1 for u in users_info if u['admin'])
         print(f"\nTotal usuaris: {total}")
@@ -142,7 +124,6 @@ ACTIONS = {'add': add_admin, 'remove': remove_admin, 'check': check_admin}
 
 
 def main():
-    """Funció principal"""
     if len(sys.argv) < 2:
         print("Gestió d'Administradors - Refugis Lliures")
         print("\nÚs:")

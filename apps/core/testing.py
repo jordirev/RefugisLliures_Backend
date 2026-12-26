@@ -1,6 +1,3 @@
-"""Ajudes de test compartides pels tests (`apps/*/tests`)."""
-
-
 def fetch_all(conn, sql, params=None):
     with conn.cursor() as cur:
         cur.execute(sql, params)

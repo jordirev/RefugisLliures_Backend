@@ -1,13 +1,3 @@
-"""
-Denúncies de textos (experiències, dubtes i respostes) a la mateixa taula que les de mitjans
-(docs/design/postgres-schema.md §2.20-§2.21): `content_type`, `content_id`, `content_text` i `removed_text`, i
-`media_key` només per als mitjans. Les files que hi ha queden amb `content_type = 'media'`.
-
-En esborrar un usuari, el *trigger* també esborra les denúncies dels seus textos, que en porten una còpia. Les
-`legal_hold` es conserven, com les dels mitjans, però les descartades sense el text: no era cap infracció.
-
-La reversa falla en veu alta si hi ha cap denúncia de text (no té `media_key`): cal decidir a mà què se'n fa.
-"""
 from django.db import migrations, models
 
 from apps.core.migration_utils import PostgresRunSQL

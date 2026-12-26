@@ -1,16 +1,3 @@
-"""
-Ajudes de test del domini pujades (chunk 7): intents (`moderation.upload_intents`) i confirmació.
-
-Reutilitza les dels chunks 2 i 3. Els models de producció (`apps.uploads`) encara no existeixen quan s'escriuen els
-tests: s'importen de manera mandrosa (`upload_models()`).
-
-- Les files d'`upload_intents` es creen amb SQL pla (rol `app` dins `system_context()`), de manera que els fixtures no
-  depenguin dels noms dels models ni dels services.
-- R2 és un client boto3 fals amb un diccionari com a bucket (`R2Store`): les URL prefirmades són deterministes, el
-  `head_object`/`get_object`/`put_object`/`delete_object(s)`/`copy_object` operen sobre el diccionari. S'injecta
-  parchejant `apps.uploads.media.r2_media_service.get_r2_client` (les factories `get_refugi_media_service()` /
-  `get_user_avatar_service()` creen una instància nova a cada crida: totes comparteixen el mateix client).
-"""
 import importlib
 import io
 import uuid
@@ -37,7 +24,6 @@ INTENT_COLS = ('id', 'user_uid', 'target', 'content_type', 'size', 'quarantine_k
 
 
 def make_user(uid='u1', username='', **fields):
-    """Usuari amb l'edat confirmada (les pujades exigeixen `IsAgeConfirmed`); es pot sobreescriure."""
     fields.setdefault('age_confirmed_at', at())
     fields.setdefault('age_threshold', 16)
     return _make_user(uid, username, **fields)
@@ -47,10 +33,7 @@ def upload_models():
     return importlib.import_module('apps.uploads.models')
 
 
-# ---------- Imatges reals en memòria ----------
-
 def make_jpeg_with_gps(size=(3000, 2000), orientation=6, color=(120, 30, 200)) -> bytes:
-    """JPEG amb càmera, orientació, data de presa i coordenades GPS a l'EXIF."""
     img = Image.new('RGB', size, color)
     exif = Image.Exif()
     exif[0x010F] = 'Canon'
@@ -70,22 +53,17 @@ def make_png(size=(800, 600)) -> bytes:
     return buf.getvalue()
 
 
-# ---------- R2 fals ----------
-
 def fake_get_url(key, expiration):
-    """Substitut de `presigned_get_url`: sense data de signatura, perquè dues respostes iguals ho siguin sempre."""
     return f'https://r2.test/{key}?op=get_object&exp={expiration}'
 
 
 class R2Store:
-    """Bucket en memòria + client boto3 fals. `store` és `{key: bytes}`; `puts`/`deletes` registren el que es fa."""
-
     def __init__(self):
         from botocore.exceptions import ClientError
         self.store = {}
         self.deletes = []
         self.puts = []
-        self.fail_put_for = ()                       # claus (sufix) a les quals `put_object` ha de fallar
+        self.fail_put_for = ()
         client = MagicMock()
         self.client = client
 
@@ -143,13 +121,9 @@ class R2Store:
         return sorted(k for k in self.store if k.startswith(prefix))
 
 
-# ---------- Intents (SQL pla) ----------
-
 def make_intent(uid, target='refuge', refuge=None, experience_id=None, content_type='image/jpeg', size=1000,
                 status='pending', result_key=None, failure_reason=None, created_ago=None, expires_in=None,
                 intent_id=None):
-    """Insereix un intent i en retorna l'id (`str`). `created_ago`/`expires_in` són `timedelta` respecte de `now()`
-    (per defecte creat ara i caduca d'aquí a un dia)."""
     intent_id = intent_id or str(uuid.uuid4())
     refuge_id = getattr(refuge, 'pk', refuge)
     created = created_ago if created_ago is not None else timedelta(0)
@@ -198,7 +172,6 @@ def intent_body(target='refuge', refuge=None, experience_id=None, files=None, ri
 
 
 def refuge_media_rows(refuge=None):
-    """`[dict]` de `refuges.refuge_media` (ordenats per clau)."""
     cols = ('key', 'refuge_id', 'creator_uid', 'experience_id', 'media_type', 'content_type', 'status', 'width',
             'height', 'size_bytes', 'thumb_key', 'blurhash', 'rights_confirmed_at', 'taken_at', 'uploaded_at')
     where, params = ('WHERE refuge_id = %s', [getattr(refuge, 'pk', refuge)]) if refuge is not None else ('', [])

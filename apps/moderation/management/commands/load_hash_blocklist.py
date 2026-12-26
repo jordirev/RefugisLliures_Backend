@@ -1,15 +1,3 @@
-"""
-Càrrega de la llista de hashes prohibits (CSAM) des d'un CSV (decisió del PO, 28/10; docs/design/postgres-schema.md §2.22).
-
-    python manage.py load_hash_blocklist <fitxer.csv> [--database migrator]
-
-La taula és il·legible per a `app`: s'escriu amb el rol propietari (`migrator`). Format: capçalera `sha256,phash,category,
-source`; `sha256` (64 hexadecimals) i/o `phash` (1–16 hexadecimals de 64 bits; es desa com a enter amb signe), `category`
-`csam`|`other` (buida = `csam`) i `source` obligatori (≤ 100). **Tot o res**: qualsevol fila invàlida és un `CommandError`
-amb el número de línia i no s'escriu res. **Idempotent**: una entrada ja present (mateix `sha256`, o mateix `phash` sense
-`sha256`) no es duplica; si el `sha256` hi era sense `phash` i ara en porta, es completa. Accepta BOM i salts de
-línia CRLF (Excel).
-"""
 import csv
 import re
 from typing import List, Optional, Tuple
@@ -28,7 +16,7 @@ _INSERT_SHA_SQL = (
     'INSERT INTO moderation.moderation_hash_blocklist (sha256, phash, category, source) VALUES (%s, %s::bigint, %s, %s) '
     'ON CONFLICT (sha256) WHERE sha256 IS NOT NULL DO UPDATE SET phash = excluded.phash '
     'WHERE moderation_hash_blocklist.phash IS NULL AND excluded.phash IS NOT NULL '
-    'RETURNING xmax = 0')                    # cert: fila nova; fals: completada amb el phash; cap fila: ja hi era
+    'RETURNING xmax = 0')
 _INSERT_PHASH_SQL = (
     'INSERT INTO moderation.moderation_hash_blocklist (phash, category, source) '
     'SELECT %s::bigint, %s::varchar, %s::varchar WHERE NOT EXISTS (SELECT 1 FROM moderation.moderation_hash_blocklist '
@@ -61,7 +49,6 @@ def _parse_row(row: List[str], line: int) -> Entry:
 
 
 def read_entries(path: str) -> List[Entry]:
-    """Llegeix i valida tot el fitxer (sense tocar la BD)."""
     try:
         handle = open(path, encoding='utf-8-sig', newline='')
     except OSError as exc:
@@ -75,7 +62,7 @@ def read_entries(path: str) -> List[Entry]:
                 raise CommandError(f'La capçalera ha de ser: {",".join(HEADER)}')
             for row in reader:
                 if not any(cell.strip() for cell in row):
-                    continue                                    # línia en blanc
+                    continue
                 entries.append(_parse_row(row, reader.line_num))
         except csv.Error as exc:
             raise CommandError(f'línia {reader.line_num}: CSV no vàlid ({exc})') from None

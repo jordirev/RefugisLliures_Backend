@@ -1,13 +1,3 @@
-"""
-RLS de `moderation.upload_intents` amb el rol `app` (§2.19, §7.5): anònim, propi, aliè, admin i sistema.
-
-- `SELECT`: només el propietari o el sistema (l'admin NO veu els intents dels altres: són privats).
-- `INSERT`: `user_uid = {U}` i `status = 'pending'` (i, si hi ha `experience_id`, l'experiència és meva o sóc admin), o
-  sistema. Ningú pot inserir en nom d'un altre.
-- `UPDATE` (marcar confirmat/fallat): el propietari o el sistema; no es pot traspassar a un altre usuari.
-- `DELETE`: només el sistema (job de purga).
-Un `INSERT` denegat per la RLS llança error; un `SELECT`/`UPDATE`/`DELETE` denegat afecta 0 files.
-"""
 import pytest
 from django.db import DatabaseError, connection, transaction
 
@@ -57,8 +47,6 @@ def _insert_avatar(ctx, uid, key):
     _run(ctx, INSERT.format(extra='', marks=''), [uid, 'avatar', key])
 
 
-# =================================== SELECT ===================================
-
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_select_dels_intents_d_u1(world, ctx):
     make_intent('u1', 'avatar')
@@ -80,8 +68,6 @@ def test_select_sense_cap_context_no_veu_res(world):
         cur.execute('SELECT count(*) FROM moderation.upload_intents')
         assert cur.fetchone() == (0,)
 
-
-# =================================== INSERT ===================================
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_insert_amb_user_uid_u1(world, ctx):
@@ -133,7 +119,7 @@ def test_l_admin_pot_crear_un_intent_propi_sobre_l_experiencia_d_un_altre(world)
 def test_insert_sobre_una_experiencia_inexistent_es_denegat(world):
     import uuid
     q = INSERT.format(extra='refuge_id, experience_id, ', marks='%s, %s, ')
-    make_intent('u1', 'avatar')                                                 # la taula ha d'existir
+    make_intent('u1', 'avatar')
     _denied(lambda: _run('own', q, ['u1', 'experience', 'quarantine/x', world.pk, str(uuid.uuid4())]))
     assert len(intent_ids()) == 1
 
@@ -145,8 +131,6 @@ def test_insert_sense_context_es_denegat_fail_closed(world):
             cur.execute(INSERT.format(extra='', marks=''), ['u1', 'avatar', 'quarantine/x'])
     _denied(go)
 
-
-# =================================== UPDATE ===================================
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_update_per_marcar_confirmat(world, ctx):
@@ -169,8 +153,6 @@ def test_no_es_pot_traspassar_un_intent_a_un_altre_usuari(world):
     assert intent_row(i)['user_uid'] == 'u1'
 
 
-# =================================== DELETE ===================================
-
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_delete_nomes_el_sistema(world, ctx):
     i = make_intent('u1', 'avatar')
@@ -184,8 +166,6 @@ def test_no_hi_ha_truncate(world, ctx):
     make_intent('u1', 'avatar')
     _denied(lambda: _run(ctx, 'TRUNCATE moderation.upload_intents'))
 
-
-# =================================== cascades amb el rol app ===================================
 
 def test_esborrar_l_usuari_amb_el_rol_app_cascadeja_els_seus_intents_sense_que_la_rls_ho_talli(world):
     make_intent('u1', 'avatar')

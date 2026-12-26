@@ -1,13 +1,3 @@
-"""
-Pressupost de consultes del chunk 4 (§5.3, recepta 6): cap N+1. El recompte exclou `set_config`/punts de desat
-(`QueryCounter`) i inclou la lectura d'`users` de `HasProfile` (una per peticio).
-
-Pressupost (maxim) i constancia: el recompte **no pot dependre** del nombre de visites ni de participants.
-    GET /refuges/{id}/visits/   <= 3 (permis + existencia del refugi + visites amb total/is_visitor/num_visitors)
-    GET /users/{uid}/visits/    <= 2 (permis + visites)         [B5: amb index, sense recorrer la taula]
-    POST / PATCH / DELETE       <= 7
-    process_yesterday_visits    <= 8 i constant (set-based, recepta 9)
-"""
 import pytest
 
 from apps.core.rls import rls_context
@@ -20,7 +10,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, py
 
 
 def populate(n_visits, n_users):
-    """`n_visits` visites futures al refugi i a cadascuna `n_users` participants (+ `me`)."""
     make_user('me')
     users = [f'p{i}' for i in range(n_users)]
     for u in users:
@@ -69,10 +58,6 @@ def test_get_visites_de_l_usuari_constant_i_com_a_molt_2(client):
 
 
 def test_el_total_mai_s_enllaca_amb_un_join_a_la_vista():
-    """
-    Un `JOIN` amb `refuge_visit_totals` (`GROUP BY`) obliga Postgres a agregar tots els participants (5 s amb 1 M de
-    files). Els filtres han d'arribar a la vista, directes o per una subconsulta correlacionada, i aixi usa la PK.
-    """
     r = populate(1, 1)
     for read in (lambda s: s.list_refuge_visits(r.pk, 'me'), lambda s: s.list_user_visits('me')):
         with rls_context(uid='me'), QueryCounter() as q:

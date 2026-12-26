@@ -1,19 +1,3 @@
-"""
-Serializers de `apps.proposals.serializers` (chunk 8). Contracte dels noms:
-`CreateProposalSerializer`, `RejectProposalSerializer`, `ProposalSerializer`.
-
-Es conserven les regles i els missatges d'avui (`RefugeProposalCreateSerializer`): obligatorietats per acció, llista blanca
-de camps (`ALLOWED_REFUGE_FIELDS` **sense `remarque`**, S-6) i d'`info_comp`, camps prohibits, rangs. Novetats del
-disseny (§2.18, `GOTCHAS` #5: serializer i `CHECK` apliquen les mateixes regles):
-
-- `comment` <= 4000 i `reason` <= 2000;
-- `info_comp` només 0/1; `type` validat contra el catàleg `refuges.refuge_types` (1 consulta);
-- el payload es desa **només amb les claus enviades** (en un `update`, «absent» i `null` són coses diferents) i amb els
-  tipus coercits (M9: `"1200"` -> `1200`); cap valor per defecte injectat (un `links=[]` per defecte esborraria els enllaços);
-- límits que el `CHECK`/les columnes ja imposen i que, sense el serializer, donarien un 500 en aprovar: nom, regió i
-  departament <= 255, `places` <= 2**31-1, latitud/longitud en rang i fora de (0, 0), enllaços únics dins el payload i
-  <= 2048 bytes, payload < 64 KiB. (PREGUNTA a l'orquestrador: aquests límits són nous respecte d'avui.)
-"""
 import pytest
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.serializers, pytest.mark.integration,
@@ -41,7 +25,6 @@ def errors_of(data):
 
 
 def payload_error(data):
-    """Missatge d'error del payload: DRF envolta els errors del `validate()` en una llista (com sempre)."""
     error = errors_of(data)['payload']
     return str(error[0]) if isinstance(error, list) and len(error) == 1 else str(error)
 
@@ -53,8 +36,6 @@ def create(**payload):
 def update(**payload):
     return {'action': 'update', 'refuge_id': REFUGE, 'payload': payload}
 
-
-# =================================== regles per acció ===================================
 
 def test_create_valid_complet():
     ok, s = check({'action': 'create', 'comment': 'c', 'payload': {
@@ -103,8 +84,6 @@ def test_no_es_pot_proposar_com_a_payload_un_no_diccionari():
         assert 'payload' in errors_of({'action': 'create', 'payload': bad})
 
 
-# =================================== llista blanca ===================================
-
 def test_camps_desconeguts_missatge_exacte():
     msg = payload_error(create(foo=1))
     assert msg == f'Camps no permesos al payload: foo. Camps permesos: {FIELDS_MSG}'
@@ -124,8 +103,6 @@ def test_info_comp_amb_clau_desconeguda():
 def test_info_comp_nomes_admet_0_i_1(value):
     assert 'payload' in errors_of(create(info_comp={'eau': value}))
 
-
-# =================================== valors ===================================
 
 @pytest.mark.parametrize('payload', [
     {'altitude': -1}, {'altitude': 8849}, {'altitude': 'alt'}, {'places': -1}, {'places': 2 ** 31},
@@ -163,8 +140,8 @@ def test_type_es_valida_contra_el_cataleg_de_la_bd():
 
 @pytest.mark.parametrize('field,ok,too_big', [
     ('description', 'x' * 20_000, 'x' * 20_001),
-    ('description', 'é' * 10_000, 'é' * 10_001),                                          # bytes, no caràcters
-    ('links', ['https://a.org/' + 'é' * 1017], ['https://a.org/' + 'é' * 1018]),          # 2048 i 2050 bytes
+    ('description', 'é' * 10_000, 'é' * 10_001),
+    ('links', ['https://a.org/' + 'é' * 1017], ['https://a.org/' + 'é' * 1018]),
     ('links', [f'https://a.org/{i}' for i in range(10)], [f'https://a.org/{i}' for i in range(11)]),
 ], ids=['descripcio-ascii', 'descripcio-utf8', 'enllac-utf8', 'nombre-d-enllacos'])
 def test_els_limits_de_mida_son_en_bytes_i_es_comproven_abans_d_arribar_a_la_bd(field, ok, too_big):
@@ -179,20 +156,16 @@ def test_un_substitut_solt_es_un_error_de_validacio_no_un_500(field, value):
     assert field in errors_of(update(**{field: value}))['payload']
 
 
-# =================================== comment ===================================
-
 def test_comment_fins_a_4000():
     for ok_comment in (None, '', 'x' * 4000):
         assert check({**create(), 'comment': ok_comment})[0]
     assert 'comment' in errors_of({**create(), 'comment': 'x' * 4001})
 
 
-# =================================== payload desat ===================================
-
 def test_el_payload_validat_nomes_porta_les_claus_enviades():
     ok, s = check(update(places=45))
     assert ok
-    assert s.validated_data['payload'] == {'places': 45}                       # cap `links=[]`, `type`, `remarque`…
+    assert s.validated_data['payload'] == {'places': 45}
 
 
 def test_el_payload_conserva_els_null_explicits():
@@ -221,8 +194,6 @@ def test_el_nom_es_retalla():
     ok, s = check(create(name='  Refugi  '))
     assert ok and s.validated_data['payload']['name'] == 'Refugi'
 
-
-# =================================== reject ===================================
 
 def test_reject_reason():
     R = S().RejectProposalSerializer

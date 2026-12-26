@@ -1,14 +1,3 @@
-"""
-Una sola taula de visites (docs/design/postgres-schema.md §2.10): `activity.visit_participants`, amb PK
-`(refuge_id, visit_date, user_uid)`, substitueix `refuge_visits` + `refuge_visit_participants`. La visita sense ningú
-deixa de poder existir i, amb ella, sobren el trigger, les dues funcions i el bloqueig assessor de la 0002.
-
-Les taules les creen i les esborren les operacions de Django (`DROP TABLE` s'emporta índexs, FK, RLS i grants); el SQL
-només mou les files i posa el que Django no sap fer. Les files passen per `ROWS`, una taula que neix i mor dins la
-transacció de la migració, i s'insereixen **abans** de crear les FK diferides: amb files pendents de comprovar,
-Postgres no deixa fer `CREATE INDEX` («pending trigger events»). La reversa torna a crear les dues taules, amb una
-visita per cada `(refugi, data)`, i hi reaplica el SQL de la 0001 i la 0002.
-"""
 from importlib import import_module
 
 import django.db.models.deletion
@@ -60,7 +49,6 @@ FILL_NEW_TABLE = [
     f'REFERENCES refuges.refuges (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED',
     f'ALTER TABLE {PARTS} ADD CONSTRAINT visit_participants_user_uid_fk FOREIGN KEY (user_uid) '
     f'REFERENCES users.users (uid) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED',
-    # Privada: cada usuari només veu i escriu la seva fila; l'admin només llegeix.
     enable_rls_sql(PARTS),
     create_policy_sql('vparts_select', PARTS, 'SELECT', using='user_uid = {U} OR {ADM} OR {SYS}'),
     create_policy_sql('vparts_insert', PARTS, 'INSERT', with_check='user_uid = {U} OR {SYS}'),

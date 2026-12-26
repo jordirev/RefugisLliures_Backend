@@ -1,4 +1,3 @@
-"""Seed de `visits`: una visita passada (la d'ahir, que recull el procés diari) i dues de futures."""
 from apps.core.seeding import OF_SEED_REFUGE, seed_id, seed_uid
 from apps.visits.models import VisitParticipant
 

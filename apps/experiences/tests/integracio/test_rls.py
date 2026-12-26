@@ -1,15 +1,3 @@
-"""
-RLS d'`activity.experiences` i de la política `media_insert` reescrita de `refuges.refuge_media` amb el rol `app`
-(§2.8, §2.15, §7.5): anònim, propi, aliè, admin i sistema.
-
-- `SELECT` d'experiències: públic (`USING (true)`), també sense context.
-- `INSERT`: `creator_uid = {U}` o sistema (l'admin NO pot crear en nom d'un altre).
-- `UPDATE`: el creador, l'admin o el sistema (el creador no pot passar l'experiència a un altre usuari).
-- `DELETE`: el creador, l'admin o el sistema.
-- `refuge_media.media_insert`: `creator_uid = {U} AND status = 'visible' AND (experience_id IS NULL OR l'experiència és
-  meva)`, o admin, o sistema. Les cascades (FK `ON DELETE CASCADE`) no passen per la RLS.
-Un `INSERT` denegat per la RLS llança error; un `SELECT`/`UPDATE`/`DELETE` denegat afecta 0 files.
-"""
 import pytest
 from django.db import DatabaseError, connection, transaction
 
@@ -26,9 +14,7 @@ OTHER = {'uid': 'u2'}
 ADMIN = {'uid': 'adm', 'is_admin': True}
 SYSTEM = {'system': True}
 ALL_CTX = {'anon': ANON, 'own': OWN, 'other': OTHER, 'admin': ADMIN, 'system': SYSTEM}
-# Qui pot modificar/esborrar les experiències d'`u1`
 CAN_WRITE = {'anon': False, 'own': True, 'other': False, 'admin': True, 'system': True}
-# Qui pot inserir experiències amb creator_uid = 'u1'
 CAN_INSERT_AS_U1 = {'anon': False, 'own': True, 'other': False, 'admin': False, 'system': True}
 
 
@@ -52,8 +38,6 @@ def _denied(fn):
             fn()
 
 
-# =================================== experiences: SELECT ===================================
-
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_select_public_per_a_tothom_inclos_anonim(world, ctx):
     make_experience(world, 'u1')
@@ -66,8 +50,6 @@ def test_select_sense_cap_context_tambe_funciona(world):
         cur.execute('SELECT count(*) FROM activity.experiences')
         assert cur.fetchone() == (1,)
 
-
-# =================================== experiences: INSERT ===================================
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_insert_amb_creator_u1(world, ctx):
@@ -106,8 +88,6 @@ def _exec(statement, params=None):
         cur.execute(statement, params)
 
 
-# =================================== experiences: UPDATE / DELETE ===================================
-
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_update_del_comentari_d_una_experiencia_d_u1(world, ctx):
     e = make_experience(world, 'u1')
@@ -131,7 +111,6 @@ def test_el_creador_no_pot_passar_l_experiencia_a_un_altre_usuari(world):
 
 
 def test_l_admin_pot_editar_el_comentari_d_un_altre_i_l_autoria_es_conserva(world):
-    """`USING/WITH CHECK (creator_uid = {U} OR {ADM} OR {SYS})` (§2.15): l'admin edita sense canviar l'autor."""
     e = make_experience(world, 'u1')
     assert _run('admin', "UPDATE activity.experiences SET comment = 'moderat' WHERE id = %s", [e]) == 1
     assert exp_row(e)['creator_uid'] == 'u1'
@@ -152,8 +131,6 @@ def test_no_hi_ha_truncate(world, ctx):
     _denied(lambda: _run(ctx, 'TRUNCATE activity.experiences'))
 
 
-# =================================== cascades amb el rol app ===================================
-
 def test_esborrar_l_usuari_amb_el_rol_app_cascadeja_experiencies_i_mitjans(world):
     e1, e2 = make_experience(world, 'u1'), make_experience(world, 'u2')
     make_exp_media(world, 'u1', e1, key='k/e1.webp')
@@ -163,7 +140,6 @@ def test_esborrar_l_usuari_amb_el_rol_app_cascadeja_experiencies_i_mitjans(world
 
 
 def test_esborrar_l_experiencia_cascadeja_els_mitjans_encara_que_no_siguin_visibles_ni_propis(world):
-    """El mitjà el pot haver pujat l'admin o estar amagat: la cascada no passa per la RLS de `refuge_media`."""
     e = make_experience(world, 'u1')
     make_exp_media(world, 'u1', e, key='k/own.webp')
     make_exp_media(world, 'adm', e, key='k/adm.webp', minutes=1)
@@ -171,8 +147,6 @@ def test_esborrar_l_experiencia_cascadeja_els_mitjans_encara_que_no_siguin_visib
     assert _run('own', 'DELETE FROM activity.experiences WHERE id = %s', [e]) == 1
     assert all_media_keys() == []
 
-
-# =================================== refuge_media.media_insert amb experience_id ===================================
 
 def _insert_media(ctx, world, key, creator, experience_id, status='visible'):
     _run(ctx, 'INSERT INTO refuges.refuge_media (key, refuge_id, creator_uid, experience_id, media_type, content_type, '
@@ -202,7 +176,7 @@ def test_un_usuari_no_pot_penjar_mitjans_a_l_experiencia_d_un_altre_ni_amb_el_se
 def test_un_usuari_no_pot_inserir_a_una_experiencia_inexistent(world):
     import uuid
     e = make_experience(world, 'u1')
-    _insert_media('own', world, 'k/ok.webp', 'u1', e)                           # la columna i la taula han d'existir
+    _insert_media('own', world, 'k/ok.webp', 'u1', e)
     def go():
         _insert_media('own', world, 'k/fantasma.webp', 'u1', str(uuid.uuid4()))
     _denied(go)
@@ -217,7 +191,7 @@ def test_l_admin_pot_penjar_a_l_experiencia_d_un_altre_amb_el_seu_creator(world)
 
 def test_sense_experience_id_la_politica_es_la_d_abans(world):
     _insert_media('own', world, 'k/foto.webp', 'u1', None)
-    _denied(lambda: _insert_media('own', world, 'k/altre.webp', 'u2', None))          # en nom d'un altre
+    _denied(lambda: _insert_media('own', world, 'k/altre.webp', 'u2', None))
     _denied(lambda: _insert_media('own', world, 'k/hid.webp', 'u1', None, 'hidden_pending_review'))
     assert all_media_keys() == ['k/foto.webp']
 

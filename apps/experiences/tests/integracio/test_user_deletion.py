@@ -1,15 +1,3 @@
-"""
-Esborrat d'usuari i experiències (chunk 7; §8.4, §8.5, D21/D22).
-
-- L'esborrat d'usuari no toca Firestore (D42): ho fan les FK
-  `experiences.creator_uid -> users.users ON DELETE CASCADE` i `refuge_media.experience_id -> experiences ON DELETE CASCADE`.
-- L'esborrat **retira** els seus vots de la mitjana del refugi (§2.9).
-- RGPD (D22): abans del `DELETE` s'esborren a R2 els fitxers (clau i miniatura) dels mitjans de l'usuari **i** dels mitjans
-  de les seves experiències encara que els hagi pujat un altre (p. ex. un admin): les files cauen per cascada i, sense
-  aquest pas, els fitxers quedarien orfes fins al worker de la cua d'R2 (chunk 9).
-- Si Firebase falla, es desfà tot (experiències incloses) i l'usuari pot reintentar.
-- Cap crida a Firestore per a experiències (`ExperienceController` ja no existeix o no es toca).
-"""
 import pytest
 
 from apps.experiences.tests.helpers import (
@@ -59,7 +47,6 @@ def test_delete_user_esborra_a_r2_claus_i_miniatures_dels_seus_mitjans(client, w
 
 
 def test_delete_user_esborra_a_r2_els_mitjans_d_admin_a_les_seves_experiencies(client, world, r2):
-    """Fitxers pujats per un altre (admin) a l'experiència d'`u1`: la fila cau per cascada, el fitxer no ha de quedar orfe."""
     r = world[0]
     e = make_experience(r, 'u1')
     make_exp_media(r, 'adm', e, key='k/adm-photo.webp', thumb_key='k/adm-photo_t.webp')
@@ -79,7 +66,6 @@ def test_delete_user_r2_caigut_es_500_i_es_conserva_tot(client, world, r2):
 
 
 def test_delete_user_si_firebase_falla_500_i_les_dades_ja_no_hi_son(client, world, firebase_accounts):
-    """D42: Firebase va DESPRÉS del commit; si falla, 500 però les experiències i mitjans ja estan esborrats."""
     r = world[0]
     e = make_experience(r, 'u1')
     make_exp_media(r, 'u1', e, key='k/e.webp')

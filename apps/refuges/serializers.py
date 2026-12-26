@@ -1,12 +1,3 @@
-"""
-Serializers de `refuges`: contracte JSON de l'API (el frontend no canvia; docs/design/postgres-schema.md §5.2).
-
-- Els serializers de sortida treballen sobre diccionaris; `refuge_to_dict` / `media_to_dict` converteixen les
-  instàncies dels models (sense consultes addicionals: tot el que fa falta ve dels selectors).
-- `condition` es desa com a mitjana decimal; es mostra com a enter arrodonit **half-to-even** (`round()` de Python,
-  el mateix que `core.round_half_even` a SQL).
-- `surname` no s'emet mai; `visitors` només per als admins; `images_metadata` només per als autenticats.
-"""
 from django.core.validators import ProhibitNullCharactersValidator
 from rest_framework import serializers
 
@@ -19,10 +10,7 @@ from .translations import BASE_LANGUAGE, description_in
 CONDITION_VALUES = (0, 1, 2, 3)
 
 
-# ---------- Model -> diccionari (forma del contracte) ----------
-
 def media_to_dict(media, presign):
-    """Fila de `refuge_media` -> `MediaItem` `{key, url, thumb_url, media_type, ...}`; `presign(key)` -> URL."""
     url = presign(media.key)
     return {
         'key': media.key,
@@ -41,14 +29,9 @@ def media_to_dict(media, presign):
 
 
 def refuge_to_dict(refuge, media=None, visitors=None, language=BASE_LANGUAGE):
-    """
-    Refugi del selector (amb `amenities` i `links_list` ja carregats) -> diccionari de la resposta.
-    `media`: llista de `MediaItem` o `None`; `visitors`: llista d'UIDs o `None`; `language`: idioma
-    de la descripció.
-    """
     try:
         amenities = refuge.amenities
-    except RefugeAmenities.DoesNotExist:           # invariant no forçat per la BD: tot `false`
+    except RefugeAmenities.DoesNotExist:
         amenities = None
     data = {
         'id': str(refuge.pk),
@@ -72,15 +55,12 @@ def refuge_to_dict(refuge, media=None, visitors=None, language=BASE_LANGUAGE):
     return data
 
 
-# ---------- Serializers de sortida ----------
-
 class CoordinatesSerializer(serializers.Serializer):
     long = serializers.FloatField()
     lat = serializers.FloatField()
 
 
 class InfoComplementariaSerializer(serializers.Serializer):
-    """Serveis del refugi com a enters 0/1 (el DTO del frontend és `number`)."""
     manque_un_mur = serializers.IntegerField(default=0)
     cheminee = serializers.IntegerField(default=0)
     poele = serializers.IntegerField(default=0)
@@ -116,12 +96,12 @@ class RefugiSerializer(serializers.Serializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         if data.get('condition') is not None:
-            data['condition'] = round(float(data['condition']))        # half-to-even, com `core.round_half_even`
+            data['condition'] = round(float(data['condition']))
         if not self.context.get('is_authenticated', False):
             data.pop('visitors', None)
             data.pop('images_metadata', None)
         else:
-            if 'visitors' not in instance:                              # només els admins en reben
+            if 'visitors' not in instance:
                 data.pop('visitors', None)
             if 'images_metadata' not in instance:
                 data.pop('images_metadata', None)
@@ -134,7 +114,6 @@ class RefugiSearchResponseSerializer(serializers.Serializer):
 
 
 class RefugeMapPointSerializer(serializers.Serializer):
-    """Llista sense filtres: `{id, name, coord, geohash}` (consulta directa a `refuges`)."""
     id = serializers.CharField()
     name = serializers.CharField()
     coord = CoordinatesSerializer()
@@ -156,20 +135,11 @@ class RefugeMediaDeleteResponseSerializer(serializers.Serializer):
     key = serializers.CharField()
 
 
-# ---------- Camp d'entrada compartit (dubtes i experiències) ----------
-
 class RefugeIdField(serializers.CharField):
-    """
-    `refuge_id` del cos: un valor que no és un UUID (NUL inclòs) no és una dada invàlida sinó un refugi que no existeix
-    (404), com ja passava amb els IDs antics de Firestore; per això no s'hi aplica la prohibició de NUL.
-    """
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.validators = [v for v in self.validators if not isinstance(v, ProhibitNullCharactersValidator)]
 
-
-# ---------- Serializer d'entrada (query params de la cerca) ----------
 
 MAX_INT32 = 2 ** 31 - 1        # `places` és un `integer`: amb un màxim més gran, Django elimina el filtre
 
@@ -197,7 +167,6 @@ class RefugiSearchFiltersSerializer(serializers.Serializer):
         raw_types = data.get('type', '')
         types = [t.strip() for t in raw_types.split(',') if t.strip()] if isinstance(raw_types, str) else raw_types
         if types:
-            # Catàleg obert a la BD (`refuges.refuge_types`): només es consulta si hi ha filtre de tipus.
             from .selectors import refuge_type_codes
             valid_types = refuge_type_codes()
             for t in types:

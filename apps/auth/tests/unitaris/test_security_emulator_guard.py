@@ -1,4 +1,3 @@
-"""Guard de seguretat del Firebase Auth Emulator: accepta tokens sense signatura, mai fora d'un entorn local."""
 from unittest.mock import patch
 
 import firebase_admin
@@ -38,7 +37,6 @@ def _ha_de_fallar(entorn):
 
 @pytest.mark.parametrize('marker', ['K_SERVICE', 'K_REVISION', 'CLOUD_RUN_JOB', 'RENDER_SERVICE_ID'])
 def test_emulador_prohibit_a_cloud_run_i_render_encara_que_production_no_estigui_posada(entorn, marker):
-    """Cloud Run no defineix RENDER ni PRODUCTION: el guard no pot dependre només d'aquestes variables."""
     entorn.setenv(marker, 'refugis-api')
     entorn.setenv('FIREBASE_AUTH_EMULATOR_HOST', 'localhost:9099')
     _ha_de_fallar(entorn)
@@ -70,7 +68,6 @@ def test_emulador_permes_amb_hosts_locals(entorn, host):
 
 
 def test_emulador_a_ci_continua_permes_en_local(entorn):
-    """Els e2e de CI usen l'emulador (decisió del chunk); la protecció és el host local i les marques de plataforma."""
     entorn.setenv('CI', 'true')
     _inicialitza_amb_emulador(entorn, 'localhost:9099').assert_called_once()
 

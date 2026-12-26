@@ -1,12 +1,3 @@
-"""
-Health check del chunk 11 (D43): només PostgreSQL i Firebase Admin; sense Firestore, Redis ni R2.
-
-Contracte de `GET /api/health/` (AllowAny):
-- 200 `{status: 'healthy', message, firebase: true, database: true}` (exactament aquestes claus);
-- 503 `{status: 'unhealthy', message, firebase, database}` si PostgreSQL no respon o Firebase Admin no
-  està inicialitzat (comprovació local, `firebase_admin.get_app()`, sense crida de xarxa);
-- ja no hi ha `firestore` ni `collections_count`; mai es filtra el text d'una excepció.
-"""
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,7 +12,6 @@ SECRET = 'SECRET-HOST-9f3a:5432 password=hunter2'
 
 @pytest.fixture
 def firebase_inicialitzat():
-    """Simula una app de Firebase Admin ja inicialitzada (sense xarxa ni credencials)."""
     app = MagicMock(name='firebase_app')
     with patch('firebase_admin.get_app', return_value=app), \
             patch('firebase_admin._apps', {'[DEFAULT]': app}):
@@ -37,7 +27,6 @@ def firebase_no_inicialitzat():
 
 @pytest.fixture
 def sense_xarxa_ni_r2(monkeypatch):
-    """Si el health toca R2, Firestore o una crida d'Auth, el test falla."""
     for v in ('R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ENDPOINT', 'R2_BUCKET_NAME'):
         monkeypatch.delenv(v, raising=False)
     boom = AssertionError('el health check no ha de fer crides externes')
@@ -100,11 +89,10 @@ def test_health_503_si_la_base_de_dades_falla(client, firebase_inicialitzat):
 
 
 def test_health_503_i_no_500_si_la_comprovacio_de_bd_llanca_un_error_inesperat(client, firebase_inicialitzat):
-    """Un error que no és de BD (p. ex. del driver) també és «BD no disponible»: 503 documentat, mai 500."""
     from unittest.mock import MagicMock
     broken = MagicMock()
     broken.cursor.side_effect = RuntimeError(SECRET)
-    with patch('apps.health.services.connection', broken):   # només la connexió del health check
+    with patch('apps.health.services.connection', broken):
         r = client.get(URL)
     assert r.status_code == 503
     j = r.json()
@@ -148,6 +136,5 @@ def test_health_no_usa_firestore_ni_r2(client, firebase_inicialitzat, sense_xarx
 
 
 def test_health_no_depen_de_redis(client, firebase_inicialitzat):
-    """Sense cache externa: el health no ha de provar de connectar a cap Redis."""
     with patch('socket.create_connection', side_effect=AssertionError('xarxa')):
         assert client.get(URL).status_code == 200

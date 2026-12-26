@@ -1,20 +1,3 @@
-"""
-Contracte HTTP de `/api/experiences/` i `/api/experiences/{id}/` (chunk 7), vistes a `apps/experiences/views.py`
-(`ExperienceListAPIView`, `ExperienceDetailAPIView`; mateixos noms de ruta: `experience_list`, `experience_detail`).
-
-Forma i codis d'avui, amb el camp nou `condition` (§5.2) i IDs UUID:
-- `GET /api/experiences/?refuge_id=X` -> 200 `{experiences: [Experience]}` per `modified_at DESC, id DESC`; cada una
-  `{id, refuge_id, creator_uid, modified_at (ISO Madrid), comment, condition, images_metadata: [MediaItem]}`. Sense `refuge_id`
-  400 `{error}`; refugi inexistent o id no UUID 404 `{error: 'Refuge not found'}`.
-- `POST /api/experiences/` cos JSON `{refuge_id, comment, condition}` -> 201 `{experience: {...}}`; 400 `{error: 'Dades
-  invàlides', details}`; refugi inexistent o no UUID 404 `{error: 'Refuge not found'}`; multipart 415.
-- `PATCH /api/experiences/{id}/` cos `{comment?, condition?}` -> 200 `{experience}`; 404 `{error: 'Experience not found'}`
-  (també id no UUID); 403 `not_owner` (`{error, code, message}`) si no és el creador ni admin.
-- `DELETE /api/experiences/{id}/` -> 200 `{success: true, message: 'Experiència eliminada correctament'}` (NO 204: es
-  manté el contracte d'avui); mateixos 404/403.
-- Ordre de comprovacions: permisos -> validació del cos (400) -> existència (404) -> propietat (403).
-- Els mitjans amagats (`status != visible`) només els veuen el seu autor i els admins.
-"""
 from datetime import datetime
 from unittest.mock import patch
 
@@ -31,8 +14,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, py
 NOT_OWNER_BODY = {'error': NOT_OWNER, 'code': NOT_OWNER, 'message': "No ets el creador d'aquesta experiència"}
 
 
-# =================================== GET ===================================
-
 def test_llista_buida(client, world):
     r = api_get(client, list_url(world[0].pk), user_claims('u1'))
     assert r.status_code == 200 and r.json() == {'experiences': []}
@@ -47,12 +28,12 @@ def test_forma_i_ordre_de_la_llista(client, world):
     assert resp.status_code == 200
     body = resp.json()
     assert set(body) == {'experiences'}
-    assert [e['id'] for e in body['experiences']] == [new, old]                # modified_at DESC
+    assert [e['id'] for e in body['experiences']] == [new, old]
     n, o = body['experiences']
-    assert set(n) == EXP_KEYS and set(o) == EXP_KEYS                            # sense media_keys ni created_at
+    assert set(n) == EXP_KEYS and set(o) == EXP_KEYS
     assert (n['refuge_id'], n['creator_uid'], n['comment'], n['condition']) == (str(r1.pk), 'u2', 'nova', 3)
     assert o['condition'] == 1 and o['images_metadata'] == []
-    assert o['modified_at'] == '2025-01-01T11:00:00+01:00'                      # ISO amb desplaçament de Madrid
+    assert o['modified_at'] == '2025-01-01T11:00:00+01:00'
     assert is_uuid(n['id'])
 
 
@@ -76,19 +57,19 @@ def test_images_metadata_amb_la_forma_de_mediaitem_i_experience_id(client, world
     make_exp_media(r, 'u1', e, key='k/b.webp', minutes=2, thumb_key='k/b_thumb.webp', width=800, height=600,
                    blurhash='LKO2')
     make_exp_media(r, 'u1', e, key='k/a.webp', minutes=1)
-    make_media(r, 'u1', key='k/foto-refugi.webp', minutes=0)                   # sense experiència: no surt aquí
+    make_media(r, 'u1', key='k/foto-refugi.webp', minutes=0)
     other = make_experience(r, 'u2', minutes=3)
     make_exp_media(r, 'u2', other, key='k/o.webp')
     resp = api_get(client, list_url(r.pk), user_claims('u3'))
     by_id = {x['id']: x for x in resp.json()['experiences']}
     items = by_id[e]['images_metadata']
-    assert [i['key'] for i in items] == ['k/b.webp', 'k/a.webp']                # (uploaded_at DESC, key DESC)
+    assert [i['key'] for i in items] == ['k/b.webp', 'k/a.webp']
     assert all(set(i) == MEDIA_ITEM_KEYS for i in items)
     assert all(i['experience_id'] == e and i['creator_uid'] == 'u1' for i in items)
     b = items[0]
     assert b['url'] == 'https://r2.test/k/b.webp?sig=1' and b['thumb_url'] == 'https://r2.test/k/b_thumb.webp?sig=1'
     assert (b['width'], b['height'], b['blurhash'], b['media_type']) == (800, 600, 'LKO2', 'image')
-    assert items[1]['thumb_url'] == items[1]['url']                             # sense miniatura: thumb_url = url
+    assert items[1]['thumb_url'] == items[1]['url']
     assert [i['key'] for i in by_id[other]['images_metadata']] == ['k/o.webp']
 
 
@@ -98,13 +79,13 @@ def test_mitjans_amagats_nomes_per_a_l_autor_i_els_admins(client, world, claims,
     r = world[0]
     e = make_experience(r, 'u2')
     make_exp_media(r, 'u2', e, key='k/visible.webp', minutes=1)
-    make_exp_media(r, 'u1', e, key='k/hidden.webp', status='hidden_pending_review', minutes=2)    # l'autor és u1
+    make_exp_media(r, 'u1', e, key='k/hidden.webp', status='hidden_pending_review', minutes=2)
     make_exp_media(r, 'u2', e, key='k/removed.webp', status='removed', minutes=3)
     items = api_get(client, list_url(r.pk), claims).json()['experiences'][0]['images_metadata']
     keys = [i['key'] for i in items]
     if claims['uid'] == 'adm':
         assert keys == ['k/removed.webp', 'k/hidden.webp', 'k/visible.webp']
-    elif claims['uid'] == 'u2':                          # autor de visible i removed
+    elif claims['uid'] == 'u2':
         assert keys == ['k/removed.webp', 'k/visible.webp']
     elif sees:
         assert keys == ['k/hidden.webp', 'k/visible.webp']
@@ -125,8 +106,6 @@ def test_get_refugi_inexistent_o_id_no_uuid_404(client, world, rid):
     r = api_get(client, list_url(rid), user_claims('u1'))
     assert r.status_code == 404 and r.json() == {'error': 'Refuge not found'}
 
-
-# =================================== POST ===================================
 
 def test_post_crea_i_retorna_201_amb_la_forma_del_contracte(client, world):
     r = world[0]
@@ -214,8 +193,6 @@ def test_el_post_pot_repetir_experiencia_al_mateix_refugi(client, world):
     assert len(exp_ids(world[0], 'u1')) == 2
 
 
-# =================================== PATCH ===================================
-
 def test_patch_del_comentari_200_i_actualitza_modified_at(client, world):
     e = make_experience(world[0], 'u1', comment='antic', condition=2)
     before = exp_row(e)
@@ -257,7 +234,7 @@ def test_patch_retorna_els_mitjans_visibles_per_a_qui_demana(client, world):
     make_exp_media(r, 'u1', e, key='k/v.webp', minutes=1)
     make_exp_media(r, 'u1', e, key='k/h.webp', status='hidden_pending_review', minutes=2)
     items = api_patch(client, exp_url(e), user_claims('u1'), {'comment': 'x'}).json()['experience']['images_metadata']
-    assert [i['key'] for i in items] == ['k/h.webp', 'k/v.webp']                # l'autor veu els seus amagats
+    assert [i['key'] for i in items] == ['k/h.webp', 'k/v.webp']
     items = api_patch(client, exp_url(e), admin_claims('adm'), {'comment': 'moderat'}).json()['experience'][
         'images_metadata']
     assert [i['key'] for i in items] == ['k/h.webp', 'k/v.webp']
@@ -317,8 +294,6 @@ def test_patch_multipart_415(client, world):
     assert resp.status_code == 415 and exp_row(e)['comment'] == 'Refugi net'
 
 
-# =================================== DELETE ===================================
-
 def test_delete_200_amb_el_cos_d_avui(client, world):
     e = make_experience(world[0], 'u1')
     resp = api_delete(client, exp_url(e), user_claims('u1'))
@@ -336,7 +311,7 @@ def test_delete_esborra_els_mitjans_de_l_experiencia_i_nomes_aquests(client, wor
     make_media(r, 'u1', key='k/foto-refugi.webp', minutes=4)
     assert api_delete(client, exp_url(e), user_claims('u1')).status_code == 200
     assert media_keys_of(e) == [] and media_keys_of(other) == ['k/o.webp']
-    assert sorted(deleted_keys(r2)) == ['k/e1.webp', 'k/e1_thumb.webp', 'k/e2.webp']        # claus + miniatures
+    assert sorted(deleted_keys(r2)) == ['k/e1.webp', 'k/e1_thumb.webp', 'k/e2.webp']
 
 
 def test_delete_retira_el_vot_de_la_mitjana_del_refugi(client, world):
@@ -373,8 +348,6 @@ def test_delete_dues_vegades_la_segona_es_404(client, world):
     assert api_delete(client, exp_url(e), user_claims('u1')).status_code == 404
 
 
-# =================================== mètodes no permesos ===================================
-
 def test_metodes_no_definits_donen_405(client, world):
     e = make_experience(world[0], 'u1')
     with patch(VERIFY, return_value=user_claims('u1')):
@@ -386,11 +359,9 @@ def test_metodes_no_definits_donen_405(client, world):
         assert client.put(exp_url(e), data='{}', content_type='application/json', **h).status_code == 405
 
 
-# =================================== Data de la visita ===================================
-
 def test_data_de_la_visita_en_crear_editar_i_llistar(client, world):
     r, claims = world[0], user_claims('u1')
-    old = make_experience(r, 'u1')                                        # anterior al camp: `null`
+    old = make_experience(r, 'u1')
     assert api_get(client, list_url(r.pk), claims).json()['experiences'][0]['visited_on'] is None
 
     e = api_post(client, EXPERIENCES, claims, {**new_body(r), 'visited_on': '2025-08-15'}).json()['experience']

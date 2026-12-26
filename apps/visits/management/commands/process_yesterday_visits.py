@@ -1,8 +1,3 @@
-"""
-Job diari: passa els visitants d'ahir a `user_visited_refuges` i purga les visites de més de 12 mesos (§8.3). Amb
-`--date YYYY-MM-DD` processa un altre dia passat (recuperar un dia que va fallar). Surt amb codi != 0 (`CommandError`)
-si falla, perquè el job de GitHub Actions ho detecti (D28).
-"""
 import logging
 
 from django.core.management.base import BaseCommand, CommandError

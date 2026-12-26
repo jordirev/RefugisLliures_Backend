@@ -1,4 +1,3 @@
-"""Tria de l'idioma de la descripció (`apps/refuges/translations.py`)."""
 from types import SimpleNamespace
 
 import pytest
@@ -28,9 +27,9 @@ def test_una_traduccio_nomes_val_per_al_text_que_tradueix():
                              description_translation_hashes=translation_hashes('Cabane', ('fr', 'ca')))
     others = [lang for lang in LANGUAGES if lang not in ('fr', 'ca')]
     assert pending_languages(refuge) == others
-    refuge.description = 'Refugi nou'                                   # editat des de l'app, en un altre idioma
+    refuge.description = 'Refugi nou'
     assert description_in(refuge, 'ca') == 'Refugi nou' and pending_languages(refuge) == list(LANGUAGES)
-    refuge.description = 'Cabane'                                       # es recupera el text: la traducció torna a valer
+    refuge.description = 'Cabane'
     assert description_in(refuge, 'ca') == 'Cabana' and pending_languages(refuge) == others
 
 

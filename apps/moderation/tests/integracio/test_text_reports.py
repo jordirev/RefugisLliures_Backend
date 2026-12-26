@@ -1,8 +1,3 @@
-"""
-Denúncies de textos (experiències, dubtes i respostes): `POST /api/text-reports/` i `GET`/`PATCH
-/api/admin/text-reports/`. Comparteixen taula, decisions, *strikes* i avisos amb les dels mitjans, però una denúncia no
-oculta mai el text, i retirar-lo és esborrar-lo.
-"""
 import pytest
 from botocore.exceptions import EndpointConnectionError
 from django.db import IntegrityError, connection, transaction
@@ -29,7 +24,6 @@ REPORT_KEYS = {'id', 'content_type', 'content_id', 'text', 'removed_text', 'refu
 
 @pytest.fixture
 def texts(world):
-    """Un text de cada tipus, tots de `u1`, al primer refugi."""
     refuge = world[0]
     doubt = make_doubt(refuge, 'u1', 'Text de doubt')
     return {'experience': make_experience(refuge, 'u1', 'Text de experience'), 'doubt': doubt,
@@ -64,8 +58,6 @@ def exists(content_type, content_id):
     return bool(sql(f'SELECT 1 FROM activity.{table} WHERE id = %s', [content_id]))
 
 
-# =================================== denunciar ===================================
-
 @pytest.mark.real_audit_log
 @pytest.mark.parametrize('content_type', TYPES)
 def test_denunciar_un_text(client, world, texts, content_type):
@@ -75,13 +67,13 @@ def test_denunciar_un_text(client, world, texts, content_type):
     assert is_uuid(body.pop('id')) and body.pop('created_at').endswith(('+01:00', '+02:00'))
     assert body == {'content_type': content_type, 'content_id': texts[content_type], 'refuge_id': str(world[0].pk),
                     'reason': 'hate_speech', 'details': 'Mira això', 'status': 'pending', 'priority': 'normal'}
-    assert exists(content_type, texts[content_type]) and notice_rows() == []         # ni s'oculta ni s'avisa
+    assert exists(content_type, texts[content_type]) and notice_rows() == []
     [entry] = audit_rows('text.report')
     assert (entry['actor_uid'], entry['target_type'], entry['target_id'], entry['legal_hold']) == (
         'u2', content_type, texts[content_type], False)
 
 
-@override_settings(RATE_LIMIT_ENABLED=False)          # més denúncies seguides de les que el límit permet
+@override_settings(RATE_LIMIT_ENABLED=False)
 def test_tots_els_motius_i_la_prioritat(client, world):
     high = {'child_sexual_abuse', 'child_endangerment', 'sexual_nonconsensual', 'terrorism_extremism', 'my_image'}
     for reason in REASONS:
@@ -104,7 +96,7 @@ def test_dades_invalides(client, texts, body, field):
 
 @pytest.mark.parametrize('content_type', TYPES)
 def test_un_text_que_no_existeix(client, texts, content_type):
-    other = texts['doubt' if content_type != 'doubt' else 'answer']                    # un ID d'un altre tipus
+    other = texts['doubt' if content_type != 'doubt' else 'answer']
     for content_id in (ZERO_UUID, 'no-uuid', other):
         response = report(client, content_type, content_id)
         assert (response.status_code, response.json()['code'], response.json()['error']) == (
@@ -135,12 +127,10 @@ def test_permisos(client, texts):
     assert resolve(client, report_id, claims=user_claims('u2')).status_code == 403
 
 
-# =================================== cua d'admin ===================================
-
 def test_la_cua_porta_el_text_el_refugi_i_l_ordre(client, world, texts):
     normal = reported(client, 'answer', texts['answer'])
     high = reported(client, 'experience', texts['experience'], uid='u3', reason='my_image', details='Soc jo')
-    make_report(world[0], media_key_for(world[0]), 'u2', creator='u1')                 # les de mitjans no hi surten
+    make_report(world[0], media_key_for(world[0]), 'u2', creator='u1')
     rows = queue(client)
     assert [row['id'] for row in rows] == [high, normal]
     assert set(rows[0]) == REPORT_KEYS | {'refuge_name', 'current_text'}
@@ -163,7 +153,7 @@ def test_si_l_autor_l_edita_o_l_esborra_es_conserva_el_denunciat(client, texts):
     assert api_delete(client, url, user_claims('u1')).status_code == 200
     [row] = queue(client)
     assert (row['text'], row['current_text']) == ('Text de experience', None)
-    data = resolve(client, row['id'], 'remove_and_strike').json()                      # encara es pot sancionar
+    data = resolve(client, row['id'], 'remove_and_strike').json()
     assert (data['content_removed'], data['strikes'], data['report']['removed_text']) == (False, 1, None)
 
 
@@ -175,7 +165,7 @@ def test_un_text_descartat_nomes_es_torna_a_denunciar_si_canvia(client, texts):
     second = reported(client, 'experience', texts['experience'])
     assert report(client, 'experience', texts['experience']).status_code == 409
     assert api_patch(client, url, user_claims('u1'), {'comment': 'I encara pitjor'}).status_code == 200
-    assert report(client, 'experience', texts['experience']).status_code == 409         # la d'abans encara és pendent
+    assert report(client, 'experience', texts['experience']).status_code == 409
     assert resolve(client, second).status_code == 200
     first, last = sorted(queue(client, 'resolved'), key=lambda row: row['created_at'])
     assert (first['text'], first['removed_text']) == ('Text de experience', None)
@@ -189,8 +179,6 @@ def test_la_cua_fa_una_sola_consulta(client, world, selectors):
         assert len(selectors.list_text_reports('pending')) == 4
     assert counter.count == 1
 
-
-# =================================== resoldre ===================================
 
 @pytest.mark.parametrize('content_type', TYPES)
 def test_retirar_esborra_el_text_i_avisa_l_autor(client, world, texts, content_type):
@@ -259,17 +247,14 @@ def test_retirar_un_dubte_o_una_resposta_s_emporta_les_que_en_pengen(client, wor
     pending = reported(client, 'answer', reply, uid='u4')
     resolve(client, reported(client, 'answer', answer, uid='u1'))
     assert (exists('doubt', doubt), exists('answer', answer), exists('answer', reply)) == (True, False, False)
-    [row] = queue(client)                                       # la de la rèplica continua pendent, amb el seu text
+    [row] = queue(client)
     assert (row['id'], row['current_text']) == (pending, None)
     resolve(client, reported(client, 'doubt', doubt))
     assert not exists('doubt', doubt)
 
 
-# =================================== experiències amb fotos, CSAM ===================================
-
 @pytest.fixture
 def illustrated(world, texts, r2store):
-    """L'experiència de `u1` amb dues fotos, i els seus fitxers (també les miniatures) a l'R2 fals."""
     keys = [media_key_for(world[0], name) for name in ('a', 'b')]
     for key in keys:
         make_exp_media(world[0], 'u1', texts['experience'], key=key, thumb_key=thumb(key))
@@ -338,15 +323,12 @@ def test_si_r2_falla_no_canvia_res(client, illustrated, r2store):
 
 
 def test_es_pot_reintentar_si_r2_nomes_va_esborrar_una_part(client, illustrated, r2store):
-    """El primer intent va copiar l'evidència i esborrar un original, i després es va desfer."""
     experience, keys = illustrated
     report_id = reported(client, 'experience', experience, reason=CSAM)
     r2store.store[f'moderation-hold/{keys[0]}'] = r2store.store.pop(keys[0])
     assert resolve(client, report_id).status_code == 200
     assert set(r2store.store) == held(*keys)
 
-
-# =================================== esborrats i restriccions ===================================
 
 def _delete_user(uid):
     with system_context(), connection.cursor() as cur:

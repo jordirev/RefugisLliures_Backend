@@ -1,12 +1,3 @@
-"""
-`GET /api/admin/media-reports/?status=pending|resolved` (chunk 9; §2.20): llista per a moderadors.
-
-Contracte: `{count, reports: [...]}`; cada denúncia porta les claus de `REPORT_KEYS` més `media` (el `MediaItem` de
-l'API amb `status`, o `null` si el mitjà ja no existeix o és evidència a `moderation-hold/`). Ordre: `priority` (`high`
-primer), `created_at`, `id`. **Una sola consulta** amb `LEFT JOIN refuges.refuge_media` (cap N+1 per refugi).
-Permisos: `IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin`. `status` invàlid → 400. Defecte: `pending`.
-`reporter_uid` d'una denúncia automàtica és `'system'` (com avui) i el d'una anonimitzada `'unknown'` (com propostes).
-"""
 import re
 
 import pytest
@@ -28,8 +19,6 @@ def ids(resp):
     return [r['id'] for r in resp.json()['reports']]
 
 
-# =================================== permisos ===================================
-
 def test_anonim_es_401(client, world):
     assert client.get(ADMIN_REPORTS).status_code == 401
 
@@ -49,8 +38,6 @@ def test_status_invalid_es_400(client, world):
     resp = listing(client, 'closed')
     assert resp.status_code == 400 and resp.json()['error'] == 'Dades invàlides'
 
-
-# =================================== contingut ===================================
 
 def test_buit(client, world):
     resp = listing(client)
@@ -111,7 +98,6 @@ def test_ordre_prioritat_alta_primer_despres_created_at_i_id(client, world):
     h_new = make_report(r, 'k2', 'u2', 'my_image', minutes=50)
     n_mid = make_report(r, 'k3', 'u2', 'hate_speech', minutes=10)
     h_old = make_report(r, 'k4', 'u2', 'child_endangerment', minutes=5)
-    # empat exacte de created_at: desempata l'id
     a = make_report(r, 'k5', 'u2', 'hate_speech', minutes=20, report_id='00000000-0000-7000-8000-00000000000b')
     b = make_report(r, 'k6', 'u2', 'hate_speech', minutes=20, report_id='00000000-0000-7000-8000-00000000000a')
     assert ids(listing(client)) == [h_old, h_new, n_old, n_mid, b, a]
@@ -140,7 +126,7 @@ def test_la_previsualitzacio_nomes_si_el_mitja_es_del_refugi_de_la_denuncia(clie
     key = 'refugis-lliures/comu/m.webp'
     make_media(a, 'u1', key=key)
     make_report(a, key, 'u2', creator='u1', minutes=0)
-    make_report(b, key, 'u2', minutes=1)          # el mitjà és de A: la denúncia de B no en té previsualització
+    make_report(b, key, 'u2', minutes=1)
     reps = listing(client).json()['reports']
     assert reps[0]['media'] is not None and reps[1]['media'] is None
 
@@ -160,8 +146,6 @@ def test_el_creador_esborrat_surt_com_a_null(client, world):
     make_report(r, 'k', 'u2', creator=None)
     assert listing(client).json()['reports'][0]['media_creator_uid'] is None
 
-
-# =================================== consultes ===================================
 
 def test_una_sola_consulta_de_llista_sense_n_mes_1(client, world):
     r, r2 = world
@@ -196,8 +180,6 @@ def test_cap_consulta_pel_mitja_de_cada_refugi(client, world):
     assert sum('refuge_media' in s for s in q.queries) == 1
     assert not any('refuges"."refuges' in s or 'refuges.refuges' in s for s in q.queries)
 
-
-# =================================== auditoria ===================================
 
 @pytest.mark.real_audit_log
 def test_el_llistat_queda_registrat(client, world):

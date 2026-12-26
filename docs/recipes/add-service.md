@@ -11,7 +11,7 @@
 | Singleton amb `__new__` | cap des del chunk 11 (`FirestoreService` i `CacheService` han desaparegut) | recurs compartit car de crear |
 
 ## Passos
-1. **Fitxer** `apps/<app>/<nom>_service.py`, docstring de mòdul en català, `logger = logging.getLogger(__name__)`.
+1. **Fitxer** `apps/<app>/<nom>_service.py`, `logger = logging.getLogger(__name__)`.
 2. **Configuració**:
    - Settings de Django: afegeix-la a `refugis_lliures/settings.py` amb `config('NOM', default=...)` (decouple) i llegeix-la amb `django.conf.settings`.
    - Si l'has de llegir amb `os.getenv` (com R2), recorda que `decouple.RepositoryEnv` **no** omple `os.environ` (vegeu [GOTCHAS #25](../GOTCHAS.md)).

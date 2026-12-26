@@ -1,9 +1,3 @@
-"""
-Conflictes en aprovar amb codi estable (el frontend no ha de dependre del text de l'error):
-- un enllaç del payload ja és d'un altre refugi → 409 `link_already_used`;
-- el refugi de la proposta ja no existeix (cursa improbable) → 409 `refuge_not_found`, no un 500;
-- la proposta ja revisada continua sent 409 sense `code` (contracte d'abans).
-"""
 from unittest.mock import patch
 
 import pytest

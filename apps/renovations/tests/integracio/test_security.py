@@ -1,13 +1,3 @@
-"""
-Revisió de seguretat del chunk 5 (Reformes): forats trobats i comprovacions addicionals sobre les vistes reals
-(rol `app` + RLS). Complementa `test_views_contract.py` i `test_rls.py`.
-
-- Cap entrada mal formada (NUL, UID enorme, injecció SQL) pot donar 500.
-- `group_link` només accepta http/https (sense espais ni caràcters de control) i mai es filtra a tercers, tampoc a les
-  respostes 409 de solapament.
-- Els camps de propietat i d'estat (`creator_uid`, `refuge_id`, `participants_uids`, `expelled_uids`) no es poden injectar
-  pel cos.
-"""
 import pytest
 from django.db import connection
 
@@ -41,13 +31,10 @@ def DELETE(client, path, uid):
 
 @pytest.fixture
 def crew(world):
-    """Reforma d'`u1` amb participants `u2` i `u3` i expulsat `u4`."""
     world.rid = make_renovation(world.refuge, 'u1', participants=['u2', 'u3'], expelled=['u4'],
                                 link='https://t.me/privat')
     return world
 
-
-# ------------------------------------------------ entrades mal formades: mai 500 ------------------------------------
 
 @pytest.mark.parametrize('uid', ['%00', 'a%00b', 'x' * 5000, "'; DROP TABLE activity.renovations;--",
                                  "' OR '1'='1", '..', '%E2%80%AE'])
@@ -83,8 +70,6 @@ def test_query_active_only_estranya_no_es_500(client, crew):
         assert GET(client, f'/api/refuges/{crew.refuge.pk}/renovations/?active_only={value}', 'u1').status_code == 200
 
 
-# ------------------------------------------------ group_link: esquema, caràcters i longitud --------------------------
-
 BAD_LINKS = [
     'javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html;base64,PHNjcmlwdD4=', 'vbscript:x',
     'file:///etc/passwd', 'ftp://x/y', '//evil.example/x', 'http:/x', 'http//x', 'https:evil',
@@ -114,20 +99,15 @@ def test_group_link_amb_espais_al_voltant_es_retalla(client, crew):
     assert r.status_code == 200 and link_of(crew.rid) == 'https://t.me/x'
 
 
-# ------------------------------------------------ filtracions de group_link ------------------------------------------
-
 def test_cap_resposta_409_filtra_group_link_a_un_tercer(client, world):
     make_renovation(world.refuge, 'u2', ini=day(5), fin=day(9), link='https://t.me/secret', participants=['u3'])
-    # POST d'un aliè que se solapa
     r = POST(client, RENOVATIONS, 'u1', new_body(world.refuge, ini_date=day(6).isoformat()))
     assert r.status_code == 409 and 'secret' not in r.content.decode()
     assert set(r.json()['overlapping_renovation']) == BASE_KEYS
-    # PATCH d'un aliè que se solapa amb la d'`u2`
     mine = make_renovation(world.refuge, 'u1', ini=day(20), fin=day(22), link='https://t.me/meu')
     r = PATCH(client, reno_url(mine), 'u1', {'ini_date': day(8).isoformat(), 'fin_date': day(21).isoformat()})
     assert r.status_code == 409 and 'secret' not in r.content.decode()
     assert set(r.json()['overlapping_renovation']) == BASE_KEYS
-    # un participant de l'altra, sí que el veu
     r = POST(client, RENOVATIONS, 'u3', new_body(world.refuge, ini_date=day(6).isoformat()))
     assert r.status_code == 409 and r.json()['overlapping_renovation']['group_link'] == 'https://t.me/secret'
 
@@ -137,7 +117,7 @@ def test_un_expulsat_no_veu_l_enllac_ni_sap_que_ho_es_a_cap_lectura(client, crew
               GET(client, f'/api/refuges/{crew.refuge.pk}/renovations/', 'u4').content]
     for body in bodies:
         assert b'expelled' not in body and b'privat' not in body and b'group_link' not in body
-    assert b'u4' not in bodies[1]            # ni apareix a la llista de participants
+    assert b'u4' not in bodies[1]
 
 
 def test_unir_se_no_revela_res_a_un_expulsat_mes_enlla_del_403(client, crew):
@@ -145,8 +125,6 @@ def test_unir_se_no_revela_res_a_un_expulsat_mes_enlla_del_403(client, crew):
     assert r.status_code == 403 and 'privat' not in r.content.decode() and 'group_link' not in r.json()
     assert participants_of(crew.rid) == ['u2', 'u3']
 
-
-# ------------------------------------------------ propietat: injecció pel cos i IDOR ---------------------------------
 
 INJECT = {'creator_uid': 'u3', 'participants_uids': ['u3', 'u4'], 'expelled_uids': ['u2'],
           'id': '0190aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee', 'created_at': '2000-01-01T00:00:00Z', 'is_admin': True,
@@ -196,8 +174,6 @@ def test_unir_se_usa_sempre_el_uid_del_token_i_no_el_del_cos_ni_la_query(client,
     assert participants_of(crew.rid) == ['u2', 'u3', 'adm']
 
 
-# ------------------------------------------------ BD: grants, SECURITY DEFINER i escalada -----------------------------
-
 def test_app_no_pot_crear_objectes_als_schemas():
     with connection.cursor() as cur:
         cur.execute("SELECT has_schema_privilege('app', 'activity', 'CREATE'), "
@@ -213,7 +189,7 @@ def test_les_funcions_security_definer_son_de_trigger_amb_search_path_fix(fn):
                     "JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_type t ON t.oid = p.prorettype "
                     "WHERE n.nspname = 'activity' AND p.proname = %s", [fn])
         secdef, config, ret = cur.fetchone()
-    assert secdef and ret == 'trigger'                   # no es poden cridar directament amb `SELECT fn()`
+    assert secdef and ret == 'trigger'
     assert config and any(c.startswith('search_path=pg_catalog') for c in config)
     assert not any('public' in c or '$user' in c for c in config)
 

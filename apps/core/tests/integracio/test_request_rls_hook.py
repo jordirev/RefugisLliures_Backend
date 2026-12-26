@@ -1,4 +1,3 @@
-"""Hook per petició (§7.3): `set_config` a APIView.initial, dins la transacció, derivat del token verificat."""
 from unittest.mock import patch
 
 import pytest
@@ -15,7 +14,6 @@ HEALTH = '/api/health/'
 
 
 def _quien(self, request, *a, **kw):
-    """Vista de prova (substitueix `get` del health): torna el context RLS que veu la BD."""
     from django.db import connection as c
     with c.cursor() as cur:
         cur.execute('SELECT core.uid(), core.is_admin(), core.is_system()')
@@ -79,7 +77,6 @@ def test_anonim_no_pot_falsificar_uid_ni_admin_amb_capcaleres(client, quien):
 
 
 def test_is_system_sempre_false_en_una_peticio(client, quien):
-    """Encara que la transacció envoltant tingués is_system=true, la petició el reinicia."""
     from apps.core.rls import system_context
     with system_context():
         j = _get(client, {'uid': 'u1', 'role': 'admin'}).json()

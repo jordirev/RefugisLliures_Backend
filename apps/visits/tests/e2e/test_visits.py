@@ -1,4 +1,3 @@
-"""Visites: inscriure-s'hi, canviar el nombre de persones, sortir-ne i consultar-les."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -22,7 +21,7 @@ def in_12_months():
     today = get_madrid_today()
     try:
         return today.replace(year=today.year + 1)
-    except ValueError:                                 # 29 de febrer
+    except ValueError:
         return date(today.year + 1, 2, 28)
 
 
@@ -47,7 +46,6 @@ def me(make_user):
 
 @pytest.fixture(scope='module')
 def shared_refuge(make_refuge):
-    """Refugi on cada test fa servir dates diferents."""
     return make_refuge()
 
 
@@ -58,7 +56,7 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded):
     carla = visits_of(seeded('carla'), llac)[day(1)]
     assert (carla['total_visitors'], carla['is_visitor'], carla['num_visitors']) == (5, False, 0)
     anna, vall = seeded('anna'), str(seed_id('vall'))
-    assert visits_of(anna, vall) == {}                                                 # la d'ahir ja no surt al refugi
+    assert visits_of(anna, vall) == {}
     own = anna.get(f'/users/{anna.uid}/visits/').json()['result']
     assert [(visit['date'], visit['refuge_id']) for visit in own] == [(day(1), llac), (day(-1), vall)]
 
@@ -85,9 +83,9 @@ def test_cicle_complet_de_dues_persones(make_user, refuge):
         assert (response.status_code, response.json()) == (400, {'error': NOT_REGISTERED})
 
     assert one.delete(visit_url(refuge, when)).status_code == 200
-    assert visits_of(one, refuge) == {}                                             # sense ningú, la visita desapareix
+    assert visits_of(one, refuge) == {}
     assert one.delete(visit_url(refuge, when)).status_code == 404
-    assert join(two, refuge, when).json()['visit']['total_visitors'] == 1              # i es pot tornar a crear
+    assert join(two, refuge, when).json()['visit']['total_visitors'] == 1
 
 
 def test_no_es_pot_inscriure_dues_vegades(me, shared_refuge):
@@ -109,7 +107,6 @@ def test_tres_persones_que_s_hi_apunten_alhora_comparteixen_la_visita(make_user,
 
 
 def test_l_ordre_de_les_visites(user, refuge):
-    """Al refugi, de la més propera a la més llunyana; les d'un usuari, al revés."""
     for offset in (2, 9, 5):
         assert join(user, refuge, day(offset)).status_code == 201
     response = user.get(f'/users/{user.uid}/visits/')
@@ -177,11 +174,10 @@ def test_qui_no_pot_escriure_si_que_pot_llegir_i_sortir(seeded, who, error):
         assert response.json()['code'] == error
     assert client.get(f'/refuges/{refuge}/visits/').status_code == 200
     assert client.get(f'/users/{client.uid}/visits/').json() == {'result': []}
-    assert client.delete(visit_url(refuge, day(1))).status_code == 400                 # no hi estava apuntat
+    assert client.delete(visit_url(refuge, day(1))).status_code == 400
 
 
 def test_el_proces_diari_passa_la_visita_d_ahir_a_visitats(seeded, manage):
-    """La visita d'ahir només la poden crear les seeds: el test treu el refugi de visitats i el procés l'hi torna."""
     anna, vall = seeded('anna'), str(seed_id('vall'))
     assert anna.delete(f'/users/{anna.uid}/visited-refuges/{vall}/').status_code == 204
     result = manage('process_yesterday_visits')

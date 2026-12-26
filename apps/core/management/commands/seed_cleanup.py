@@ -1,4 +1,3 @@
-"""Esborra les dades de prova i deixa la resta com estava: `seed_cleanup [apps]` (docs/guides/seeds.md)."""
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.core import seeding

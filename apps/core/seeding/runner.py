@@ -1,4 +1,3 @@
-"""Motor de les seeds: descobreix els `seeds.py`, ordena les dependències, carrega, esborra i comprova la BD."""
 from importlib import import_module
 from importlib.util import find_spec
 
@@ -22,13 +21,11 @@ def _module(label):
 
 
 def available():
-    """Etiquetes de les apps que tenen `seeds.py`, ordenades."""
     names = (config.name for config in apps.get_app_configs() if config.name.startswith('apps.'))
     return sorted(name.split('.', 1)[1] for name in names if find_spec(f'{name}.seeds'))
 
 
 def closure(labels):
-    """`labels` i tot el que necessiten, amb les dependències primer."""
     ordered = []
 
     def visit(label, path):
@@ -47,12 +44,10 @@ def closure(labels):
 
 
 def _dependents(labels):
-    """`labels` i les apps que en depenen: treure'n una de sola deixaria les altres a mitges."""
     return [label for label in closure(available()) if set(closure([label])) & set(labels)]
 
 
 def check_target():
-    """Només Postgres local o la branca `dev` de Neon. Mai producció, encara que algú ho demani."""
     from refugis_lliures import settings as project
     if DB not in settings.DATABASES:
         raise SeedError('Falta DATABASE_URL_MIGRATOR (o TEST_DATABASE_URL_MIGRATOR amb USE_TEST_DATABASE=1)')
@@ -67,7 +62,6 @@ def check_target():
 
 
 def _delete(cur, labels):
-    """Esborra per marca, de les apps més dependents a les menys. Retorna `{taula: files}`."""
     deleted = {}
     for label in reversed(closure(labels)):
         if label not in labels:
@@ -80,14 +74,12 @@ def _delete(cur, labels):
 
 
 def cleanup(labels=None):
-    """Esborra les dades de prova de `labels` i de les apps que en depenen (sense `labels`, totes)."""
     check_target()
     with transaction.atomic(using=DB), connections[DB].cursor() as cur:
         return _delete(cur, _dependents(labels) if labels else available())
 
 
 def load(labels):
-    """Deixa a la BD exactament les seeds de `labels` i de les seves dependències (abans esborra les que hi hagués)."""
     check_target()
     ordered = closure(labels)
     seed = Seed()
@@ -100,7 +92,6 @@ def load(labels):
 
 
 def fingerprint():
-    """`{taula: (files, resum del contingut)}` de totes les taules del domini: demostra que res ha canviat."""
     with connections[DB].cursor() as cur:
         cur.execute(
             "SELECT schemaname || '.' || tablename FROM pg_tables WHERE schemaname = ANY(%s) ORDER BY 1",

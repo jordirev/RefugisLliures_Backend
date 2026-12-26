@@ -1,17 +1,3 @@
-"""
-Contracte HTTP de les propostes de refugi (chunk 8): vistes a `apps/proposals/views.py`, mateixes URL i JSON d'avui.
-
-- `POST /api/refuges-proposals/` (autenticat, no bloquejat, edat confirmada) -> 201 amb la proposta;
-  400 `{error: 'Invalid data', details}`; 400 `{error: 'Refuge does not exists'}` (update/delete d'un refugi inexistent).
-- `GET /api/refuges-proposals/?status=&refuge-id=` (admin) -> 200 `[Proposta]` per `created_at DESC`;
-  400 `{error: "Invalid status filter: x. Must be 'pending', 'approved', or 'rejected'"}`.
-- `GET /api/my-refuges-proposals/?status=` -> les pròpies (també per a un admin).
-- `POST .../{id}/approve/` -> 200 `{message: 'Proposal approved successfully'}`; 404 `{error: 'Proposal not found'}`;
-  409 `{error: 'Proposal is already approved|rejected'}`.
-- `POST .../{id}/reject/` `{reason?}` -> 200 `{message: 'Proposal rejected successfully'}`; mateixos 404/409.
-- Proposta = `{id, refuge_id, refuge_snapshot, action, payload, comment, status, creator_uid, created_at, reviewer_uid,
-  reviewed_at, rejection_reason}`; `creator_uid` `NULL` -> `'unknown'`; dates ISO amb el desplaçament de Madrid.
-"""
 import re
 import uuid
 from datetime import datetime
@@ -44,8 +30,6 @@ def colomers():
                        amenities={'eau': True, 'poele': True, 'lits': True},
                        links=['https://a.test/1', 'https://a.test/2'])
 
-
-# =================================== POST: crear ===================================
 
 def test_post_create_201_forma_exacta(client, world):
     body = create_body()
@@ -170,8 +154,6 @@ def test_post_create_d_un_refugi_proper_amb_el_mateix_nom_es_409_vegeu_test_dupl
     assert count_proposals() == 0
 
 
-# =================================== GET: llista d'admin ===================================
-
 def test_get_admin_llista_buida(client, world):
     r = api_get(client, PROPOSALS, admin_claims('adm'))
     assert r.status_code == 200 and r.json() == []
@@ -186,7 +168,7 @@ def test_get_admin_forma_ordre_i_unknown(client, world):
     r = api_get(client, PROPOSALS, admin_claims('adm'))
     assert r.status_code == 200
     body = r.json()
-    assert [p['id'] for p in body] == [done, anon, mid, old]                    # created_at DESC
+    assert [p['id'] for p in body] == [done, anon, mid, old]
     assert all(set(p) == PROPOSAL_KEYS for p in body)
     by = {p['id']: p for p in body}
     assert by[anon]['creator_uid'] == UNKNOWN and by[old]['creator_uid'] == 'u1'
@@ -234,8 +216,6 @@ def test_get_admin_la_proposta_aprovada_porta_el_refugi_creat(client, world):
     assert p['refuge_id'] == new_refuge_id(pid) and p['reviewer_uid'] == 'adm'
 
 
-# =================================== GET: les meves ===================================
-
 def test_my_nomes_retorna_les_pròpies_per_created_at_desc(client, world):
     a = make_proposal(creator='u1', minutes=0)
     b = make_proposal(creator='u1', minutes=5, status='rejected', rejection_reason='no')
@@ -269,8 +249,6 @@ def test_my_l_historial_sobreviu_a_l_esborrat_del_refugi_amb_refuge_id_null(clie
     assert p['refuge_id'] is None and p['refuge_snapshot']['name'] == 'Refugi A'
 
 
-# =================================== approve ===================================
-
 def test_approve_create_200_i_el_refugi_apareix_a_l_api(client, world):
     pid = make_proposal(payload=new_payload(name='Cabana Nova', links=['https://a.test/nova']), creator='u1')
     r = api_post(client, approve_url(pid), admin_claims('adm'))
@@ -280,7 +258,7 @@ def test_approve_create_200_i_el_refugi_apareix_a_l_api(client, world):
     assert detail['name'] == 'Cabana Nova' and uuid7_ok(detail['id']) and detail['links'] == ['https://a.test/nova']
     names = [x['name'] for x in api_get(client, f'{REFUGES}?name=Cabana', user_claims('u1')).json()['results']]
     assert names == ['Cabana Nova']
-    assert any(x['id'] == rid for x in api_get(client, REFUGES).json()['results'])        # llista sense filtres
+    assert any(x['id'] == rid for x in api_get(client, REFUGES).json()['results'])
 
 
 def test_approve_update_200_es_veu_al_detall(client, colomers, world):
@@ -339,8 +317,6 @@ def test_approve_no_toca_les_altres_propostes_pendents_d_un_create(client, world
     assert proposal_row(b)['status'] == 'pending'
 
 
-# =================================== reject ===================================
-
 def test_reject_200_amb_i_sense_motiu(client, world):
     a, b = make_proposal(minutes=0), make_proposal(minutes=1)
     r = api_post(client, reject_url(a), admin_claims('adm'), {'reason': 'Cal més evidència'})
@@ -389,7 +365,7 @@ def test_reject_despres_d_aprovar_409_i_aprovar_despres_de_rebutjar_409(client, 
     assert api_post(client, reject_url(a), admin_claims('adm'), {}).status_code == 409
     api_post(client, reject_url(b), admin_claims('adm'), {})
     assert api_post(client, approve_url(b), admin_claims('adm')).status_code == 409
-    assert len(refuge_ids()) == 3                                         # 2 del món + el de la proposta `a`
+    assert len(refuge_ids()) == 3
 
 
 def test_aprovar_un_delete_rebutja_les_altres_pendents_i_ho_mostra_la_llista(client, refuge, world):

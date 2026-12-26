@@ -1,4 +1,3 @@
-"""Un perfil sense avatar no necessita R2: sense `R2_*` configurades els endpoints d'usuari funcionen igual."""
 from unittest.mock import patch
 
 import pytest

@@ -12,6 +12,5 @@ class FirebaseAuthConfig(AppConfig):
     verbose_name = 'Autenticació amb Firebase'
 
     def ready(self):
-        """Inicialitza Firebase Admin SDK (només per a Auth)."""
         from .firebase_config import initialize_firebase
         initialize_firebase()

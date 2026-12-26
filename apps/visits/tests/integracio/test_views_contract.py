@@ -1,26 +1,3 @@
-"""
-Contracte HTTP de `apps/visits/views.py` (chunk 4): mateixos JSON i codis que els de Firestore.
-
-    GET    /api/refuges/{refuge_id}/visits/              -> 200 {"result": [visita, ...]}   (visit_date >= avui, ascendent)
-    POST   /api/refuges/{refuge_id}/visits/{YYYY-MM-DD}/ -> 201 {"message": "Visita creada correctament", "visit": visita}
-    PATCH  idem                                          -> 200 {"message": "Visita actualitzada correctament", "visit": visita}
-    DELETE idem                                          -> 200 {"message": "Visitant eliminat correctament"}   (no 204)
-    GET    /api/users/{uid}/visits/                      -> 200 {"result": [visita, ...]}   (totes, data descendent)
-
-`visita` = `{date, refuge_id, total_visitors, is_visitor, num_visitors}` (les 5 claus sempre, tambe al llistat del
-refugi: el serializer emet `refuge_id` de qualsevol visita). `is_visitor`/`num_visitors` son de l'usuari del token;
-els participants d'altres no s'exposen mai. `refuge_id` es el UUID de PostgreSQL com a text.
-
-Errors (cos `{"error": <text>}`; els `error` de validacio del serializer son el dict de DRF):
-    400 serializer invalid | «Format de data invàlid. Utilitza YYYY-MM-DD» (POST) | «La data de la visita ha de ser igual
-        o posterior a avui» (POST) | «Ja estàs registrat a aquesta visita» (POST) | «No estàs registrat a aquesta visita»
-        (PATCH, DELETE)
-    404 «Refugi amb ID {id} no trobat» (GET llista i POST; refugi inexistent o id que no es UUID)
-        «Visita o refugi no trobat» (PATCH) · «Visita no trobada» (DELETE)
-    Ordre de comprovacions del POST (com el controller actual): serializer (400) -> refugi (404) -> format de data
-    (400) -> data passada (400) -> ja registrat (400). PATCH/DELETE amb una data no valida: 404 (no troben cap visita).
-Les vistes criden `apps.visits.services` (`from . import services` a `views.py`).
-"""
 import pytest
 
 from apps.visits.tests.helpers import (
@@ -46,14 +23,12 @@ def body(resp):
     return resp.json()
 
 
-# =================================== GET /refuges/{id}/visits/ ===================================
-
 def test_get_llista_visites_del_refugi(client, scene):
     r1, r2 = scene
-    make_visit(r1, day(-1), {'u1': 1})                                     # passada: no surt
+    make_visit(r1, day(-1), {'u1': 1})
     make_visit(r1, day(5), {'u1': 2, 'u2': 4, SECRET_UID: 1})
     make_visit(r1, day(0), {'u2': 3})
-    make_visit(r2, day(1), {'u1': 9})                                      # altre refugi
+    make_visit(r2, day(1), {'u1': 9})
     resp = api_get(client, refuge_visits_url(r1.pk), user_claims('u1'))
     assert resp.status_code == 200 and set(body(resp)) == {'result'}
     assert body(resp)['result'] == [
@@ -100,8 +75,6 @@ def test_get_admin_veu_el_mateix_que_un_usuari(client, scene):
     assert (item['total_visitors'], item['is_visitor'], item['num_visitors']) == (2, False, 0)
 
 
-# =================================== POST ===================================
-
 def test_post_crea_la_visita_201(client, scene):
     r1, _ = scene
     resp = api_post(client, visit_url(r1.pk, day(3)), user_claims('u1'), {'num_visitors': 4})
@@ -128,7 +101,6 @@ def test_post_data_d_avui_es_valida(client, scene):
 
 
 def test_post_data_a_12_mesos_vista_es_valida_i_l_endema_400(client, scene):
-    """D36: com a molt 12 mesos naturals vista (si no, visites que el job no purga mai)."""
     from datetime import timedelta
     from apps.visits.services import MAX_AHEAD_MONTHS, _months_before
     from apps.core.timezone_utils import get_madrid_today
@@ -201,10 +173,8 @@ def test_post_ignora_un_uid_al_cos_nomes_compta_el_del_token(client, scene):
 def test_post_no_toca_visited_refuges_fins_que_passa_el_dia(client, scene):
     r1, _ = scene
     api_post(client, visit_url(r1.pk, day(0)), user_claims('u1'), {'num_visitors': 2})
-    assert visited_ids('u1') == []                                          # ho fa el job diari
+    assert visited_ids('u1') == []
 
-
-# =================================== PATCH ===================================
 
 def test_patch_actualitza_nomes_el_propi_num_visitors_200(client, scene):
     r1, _ = scene
@@ -249,8 +219,6 @@ def test_patch_cos_invalid_400(client, scene, payload):
     assert participant_rows(vid) == {'u1': 1}
 
 
-# =================================== DELETE ===================================
-
 def test_delete_treu_el_visitant_200_amb_missatge(client, scene):
     r1, _ = scene
     vid = make_visit(r1, day(3), {'u1': 4, 'u2': 2})
@@ -292,13 +260,11 @@ def test_delete_pot_tornar_a_apuntar_se_despres(client, scene):
     assert len(visit_rows(r1)) == 1
 
 
-# =================================== GET /users/{uid}/visits/ ===================================
-
 def test_get_visites_de_l_usuari_totes_en_ordre_descendent(client, scene):
     r1, r2 = scene
     make_visit(r1, day(-10), {'u1': 1})
     make_visit(r1, day(5), {'u1': 2, 'u2': 3, SECRET_UID: 1})
-    make_visit(r2, day(2), {'u2': 7})                                       # no hi participa
+    make_visit(r2, day(2), {'u2': 7})
     make_visit(r2, day(-3), {'u1': 4})
     resp = api_get(client, user_visits_url('u1'), user_claims('u1'))
     assert resp.status_code == 200 and set(body(resp)) == {'result'}
@@ -326,8 +292,6 @@ def test_dates_iguals_a_dos_refugis_surten_totes_dues(client, scene):
     assert ids == {str(r1.pk), str(r2.pk)}
 
 
-# =================================== Flux complet ===================================
-
 def test_flux_complet_post_patch_get_delete(client, scene):
     r1, _ = scene
     u1, u2 = user_claims('u1'), user_claims('u2')
@@ -344,11 +308,10 @@ def test_flux_complet_post_patch_get_delete(client, scene):
 
 
 def test_la_data_d_avui_es_la_de_madrid_i_no_la_d_utc(client, scene):
-    """A les 00:30 de Madrid (23:30 UTC del dia abans) el dia «UTC» ja es el passat per al POST."""
     from datetime import datetime, timedelta, timezone as dt_tz
     from unittest import mock
     r1, _ = scene
-    instant = datetime(2026, 3, 10, 23, 30, tzinfo=dt_tz.utc)               # 11/03 00:30 a Madrid
+    instant = datetime(2026, 3, 10, 23, 30, tzinfo=dt_tz.utc)
     with mock.patch('django.utils.timezone.now', return_value=instant):
         past = api_post(client, visit_url(r1.pk, instant.date()), user_claims('u1'), {'num_visitors': 1})
         ok = api_post(client, visit_url(r1.pk, instant.date() + timedelta(days=1)), user_claims('u1'),

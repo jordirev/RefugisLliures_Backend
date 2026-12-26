@@ -1,11 +1,3 @@
-"""
-Vistes de `refuges`: llista/cerca, detall, llista de mitjans i esborrat d'un mitjà.
-
-Les vistes només validen l'entrada, criden els `selectors` (lectures) o els `services` (escriptures) i serialitzen.
-El context de RLS (`app.uid`, `app.is_admin`) el fixa el hook de `apps/core/rls_hook.py` abans dels permisos.
-El contracte JSON és el d'abans (IDs *string*, `coord: {lat, long}`, `info_comp` 0/1) llevat de `visitors` (només
-admins) i `condition` (0-3, arrodonida half-to-even).
-"""
 import logging
 import math
 
@@ -56,7 +48,6 @@ _language_param = openapi.Parameter(
 
 
 def _viewer(request):
-    """(autenticat, uid, admin) de qui fa la petició."""
     user = getattr(request, 'user', None)
     authenticated = bool(user and getattr(user, 'is_authenticated', False))
     return (authenticated, getattr(request, 'user_uid', None) if authenticated else None,
@@ -74,7 +65,6 @@ ERR_ELEVATION = "Error en obtenir l'altitud del proveïdor extern"
 
 
 class RefugeCollectionAPIView(APIView):
-    """GET /api/refuges/: coordenades de tots els refugis (sense filtres) o refugis complets (amb filtres)."""
     permission_classes = [AllowAny]
 
     @swagger_auto_schema(
@@ -94,7 +84,7 @@ class RefugeCollectionAPIView(APIView):
                               type=openapi.TYPE_STRING, required=False),
             openapi.Parameter('type', openapi.IN_QUERY, description='Tipus de refugi (separats per comes)',
                               type=openapi.TYPE_ARRAY,
-                              items=openapi.Items(type=openapi.TYPE_STRING),   # valors: catàleg refuges.refuge_types
+                              items=openapi.Items(type=openapi.TYPE_STRING),
                               required=False),
             openapi.Parameter('condition', openapi.IN_QUERY,
                               description='Condició (separades per comes). 0: pobre, 1: correcte, 2: bé, 3: excel·lent.',
@@ -121,7 +111,7 @@ class RefugeCollectionAPIView(APIView):
     def get(self, request):
         filters_serializer = RefugiSearchFiltersSerializer(data=request.GET)
         try:
-            if not filters_serializer.is_valid():            # consulta el catàleg de tipus
+            if not filters_serializer.is_valid():
                 return Response({'error': 'Invalid query parameters', 'details': filters_serializer.errors},
                                 status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
@@ -158,7 +148,6 @@ class RefugeCollectionAPIView(APIView):
 
 
 class RefugeDetailAPIView(APIView):
-    """GET /api/refuges/{id}/: detall d'un refugi."""
     permission_classes = [AllowAny]
 
     @swagger_auto_schema(
@@ -204,7 +193,6 @@ class RefugeDetailAPIView(APIView):
 
 
 class RefugeElevationAPIView(APIView):
-    """GET /api/refuges/elevation/?lat=&lng=: altitud (m) d'unes coordenades; la crida externa la fa el servidor (RGPD)."""
     permission_classes = [IsAuthenticated, HasProfile]
 
     @swagger_auto_schema(
@@ -236,7 +224,6 @@ class RefugeElevationAPIView(APIView):
 
 
 class RefugeMediaListAPIView(APIView):
-    """GET /api/refuges/{id}/media/: mitjans del refugi (la pujada és `POST /api/media/upload-intents/` + confirm)."""
     permission_classes = [IsAuthenticated, HasProfile]
 
     @swagger_auto_schema(
@@ -267,13 +254,11 @@ class RefugeMediaListAPIView(APIView):
             media = [media_to_dict(m, r2_media_service.presign) for m in rows]
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
-        # Registre d'accés a mitjans (art. 32 RGPD)
         audit.audit_log_service.log(uid, audit.ACTION_MEDIA_LIST, 'refuge', str(id), {'count': len(media)})
         return Response(RefugeMediaListResponseSerializer({'media': media}).data)
 
 
 class RefugeMediaDetailAPIView(APIView):
-    """DELETE /api/refuges/{id}/media/{key}/: esborra un mitjà (autor o admin)."""
     permission_classes = [IsAuthenticated, HasProfile]
 
     @swagger_auto_schema(

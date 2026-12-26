@@ -1,10 +1,3 @@
-"""
-Esborrat d'usuari i propostes (§8.2, §8.5; chunk 8): les propostes es **conserven** (historial de refugis, interès
-legítim) amb `creator_uid`/`reviewer_uid` a `NULL` per la FK `SET NULL` (l'API emet `'unknown'`); l'esborrat no toca Firestore (D42).
-
-Decisió del PO (27/10, canvi respecte de §8): el `comment` (text lliure, pot dur dades personals) passa a `NULL` per a
-les propostes de l'usuari esborrat; la resta de la proposta (payload, foto, estat) es conserva.
-"""
 import pytest
 
 from apps.proposals.tests.helpers import (
@@ -16,7 +9,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, py
 
 
 def test_delete_user_no_toca_firestore_ni_el_controller_de_propostes(client, world):
-    """Sense cap mock: el conftest arrel prohibeix Firestore real, de manera que cap pas ha de quedar-hi."""
     assert api_delete(client, '/api/users/u1/', user_claims('u1')).status_code == 204
 
 
@@ -34,7 +26,7 @@ def test_delete_user_conserva_les_propostes_anonimitzades(client, world):
         assert row['creator_uid'] is None, pid
     assert proposal_row(pending)['payload'] is not None
     for pid in (pending, update, approved, rejected):
-        assert proposal_row(pid)['comment'] is None, pid                       # RGPD: el comentari s'esborra
+        assert proposal_row(pid)['comment'] is None, pid
     assert proposal_row(other)['comment'] == "de l'altre"
     assert proposal_row(update)['refuge_id'] == str(r1.pk)
     assert proposal_row(rejected)['rejection_reason'] == 'no' and proposal_row(approved)['reviewer_uid'] == 'adm'
@@ -67,7 +59,6 @@ def test_una_proposta_pendent_d_un_usuari_esborrat_es_pot_aprovar_i_rebutjar(cli
 
 
 def test_si_firebase_falla_500_i_les_propostes_ja_estan_anonimitzades(client, world, firebase_accounts):
-    """D42: Firebase després del commit; l'anonimització ja és ferma."""
     pid = make_proposal(creator='u1')
     firebase_accounts.delete_user.side_effect = RuntimeError('firebase caigut')
     assert api_delete(client, '/api/users/u1/', user_claims('u1')).status_code == 500

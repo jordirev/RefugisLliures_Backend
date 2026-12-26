@@ -1,4 +1,3 @@
-"""Fixtures del domini refugis (chunk 2)."""
 from unittest.mock import patch
 
 import pytest
@@ -8,7 +7,6 @@ from apps.refuges.tests.helpers import refuge_models
 
 @pytest.fixture(autouse=True)
 def r2_sense_xarxa():
-    """Cap test toca R2: les URLs prefirmades són deterministes i els esborrats «funcionen»."""
     from apps.uploads.media.r2_media_service import R2MediaService
     with patch.object(R2MediaService, 'generate_presigned_url',
                       lambda self, key, expiration=3600: f'https://r2.test/{key}?sig=1'), \
@@ -20,7 +18,6 @@ def r2_sense_xarxa():
 
 @pytest.fixture
 def RM():
-    """Mòdul `apps.refuges.models` (falla amb ModuleNotFoundError fins que l'implementador el creï)."""
     return refuge_models()
 
 

@@ -1,10 +1,3 @@
-"""
-Tria de la BD a `settings.py` (D37): les `TEST_DATABASE_URL_*` (Postgres local de proves) només s'usen dins pytest o
-amb `USE_TEST_DATABASE=1`. Fora d'aquí (`runserver`, `migrate`, jobs) mana `DATABASE_URL_*`, encara que les `TEST_*`
-siguin a l'entorn: abans `runserver` anava en silenci al Docker local i, si estava aturat, fallava amb un timeout.
-
-Cada cas importa `settings` en un subprocés amb un entorn controlat (URL inventades, cap credencial real).
-"""
 import json
 import os
 import subprocess

@@ -1,6 +1,3 @@
-"""
-Tests del serializer de mitjans (MediaItem)
-"""
 import pytest
 
 from apps.uploads.serializers import MediaItemSerializer

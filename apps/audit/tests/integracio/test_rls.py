@@ -1,13 +1,3 @@
-"""
-RLS de `audit.audit_logs` amb el rol `app` (§2.24, §7.5): anònim, propi, aliè, admin i sistema.
-
-- `SELECT`: l'actor (`actor_uid = {U}`), l'admin o el sistema. (L'`INSERT … RETURNING` de Django també passa per aquesta
-  política.)
-- `INSERT`: `actor_uid = {U}` o sistema: no es pot falsificar un actor ni escriure com a «sistema» (`actor_uid` NULL) sense
-  `{SYS}`.
-- `UPDATE`: ningú, ni el sistema (registre immutable: sense privilegi). `DELETE`: només el sistema (purga).
-Un `INSERT` denegat per la RLS llança error; un `SELECT`/`DELETE` denegat afecta 0 files.
-"""
 import pytest
 from django.db import DatabaseError, connection, transaction
 
@@ -41,7 +31,6 @@ def seed(actor='u1', action='media.report', **extra):
 
 
 def _no_privilege(fn):
-    """Denegat per falta de privilegi (`insufficient_privilege`, 42501), no per qualsevol altre error."""
     with pytest.raises(DatabaseError) as err:
         with transaction.atomic():
             fn()
@@ -87,7 +76,6 @@ def test_insert_com_a_sistema_actor_null_nomes_amb_system(world, ctx, ok):
 
 
 def test_un_usuari_pot_escriure_amb_subject_uid_d_un_altre(world):
-    """`subject_uid` és l'afectat: no es comprova; només l'actor ha de ser el propi."""
     _run('own', "INSERT INTO audit.audit_logs (actor_uid, subject_uid, action) VALUES ('u1', 'u2', 'user.age_confirmed')")
     assert audit_rows()[0]['subject_uid'] == 'u2'
 

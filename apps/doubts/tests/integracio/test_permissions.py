@@ -1,13 +1,3 @@
-"""
-Permisos i seguretat dels endpoints de dubtes (chunk 6; CLAUDE.md gotcha 15, C1).
-
-- Anònim -> 401 a tots; usuari sense fila a `users.users` (també admin) -> 403 `profile_required`.
-- Les quatre vistes porten `IsAuthenticated, HasProfile` en aquest ordre (a cada mètode; els POST, a més, bloqueig i edat).
-- Els tres POST exigeixen a més `IsNotBlocked` i `IsAgeConfirmed` (decisió del PO, 26/10); GET i DELETE no: un usuari
-  bloquejat o sense edat confirmada pot llegir i esborrar el seu contingut (RGPD).
-- Les vistes viuen a `apps.doubts.views` i les rutes s'inclouen des d'`apps.doubts.urls`.
-- C1: la propietat la comprova el service (403 `not_owner`) i la RLS; cap IDOR; ids hostils -> 404, mai 500.
-"""
 import uuid
 
 import pytest
@@ -62,8 +52,6 @@ def test_sense_perfil_no_es_crea_res(client, world):
     assert sql("SELECT count(*) FROM users.users WHERE uid = 'ghost'") == [(0,)]
 
 
-# ---------- permission_classes ----------
-
 def _walk(patterns, prefix=''):
     for p in patterns:
         if isinstance(p, URLResolver):
@@ -110,8 +98,6 @@ def test_cada_metode_exigeix_is_authenticated_i_despres_has_profile():
             checked += 1
     assert checked == 6
 
-
-# ---------- bloqueig i edat: només a l'escriptura de contingut (POST; decisió del PO, 26/10) ----------
 
 def test_els_tres_post_exigeixen_bloqueig_i_edat_i_la_resta_no():
     from apps.auth.permissions import IsAgeConfirmed, IsNotBlocked
@@ -167,8 +153,6 @@ def test_sense_perfil_el_post_dona_profile_required_abans_que_edat(client, world
     assert r.status_code == 403 and r.json()['error'] == 'profile_required'
 
 
-# ---------- C1: propietat ----------
-
 @pytest.mark.parametrize('uid', ['u2', 'u3'])
 def test_c1_ningu_mes_pot_esborrar_el_dubte_ni_la_resposta(client, world, uid):
     d = make_doubt(world[0], 'u1')
@@ -188,7 +172,6 @@ def test_c1_l_admin_si_pot(client, world):
 
 
 def test_un_admin_amb_claim_pero_sense_rol_a_la_bd_segueix_sent_admin_nomes_pel_token(client, world):
-    """`is_admin` surt del token verificat (§7.3.7), mai del cos de la petició."""
     d = make_doubt(world[0], 'u1')
     r = api_delete(client, doubt_url(d), {'uid': 'u2', 'role': 'user', 'admin': True})
     assert r.status_code == 403 and doubt_ids() == [d]
@@ -203,8 +186,6 @@ def test_el_cos_no_pot_concedir_privilegis(client, world):
                           content_type='application/json', HTTP_AUTHORIZATION='Bearer t')
     assert r.status_code == 403 and doubt_ids() == [d]
 
-
-# ---------- ids hostils ----------
 
 HOSTILE = ['a%00b', "1'%20OR%20'1'='1", '..%2F..%2Fetc', '%E0%A4%A', 'x' * 500, '0', '-1',
            '00000000-0000-0000-0000-000000000000', 'ZZZZZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZZZZZZZZZ']
@@ -224,7 +205,7 @@ def test_ids_hostils_donen_404_i_mai_500(client, world, bad):
               api_post(client, DOUBTS, user_claims('u1'), {'refuge_id': bad, 'message': 'x'})):
         assert r.status_code in (404, 400), (bad, r.status_code, r.content)
     assert doubt_ids() == [d] and answer_ids(d) == [a]
-    sql('SELECT 1 FROM activity.doubts LIMIT 1')                      # la taula segueix al seu lloc
+    sql('SELECT 1 FROM activity.doubts LIMIT 1')
 
 
 def test_el_missatge_es_desa_tal_qual_sense_executar_res(client, world):

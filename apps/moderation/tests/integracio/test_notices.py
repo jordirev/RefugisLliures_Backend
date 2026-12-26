@@ -1,11 +1,3 @@
-"""
-`GET /api/users/{uid}/moderation-notices/` (chunk 9; DSA art. 17): avisos de moderació d'un usuari.
-
-Contracte (com avui): 200 `{notices: [...]}`, cada avís amb `NOTICE_KEYS` (`uid` = l'usuari afectat, `redress` = text
-constant, no es desa); ordre `created_at DESC, id DESC`. Permisos: `IsAuthenticated, HasProfile, IsSameUser`: només
-l'afectat; **un altre usuari és 403 i un admin també** (la vista d'avui, `IsSameUser`; la RLS sí que deixa llegir-los a
-l'admin, però l'endpoint no ho exposa — vegeu la pregunta oberta a l'informe). Màxim 2 consultes (perfil + avisos).
-"""
 import re
 
 import pytest

@@ -1,9 +1,3 @@
-"""
-Models de `renovations` (schema `activity`; docs/design/postgres-schema.md §2.12, §2.12.1, §2.13, §2.14, §6.4).
-
-Les FK són `DO_NOTHING` + `db_constraint=False`: la restricció real (`ON DELETE CASCADE`/`SET NULL`), la RLS, els
-grants i els *triggers* són a la migració per `RunSQL` (GOTCHAS #12). Els instants usen el rellotge de la BD.
-"""
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField, RangeOperators
 from django.db import models
@@ -15,11 +9,6 @@ from apps.core.db_functions import UUIDV7, TransactionNow, btrim
 
 
 class Renovation(models.Model):
-    """
-    `activity.renovations`. L'enllaç del grup viu a `RenovationGroupLink` (privat per RLS). `creator` és `NULL` quan
-    s'ha esborrat el creador d'una reforma passada (l'API emet `'unknown'`). Rang de dates inclusiu als dos extrems.
-    """
-
     id = models.UUIDField(primary_key=True, db_default=UUIDV7, editable=False)
     refuge = models.ForeignKey(
         'refuges.Refuge', on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='refuge_id',
@@ -60,8 +49,6 @@ class Renovation(models.Model):
 
 
 class RenovationGroupLink(models.Model):
-    """`activity.renovation_group_links` (§2.12.1): enllaç al grup, només per a creador, participants i admins."""
-
     renovation = models.OneToOneField(
         Renovation, primary_key=True, on_delete=models.DO_NOTHING, db_constraint=False, db_column='renovation_id',
         related_name='group_link_row')
@@ -77,8 +64,6 @@ class RenovationGroupLink(models.Model):
 
 
 class _RenovationMember(models.Model):
-    """Base abstracta de participants i expulsats: PK composta `(renovation_id, user_uid)`, sense `id`."""
-
     pk = models.CompositePrimaryKey('renovation', 'user')
     renovation = models.ForeignKey(
         Renovation, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='renovation_id',
@@ -95,8 +80,6 @@ class _RenovationMember(models.Model):
 
 
 class RenovationParticipant(_RenovationMember):
-    """`activity.renovation_participants` (§2.13): qui s'ha unit a la reforma (ordre d'arribada = `created_at`)."""
-
     created_at = models.DateTimeField(db_default=TransactionNow())
 
     class Meta:
@@ -105,8 +88,6 @@ class RenovationParticipant(_RenovationMember):
 
 
 class RenovationExpelled(_RenovationMember):
-    """`activity.renovation_expelled` (§2.14): expulsió definitiva; mai s'exposa a l'API."""
-
     expelled_at = models.DateTimeField(db_default=TransactionNow())
 
     class Meta:

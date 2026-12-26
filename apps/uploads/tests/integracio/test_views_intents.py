@@ -1,16 +1,3 @@
-"""
-Contracte de `POST /api/media/upload-intents/` (chunk 7): mateixa URL, mateix JSON i mateixos codis que avui, però els
-intents es desen a `moderation.upload_intents` (PostgreSQL) en lloc de Firestore.
-
-- 201 `{uploads: [{upload_id, put_url, headers: {Content-Type}, expires_in: 600}]}`; `upload_id` és ara l'UUID v7 de la BD
-  i `quarantine_key = quarantine/{upload_id}`; la URL PUT signa `ContentType` i `ContentLength`; `content_type` normalitzat
-  (`image/jpg` -> `image/jpeg`); `rights_confirmed_at` = ara; `expire_at` = ara + 1 dia (durada real).
-- 400 `{error: 'Dades invàlides', details}` (validació) o `{error: <text>}` per a `refuge_id` que no és el de l'experiència.
-- 403 `not_owner` (experiència d'un altre; l'admin hi pot), 404 `{error: 'Refugi not found' | 'Experience not found'}` (també
-  id que no és UUID), 500 `{error, error_id}` (política de les features migrades).
-- Permisos (es documenta el que ja té la vista d'avui): `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` en
-  ordre. **No canvien** respecte d'avui.
-"""
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -29,8 +16,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, py
 def post(client, body, claims=None):
     return api_post(client, INTENTS, claims or user_claims('u1'), body)
 
-
-# =================================== èxit ===================================
 
 def test_refuge_201_forma_i_fila(client, world, r2store):
     r = world[0]
@@ -125,8 +110,6 @@ def test_registra_l_auditoria_de_la_creacio(client, world, _mock_audit_log):
     assert any(c.args[1] == audit.ACTION_UPLOAD_INTENT for c in _mock_audit_log.call_args_list)
 
 
-# =================================== validació (400) ===================================
-
 BAD_BODIES = [
     ('sense rights_confirmed', lambda r: {**intent_body('refuge', r), 'rights_confirmed': False}, 'rights_confirmed'),
     ('rights_confirmed absent', lambda r: {k: v for k, v in intent_body('refuge', r).items() if k != 'rights_confirmed'},
@@ -166,8 +149,6 @@ def test_el_400_va_abans_del_404(client, world):
     assert resp.status_code == 400
 
 
-# =================================== 404 / 403 ===================================
-
 @pytest.mark.parametrize('rid', [ZERO_UUID, 'no-es-uuid', 'refugi_colomers', 'a%00b'])
 def test_refugi_inexistent_o_id_no_uuid_404(client, world, rid):
     resp = post(client, intent_body('refuge', rid))
@@ -190,13 +171,10 @@ def test_experiencia_d_un_altre_403_not_owner(client, world):
 
 
 def test_no_es_pot_crear_intents_per_a_un_altre_usuari(client, world):
-    """El propietari de l'intent és sempre l'usuari del token (no es pot passar `user_uid`/`uid` pel cos)."""
     resp = post(client, {**intent_body('refuge', world[0]), 'user_uid': 'u2', 'uid': 'u2'})
     assert resp.status_code == 201
     assert intent_ids('u2') == [] and len(intent_ids('u1')) == 1
 
-
-# =================================== permisos (documentats; no canvien) ===================================
 
 def test_anonim_401(client, world):
     assert api_post(client, INTENTS, None, intent_body('refuge', world[0])).status_code == 401
@@ -236,8 +214,6 @@ def test_rutes_i_noms_conservats():
     assert resolve('/api/media/upload-intents/confirm/').func.cls.__module__ == 'apps.uploads.views'
 
 
-# =================================== 500 ===================================
-
 def test_error_de_bd_500_amb_error_id_i_sense_filtrar(client, world, caplog):
     import logging
     secret = 'SELECT secret host=db.neon.tech'
@@ -253,7 +229,7 @@ def test_r2_no_pot_signar_500_i_no_deixa_files(client, world, r2store):
     r2store.client.generate_presigned_url.side_effect = Exception('r2 caigut: bucket=prod')
     resp = post(client, intent_body('refuge', world[0], files=[file_spec(), file_spec()]))
     assert resp.status_code == 500 and set(resp.json()) == {'error', 'error_id'} and 'prod' not in resp.text
-    assert intent_ids() == []                              # tot o res: cap intent orfe sense URL
+    assert intent_ids() == []
 
 
 def test_un_error_a_la_segona_fila_no_deixa_la_primera(client, world, r2store):

@@ -6,8 +6,6 @@ from apps.core.migration_utils import PostgresRunSQL
 CHECK = 'ALTER TABLE refuges.refuges ADD CONSTRAINT refuges_translation_hashes_ck ' \
         "CHECK (jsonb_typeof(description_translation_hashes) = 'object')"
 
-# Fins ara, canviar la descripció buidava les traduccions: les que hi ha són del text actual, escrit en francès. Un refugi
-# amb text i sense traduccions es queda sense hashes, és a dir, pendent en tots els idiomes.
 FILL = """
 UPDATE refuges.refuges r
    SET description_translation_hashes = jsonb_build_object('fr', md5(r.description)) || (

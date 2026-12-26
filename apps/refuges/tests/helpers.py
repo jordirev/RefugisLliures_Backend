@@ -1,15 +1,3 @@
-"""
-Ajudes de test del domini refugis (chunk 2).
-
-Els models de producció (`apps.refuges`, `apps.accounts`) encara no existeixen quan s'escriuen els tests:
-s'importen **de manera mandrosa** (`refuge_models()`, `account_models()`) perquè cada test falli pel seu propi motiu
-(`ModuleNotFoundError: apps.refuges`) en lloc de trencar la col·lecció de tota la suite.
-
-Les dades de prova s'escriuen amb el rol `app` dins `system_context()`, llevat del catàleg (`refuges`, `refuge_amenities`,
-`refuge_links`): `app` no hi té escriptura fins al chunk 8 (§7.2), i `as_owner()` el crea amb el rol de proves
-`test_fixtures` (`BYPASSRLS`, només existeix a la BD de proves: `scripts/dev/setup_local_postgres.sh`) dins la mateixa
-transacció del test.
-"""
 import importlib
 import json
 from contextlib import contextmanager
@@ -48,10 +36,7 @@ def load_json():
     return json.loads(JSON_PATH.read_text(encoding='utf-8'))
 
 
-# ---------- Dades de prova (rol app + system_context) ----------
-
 def make_user(uid='u1', username='', **fields):
-    """Fila de `users.users` + `user_public_profiles` (es creen a la mateixa transacció, com a l'alta real)."""
     from apps.core.rls import system_context
     am = account_models()
     with system_context():
@@ -62,7 +47,6 @@ def make_user(uid='u1', username='', **fields):
 
 @contextmanager
 def as_owner():
-    """Escriu amb el rol de proves `test_fixtures` (sense RLS) a la connexió `default`, dins la transacció en curs."""
     with connection.cursor() as cursor:
         cursor.execute('SET ROLE test_fixtures')
     yield
@@ -73,7 +57,6 @@ def as_owner():
 
 
 def make_refuge(name='Refugi Test', lat=42.5, long=1.5, amenities=None, links=None, **fields):
-    """Refugi + amenities (sempre, invariant §2.6) + enllaços ordenats (com a propietari: `as_owner()`)."""
     from django.contrib.gis.geos import Point
     rm = refuge_models()
     fields.setdefault('type_id', fields.pop('type', 'non gardé'))
@@ -98,18 +81,10 @@ def make_media(refuge, creator_uid, key=None, status='visible', minutes=0, **fie
             uploaded_at=T0 + timedelta(minutes=minutes), **fields)
 
 
-# ---------- HTTP ----------
-
 ENSURE_TAG = '/*ensure_profile*/'
 
 
 def ensure_profile(uid):
-    """Crea (si no hi és) la fila `users` + el perfil públic de `uid` (idempotent, rol `app` + `system_context()`).
-
-    Des del chunk 3 tot endpoint autenticat retorna 403 `profile_required` si l'UID no té fila a `users` (§7.3.6):
-    els tests del chunk 2 (que no proven això) deixen que els helpers HTTP creïn el perfil de qui fa la petició.
-    Les sentències porten `ENSURE_TAG` perquè `QueryCounter` no les compti.
-    """
     from apps.core.rls import system_context
     with system_context():
         with connection.cursor() as cur:
@@ -119,10 +94,6 @@ def ensure_profile(uid):
 
 
 def api_get(client, path, claims=None, *, ensure=True, **extra):
-    """GET com a anònim (`claims=None`) o amb un token de Firebase simulat (el middleware el verifica).
-
-    `ensure=False` no crea el perfil de qui fa la petició (per provar `profile_required`).
-    """
     if claims is None:
         return client.get(path, **extra)
     if ensure:
@@ -148,14 +119,10 @@ def admin_claims(uid='adm'):
     return {'uid': uid, 'role': 'admin'}
 
 
-# ---------- Comptatge de consultes (sense el soroll de transacció/context) ----------
-
 _NOISE = ('set_config', "current_setting('app.", 'SAVEPOINT', 'RELEASE SAVEPOINT', 'ROLLBACK TO SAVEPOINT', ENSURE_TAG)
 
 
 class QueryCounter:
-    """`with QueryCounter() as q: ...; q.count`, sense `set_config` (§5.3) ni punts de desat."""
-
     def __enter__(self):
         self._ctx = CaptureQueriesContext(connection)
         self._ctx.__enter__()

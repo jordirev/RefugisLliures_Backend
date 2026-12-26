@@ -1,4 +1,3 @@
-"""Descripció dels refugis en l'idioma d'`Accept-Language`: detall, cerca, propostes, pendents i restriccions de la BD."""
 import json
 from io import StringIO
 from types import SimpleNamespace

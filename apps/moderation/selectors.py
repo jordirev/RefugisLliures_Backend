@@ -1,12 +1,3 @@
-"""
-Lectures de `moderation` (substitueixen els DAOs de Firestore; docs/design/postgres-schema.md §2.20–§2.22, §5.3).
-
-- `list_reports`: **una sola consulta** amb `LEFT JOIN refuges.refuge_media` (cap N+1 per refugi). Cal ser admin (RLS).
-- `list_text_reports`: el mateix per als textos, amb el nom del refugi i el text actual.
-- `get_text`: el text que es denuncia (experiència, dubte o resposta).
-- `list_notices`: els avisos de l'usuari, més recents primer (RLS: només els propis o admin).
-- `hash_match`: la llista de hashes és il·legible per a `app`; només es consulta `moderation.fn_hash_match`.
-"""
 from types import SimpleNamespace
 from typing import List, NamedTuple, Optional
 from uuid import UUID
@@ -20,8 +11,6 @@ from apps.experiences import selectors as experience_selectors
 from .hashing import phash_hex_to_signed
 from .models import ContentType, ModerationNotice
 
-# Columnes de la denúncia i del mitjà (prefix `m_`) del `LEFT JOIN`. Només s'uneix el mitjà del mateix refugi de la
-# denúncia: una clau d'una altra ubicació o una `moderation-hold/...` (evidència) no en tenen previsualització.
 _LIST_SQL = """
 SELECT r.id, r.refuge_id, r.media_key, r.reporter_uid, r.reason, r.details, r.media_creator_uid, r.status, r.priority,
        r.created_at, r.resolved_at, r.resolved_by, r.action, r.statement, r.source,
@@ -30,8 +19,7 @@ SELECT r.id, r.refuge_id, r.media_key, r.reporter_uid, r.reason, r.details, r.me
   FROM moderation.media_reports r
   LEFT JOIN refuges.refuge_media m ON m.key = r.media_key AND m.refuge_id = r.refuge_id
  WHERE r.status = %s AND r.content_type = 'media'
- ORDER BY r.priority, r.created_at, r.id"""      # 'high' < 'normal': alta prioritat primer
-# Noms dels atributs dels models: `report_to_dict` i `media_to_dict` serveixen per a una instància i per a una fila.
+ ORDER BY r.priority, r.created_at, r.id"""
 _REPORT_COLUMNS = ('pk', 'refuge_id', 'media_key', 'reporter_id', 'reason', 'details', 'media_creator_id', 'status',
                    'priority', 'created_at', 'resolved_at', 'resolved_by_id', 'action', 'statement', 'source')
 _MEDIA_COLUMNS = ('key', 'thumb_key', 'media_type', 'width', 'height', 'blurhash', 'creator_id', 'uploaded_at',
@@ -39,10 +27,6 @@ _MEDIA_COLUMNS = ('key', 'thumb_key', 'media_type', 'width', 'height', 'blurhash
 
 
 def list_reports(status: str) -> List[SimpleNamespace]:
-    """
-    Denúncies amb `status`, ordenades per `(priority, created_at, id)`: un objecte amb els atributs de `MediaReport` i
-    `media` (els de `RefugeMedia`) o `None` si el mitjà ja no existeix.
-    """
     with connection.cursor() as cur:
         cur.execute(_LIST_SQL, [status])
         rows = cur.fetchall()
@@ -56,7 +40,6 @@ def list_reports(status: str) -> List[SimpleNamespace]:
     return result
 
 
-# `current_text`: el d'ara (l'autor d'una experiència la pot editar), o `NULL` si el text ja no existeix.
 _LIST_TEXT_SQL = """
 SELECT r.id, r.content_type, r.content_id, r.content_text, r.refuge_id, r.reporter_uid, r.reason, r.details,
        r.media_creator_uid, r.status, r.priority, r.created_at, r.resolved_at, r.resolved_by, r.action, r.statement,
@@ -74,7 +57,6 @@ _TEXT_COLUMNS = ('pk', 'content_type', 'content_id', 'content_text', 'refuge_id'
 
 
 def list_text_reports(status: str) -> List[SimpleNamespace]:
-    """Denúncies de textos amb `status`, en el mateix ordre que `list_reports`: 1 consulta. Cal ser admin (RLS)."""
     with connection.cursor() as cur:
         cur.execute(_LIST_TEXT_SQL, [status])
         return [SimpleNamespace(**dict(zip(_TEXT_COLUMNS, row))) for row in cur.fetchall()]
@@ -88,7 +70,6 @@ class ReportableText(NamedTuple):
 
 
 def get_text(content_type: str, content_id) -> Optional[ReportableText]:
-    """El text d'una experiència, un dubte o una resposta (1 consulta); `None` si no existeix o l'ID no és un UUID."""
     if content_type == ContentType.EXPERIENCE:
         experience = experience_selectors.get_experience(content_id)
         return experience and ReportableText(experience.pk, experience.refuge_id, experience.creator_id,
@@ -100,21 +81,16 @@ def get_text(content_type: str, content_id) -> Optional[ReportableText]:
 
 
 def list_notices(uid: str) -> List[ModerationNotice]:
-    """Avisos de moderació de l'usuari, més recents primer (desempat per `id` descendent)."""
     return list(ModerationNotice.objects.filter(user_id=uid).order_by('-created_at', '-id'))
 
 
 class HashMatch(NamedTuple):
     entry_id: str
     category: str
-    match_type: str        # 'sha256' | 'phash'
+    match_type: str
 
 
 def hash_match(sha256: Optional[str] = None, phash_hex: Optional[str] = None) -> Optional[HashMatch]:
-    """
-    Coincidència amb la llista de hashes prohibits (sha256 exacte o pHash a distància de Hamming <= 6) via
-    `moderation.fn_hash_match`. Un `phash_hex` invàlid no coincideix (no llança). Sense cap hash no fa cap consulta.
-    """
     phash = None
     if phash_hex:
         try:

@@ -1,20 +1,3 @@
-"""
-`apps.audit.services.AuditLogService.log` (chunk 9; D40 (3); §2.24): registre d'auditoria a PostgreSQL.
-
-Contracte (`apps/audit/services.py`):
-- Mateixes constants `ACTION_*` i mateixa signatura `audit_log_service.log(actor_uid, action, target_type=None,
-  target_id=None, metadata=None) -> bool` (instància `audit_log_service` de la classe `AuditLogService`).
-- Escriu a `audit.audit_logs`. **Mai trenca el flux**: l'`INSERT` va dins un *savepoint* i qualsevol error (CHECK, FK, RLS,
-  BD caiguda) retorna `False` i no avorta la transacció del cridant.
-- Actor `'system'`/`None` -> `actor_uid` NULL escrit amb `system_context()` acotat (no deixa `app.is_system` actiu).
-  Un actor que no és el del context de RLS no es pot falsificar (retorna `False`).
-- Un usuari afectat (`target_type == 'user'`) va a `subject_uid` i **no** a `target_id` (queda NULL) ni a `metadata`.
-- `legal_hold` derivat de l'acció/metadades (`is_legal_hold(action, metadata)`): `moderation.hash_block`,
-  `moderation.user_blocked` amb `reason` `csam_confirmed`/`moderation_hash_match`, `moderation.resolve` amb `csam=true` i
-  `media.report` amb `reason='child_sexual_abuse'`. `expire_at` = `created_at` + 365 dies (5 anys si `legal_hold`).
-- `metadata`: dict (els valors no serialitzables, com `UUID`/`datetime`, es desen com a text); `target_id`/`target_type`
-  es trunquen a la longitud de la columna en lloc de fallar. Si `metadata` no hi cap (16 KB), es desa reduït.
-"""
 import uuid
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -35,8 +18,6 @@ def log(audit, uid, *args, **kwargs):
         return audit.audit_log_service.log(*args, **kwargs)
 
 
-# =================================== API del mòdul ===================================
-
 def test_constants_d_accio_amb_els_mateixos_valors_que_el_servei_legacy(audit):
     expected = {
         'ACTION_UPLOAD_INTENT': 'media.upload_intent', 'ACTION_UPLOAD_CONFIRM': 'media.upload_confirm',
@@ -56,8 +37,6 @@ def test_signatura_i_instancia(audit):
     params = list(inspect.signature(audit.AuditLogService.log).parameters)
     assert params[:6] == ['self', 'actor_uid', 'action', 'target_type', 'target_id', 'metadata']
 
-
-# =================================== escriptura ===================================
 
 def test_escriu_una_entrada_completa(world, audit):
     assert log(audit, 'u1', 'u1', audit.ACTION_MEDIA_DELETE, 'media', 'refugis-lliures/x/a.webp',
@@ -99,8 +78,6 @@ def test_target_id_i_target_type_llargs_es_trunquen(world, audit):
     assert len(row['target_id']) == 500 and len(row['target_type']) == 32
 
 
-# =================================== actor sistema ===================================
-
 @pytest.mark.parametrize('actor', ['system', None, ''])
 def test_actor_sistema_es_null(world, audit, actor):
     assert log(audit, 'u1', actor, audit.ACTION_MODERATION_AUTO_HIDE, 'media', 'k', {'refuge_id': 'r'}) is True
@@ -108,7 +85,6 @@ def test_actor_sistema_es_null(world, audit, actor):
 
 
 def test_actor_sistema_sense_cap_context_de_rls(world, audit):
-    """Un job/comanda no té context: el servei posa el seu `system_context()` acotat."""
     assert audit.audit_log_service.log(None, 'moderation.auto_hide', 'media', 'k') is True
     assert audit_rows()[0]['actor_uid'] is None
 
@@ -119,14 +95,13 @@ def test_el_context_de_sistema_no_es_filtra(world, audit):
         with connection.cursor() as cur:
             cur.execute('SELECT core.is_system(), core.uid()')
             assert cur.fetchone() == (False, 'u1')
-        # un usuari corrent no pot tornar a escriure com a sistema per haver-ho fet una vegada
         with connection.cursor() as cur:
             with pytest.raises(DatabaseError), transaction.atomic():
                 cur.execute("INSERT INTO audit.audit_logs (actor_uid, action) VALUES (NULL, 'media.list')")
 
 
 def test_no_es_pot_falsificar_un_actor(world, audit):
-    assert log(audit, 'u2', 'u1', 'media.list') is False              # el context és u2, l'actor diu u1
+    assert log(audit, 'u2', 'u1', 'media.list') is False
     assert audit_rows() == []
 
 
@@ -135,8 +110,6 @@ def test_un_admin_registra_com_a_ell_mateix(world, audit):
         assert audit.audit_log_service.log('adm', 'moderation.reports_list', 'media_reports', 'pending', {'count': 2})
     assert audit_rows()[0]['actor_uid'] == 'adm'
 
-
-# =================================== usuari afectat -> subject_uid ===================================
 
 def test_target_user_va_a_subject_uid_i_no_a_target_id(world, audit):
     assert log(audit, 'adm', 'adm', audit.ACTION_USER_BLOCKED, 'user', 'u1', {'reason': 'strikes', 'report_id': 'r1'}) is False \
@@ -153,8 +126,8 @@ def test_subject_inexistent_no_trenca_res(world, audit):
     with rls_context(uid='adm', is_admin=True):
         assert audit.audit_log_service.log('adm', 'moderation.user_blocked', 'user', 'fantasma', {}) is False
         with connection.cursor() as cur:
-            cur.execute('SELECT 1')                                   # la transacció continua viva
-            cur.execute('SET CONSTRAINTS ALL IMMEDIATE')              # i no queda cap violació diferida pendent
+            cur.execute('SELECT 1')
+            cur.execute('SET CONSTRAINTS ALL IMMEDIATE')
     assert audit_rows() == []
 
 
@@ -169,8 +142,6 @@ def test_confirmar_l_edat_registra_user_age_confirmed_amb_subject_uid(client, au
     assert row['metadata'] == {'age_threshold': 16}
     assert born.isoformat() not in str(row['metadata'])
 
-
-# =================================== legal_hold ===================================
 
 @pytest.mark.parametrize('action,metadata,expected', [
     ('moderation.hash_block', {'provider': 'hash_blocklist'}, True),
@@ -202,8 +173,6 @@ def test_les_files_legal_hold_duren_cinc_anys(world, audit):
     r = rows['moderation.auto_hide']
     assert r['legal_hold'] is False and abs(r['expire_at'] - r['created_at'] - timedelta(days=365)) < timedelta(seconds=1)
 
-
-# =================================== mai trenca el flux ===================================
 
 @pytest.mark.parametrize('action', ['BAD', 'sense_punt', 'media.', 'Media.report', 'media.report2', 'a' * 49 + '.x', ''])
 def test_accio_amb_format_invalid_retorna_false_i_la_transaccio_continua(world, audit, action):
@@ -262,7 +231,7 @@ def test_un_error_de_bd_no_avorta_la_transaccio_del_cridant(world, audit):
             assert audit.audit_log_service.log('u1', 'media.list') is False
         with connection.cursor() as cur:
             cur.execute("UPDATE users.user_public_profiles SET username = 'despres' WHERE uid = 'u1'")
-            assert cur.rowcount == 1                                 # el flux de negoci continua
+            assert cur.rowcount == 1
     assert sql("SELECT username FROM users.user_public_profiles WHERE uid = 'u1'") == [('despres',)]
 
 
@@ -278,7 +247,6 @@ def test_no_llanca_mai_sigui_quin_sigui_l_error(world, audit, exc):
 
 
 def test_la_violacio_de_fk_no_surt_al_commit(world, audit):
-    """Actor inexistent: amb una FK diferida, l'error rebentaria al final de la petició."""
     with rls_context(uid='fantasma'):
         assert audit.audit_log_service.log('fantasma', 'media.list') is False
         with connection.cursor() as cur:
@@ -291,11 +259,10 @@ def test_cost_de_consultes_acotat(world, audit):
     with rls_context(uid='u1'):
         with QueryCounter() as q:
             audit.audit_log_service.log('u1', 'media.list', 'refuge', 'r', {'count': 1})
-    assert q.count == 1, q.queries                                    # només l'INSERT
+    assert q.count == 1, q.queries
 
 
 def test_no_toca_firestore(world, audit):
-    """Firestore ja no existeix al codi (D43): cap client se'n pot crear."""
     from unittest.mock import patch
     with patch('google.cloud.firestore.Client', side_effect=AssertionError('Firestore!')):
         assert log(audit, 'u1', 'u1', 'media.list') is True

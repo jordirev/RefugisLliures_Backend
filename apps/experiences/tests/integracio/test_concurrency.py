@@ -1,11 +1,3 @@
-"""
-Concurrència de la mitjana de condició (§2.9): el *trigger* bloqueja la fila del refugi (`SELECT … FOR NO KEY
-UPDATE`) i serialitza els vots, de manera que dos (o més) vots simultanis no es trepitgen (cap *lost update*, la
-mitjana i `n` són exactes). No cal `select_for_update` a l'aplicació.
-
-Cada fil usa la seva pròpia connexió `app`; les dades es comprometen de debò amb la connexió `migrator` (fixture
-`commit_world`, que les esborra abans i després).
-"""
 import threading
 
 import pytest
@@ -40,7 +32,6 @@ def commit_world(migrator_db):
 
 
 def run_parallel(django_db_blocker, jobs):
-    """Executa cada `job()` en un fil (barrera d'inici); retorna `[('ok', valor) | ('err', excepcio)]` en ordre."""
     barrier = threading.Barrier(len(jobs))
     results = [None] * len(jobs)
 
@@ -120,7 +111,6 @@ def test_patch_i_vot_nou_simultanis(commit_world, migrator_db, django_db_blocker
     results = run_parallel(django_db_blocker, [patch_job, vote_job(uids[1], 0), vote_job(uids[2], 2)])
     assert [r[0] for r in results] == ['ok'] * 3, results
     c, n = state(migrator_db, rid)
-    # valors finals: 3 (editat), 0 i 2 -> n = 3, mitjana 5/3 (independent de l'ordre d'execució)
     assert n == 3 and c == pytest.approx(5 / 3)
 
 
@@ -143,7 +133,6 @@ def test_dos_patch_simultanis_de_la_mateixa_experiencia(commit_world, migrator_d
         (final_value,) = cur.fetchone()
     c, n = state(migrator_db, rid)
     assert n == 1 and final_value in (2, 3)
-    # la mitjana ha de coincidir amb l'únic valor que ha quedat a la fila (cap deriva per l'ordre dels dos PATCH)
     assert c == pytest.approx(final_value)
 
 
@@ -172,7 +161,6 @@ def test_esborrar_i_votar_alhora_no_es_trepitgen(commit_world, migrator_db, djan
 
 
 def test_un_vot_no_espera_qui_te_una_fk_oberta_cap_al_refugi(commit_world, migrator_db):
-    """Confirmar diverses fotos manté un `KEY SHARE` del refugi: un vot no l'ha d'esperar (`lock_timeout` → 500)."""
     from apps.experiences import services
     rid, uids = commit_world(1)
     with transaction.atomic(using='migrator'):

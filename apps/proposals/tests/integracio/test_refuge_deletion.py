@@ -1,11 +1,3 @@
-"""
-Aprovar una proposta `delete` (A5, R15, R17, §8.5): en **una** transacció (1) es rebutgen les altres propostes pendents
-del refugi, (2) es llegeixen les claus d'R2 dels seus mitjans (tots: ocults, d'altres usuaris, d'experiències, amb
-miniatura) amb `system_context()` i s'esborren els fitxers, (3) s'esborra el refugi i la BD cascadeja amb els privilegis
-del propietari: serveis, enllaços, mitjans, visites, reformes (+ participants, expulsats, enllaç),
-experiències, dubtes (+ respostes), preferits, visitats i intents de pujada. Si R2 falla, 500 i es desfà tot (com
-`delete_media` i l'esborrat d'experiència, D38). `media_deletion_queue` és del chunk 9.
-"""
 import logging
 
 import pytest
@@ -50,7 +42,6 @@ def counts(refuge):
 
 
 def populate(refuge, tag):
-    """Dades de totes les apps migrades penjant del refugi; retorna les claus d'R2 (clau i miniatura)."""
     keys = set()
 
     def media(creator, n, status='visible', experience=None, thumb=True):
@@ -80,7 +71,6 @@ def populate(refuge, tag):
 
 @pytest.fixture
 def scene(world):
-    """Refugi `r` (amb de tot, també enllaços) i un altre `keep` idèntic que ha de sobreviure."""
     r = make_refuge(name='A esborrar', lat=44.0, links=['https://a.test/r1', 'https://a.test/r2'])
     keep = world[1]
     return r, keep, populate(r, 'r'), populate(keep, 'k')
@@ -98,21 +88,20 @@ def test_la_cascada_esborra_tot_el_del_refugi_i_res_mes(client, scene):
     pid, resp = delete_via_api(client, r)
     assert resp.status_code == 200, resp.content
     assert all(v == 0 for v in counts(r).values()), counts(r)
-    assert counts(keep) == before_keep                                        # l'altre refugi, intacte
+    assert counts(keep) == before_keep
     assert str(r.pk) not in refuge_ids() and str(keep.pk) in refuge_ids()
-    assert sql('SELECT count(*) FROM users.users') == [(5,)]                  # els usuaris no es toquen
+    assert sql('SELECT count(*) FROM users.users') == [(5,)]
 
 
 def test_esborra_a_r2_totes_les_claus_i_miniatures_del_refugi_i_cap_d_un_altre(client, scene, r2):
     r, keep, r_keys, k_keys = scene
     _, resp = delete_via_api(client, r)
     assert resp.status_code == 200
-    assert r2.deleted_keys() == r_keys                                        # ocults, d'altres usuaris i d'experiències inclosos
+    assert r2.deleted_keys() == r_keys
     assert not r2.deleted_keys() & k_keys
 
 
 def test_a5_totes_les_fotos_son_d_experiencies_no_falla_a_mitges(client, world, r2):
-    """Abans (TECH_DEBT A5) l'aprovació fallava amb 500 després d'haver esborrat dubtes i experiències."""
     r = make_refuge(name='Només experiències', lat=44.0)
     exp = make_experience(r, 'u1', condition=3)
     make_exp_media(r, 'u1', exp, key=f'refugis-lliures/{r.pk}/e.webp', thumb_key=f'refugis-lliures/{r.pk}/e-t.webp')
@@ -153,9 +142,9 @@ def test_si_r2_falla_500_i_es_desfa_tot(client, scene, r2, caplog, how):
     body = resp.json()
     assert set(body) == {'error', 'error_id'} and 'bucket=prod' not in resp.content.decode()
     assert any(body['error_id'] in rec.getMessage() and rec.exc_info for rec in caplog.records)
-    assert counts(r) == before and str(r.pk) in refuge_ids()                  # res no s'ha esborrat a la BD
+    assert counts(r) == before and str(r.pk) in refuge_ids()
     assert proposal_row(pid)['status'] == 'pending'
-    assert proposal_row(other)['status'] == 'pending'                         # el rebuig automàtic també es desfà
+    assert proposal_row(other)['status'] == 'pending'
     assert proposal_row(other)['rejection_reason'] is None
 
 
@@ -169,8 +158,6 @@ def test_es_pot_reintentar_l_aprovacio_quan_r2_torna(client, scene, r2):
     assert api_post(client, approve_url(pid), admin_claims('adm')).status_code == 200
     assert str(r.pk) not in refuge_ids()
 
-
-# =================================== propostes ===================================
 
 def test_l_historial_de_propostes_sobreviu_amb_refuge_id_null_i_la_foto(client, world):
     r1, r2_ = world
@@ -231,7 +218,6 @@ def test_el_refugi_esborrat_no_surt_a_cap_lectura_de_l_api(client, scene):
 
 
 def test_defensa_en_profunditat_nomes_s_esborren_claus_sota_el_prefix_del_refugi(client, world, r2):
-    """Una clau fora de `refugis-lliures/{refuge_id}/` (dada corrupta, `..`, d'un altre refugi) no es passa mai a R2."""
     r, other = world[0], world[1]
     own = f'refugis-lliures/{r.pk}/propi.webp'
     make_media(r, 'u1', key=own, minutes=1)

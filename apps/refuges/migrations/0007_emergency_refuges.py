@@ -1,9 +1,3 @@
-"""
-Passa a tipus `emergence` els refugis que ja són a la BD i tenen un enllaç de la FEEC, i dos de la UEC: el Mataró
-(Jardí Mataró) i el de Baborte (Cinquantenari). Decisió del PO, 25/12/2026.
-
-Amb la BD buida no fa res: `load_refuges` ja carrega el catàleg amb aquest tipus. La reversa conserva els tipus nous.
-"""
 from django.db import migrations
 
 from apps.core.migration_utils import PostgresRunSQL

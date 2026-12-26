@@ -1,4 +1,3 @@
-"""El `/admin/` de Django no té cap usuari propi: un token de l'API no hi dona accés, ni el d'un admin."""
 from unittest.mock import patch
 
 import pytest

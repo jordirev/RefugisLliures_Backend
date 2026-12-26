@@ -1,10 +1,3 @@
-"""
-Serializers d'entrada de `apps.accounts.serializers` (chunk 3).
-
-Contracte: `UserCreateSerializer`, `UserUpdateSerializer`, `AgeConfirmationSerializer` i `RefugeIdSerializer`
-(substitueix `UserRefugiSerializer`). L'idioma es valida contra el cataleg `users.languages` (BD, §2.1.1), no contra una
-llista fixa; per aixo els tests necessiten Postgres.
-"""
 from datetime import timedelta
 
 import pytest
@@ -20,8 +13,6 @@ def S():
     return serializers
 
 
-# ---------- UserCreateSerializer ----------
-
 def test_create_valida_i_normalitza(S):
     s = S.UserCreateSerializer(data={'username': '  Anna  ', 'language': ' ES ', 'birth_date': '1990-05-17'})
     assert s.is_valid(), s.errors
@@ -34,7 +25,7 @@ def test_create_buit_es_valid_i_l_idioma_per_defecte_es_en(S):
     s = S.UserCreateSerializer(data={})
     assert s.is_valid(), s.errors
     assert s.validated_data.get('username', '') == ''
-    assert s.validated_data.get('language', 'en') == 'en'       # canvi de contracte: 'ca' -> 'en' (§12 #11)
+    assert s.validated_data.get('language', 'en') == 'en'
     assert 'birth_date' not in s.validated_data
 
 
@@ -65,10 +56,7 @@ def test_create_el_cataleg_d_idiomes_es_a_la_bd_no_al_codi(S, AM):
     assert s.validated_data['language'] == 'it'
 
 
-# ---------- UserUpdateSerializer (TECH_DEBT M1) ----------
-
 def test_update_no_afegeix_cap_idioma_per_defecte(S):
-    """M1/gotcha 6: el PATCH d'usuari no ha de resetejar `language` (cap `default=` en un serializer d'update)."""
     s = S.UserUpdateSerializer(data={'username': 'Nou'})
     assert s.is_valid(), s.errors
     assert s.validated_data == {'username': 'Nou'}
@@ -81,7 +69,6 @@ def test_update_idioma_sol(S):
 
 
 def test_update_exigeix_almenys_un_camp(S):
-    """M1: el `validate()` «almenys un camp» mai fallava; ara un cos buit (o sense camps coneguts) es rebutja."""
     for data in ({}, {'is_blocked': True}, {'moderation_strikes': 0}):
         s = S.UserUpdateSerializer(data=data)
         assert not s.is_valid(), data
@@ -106,8 +93,6 @@ def test_update_invalid(S, data, field):
     assert not s.is_valid() and field in s.errors
 
 
-# ---------- AgeConfirmationSerializer ----------
-
 def test_age_requereix_birth_date(S):
     assert 'birth_date' in (lambda s: (s.is_valid(), s.errors)[1])(S.AgeConfirmationSerializer(data={}))
 
@@ -122,8 +107,6 @@ def test_age_data_valida_i_avui_es_valid(S):
         s = S.AgeConfirmationSerializer(data={'birth_date': d.isoformat()})
         assert s.is_valid(), (d, s.errors)
 
-
-# ---------- RefugeIdSerializer ----------
 
 def test_refuge_id_obligatori_i_no_buit(S):
     assert S.RefugeIdSerializer(data={'refuge_id': 'abc'}).is_valid()

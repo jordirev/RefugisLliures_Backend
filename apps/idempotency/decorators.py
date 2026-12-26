@@ -1,8 +1,3 @@
-"""
-`@idempotent`: un POST que crea files no es repeteix si l'app el reenvia amb la mateixa capçalera `Idempotency-Key`.
-
-El cas que resol: el servidor desa l'enviament però la resposta es perd pel camí i l'app el torna a enviar.
-"""
 import functools
 import logging
 import re
@@ -35,12 +30,6 @@ IDEMPOTENCY_KEY_PARAM = openapi.Parameter(
 
 
 def idempotent(view):
-    """
-    Per al `post` d'una `APIView` amb usuari i dins d'`ATOMIC_REQUESTS`. DRF ja ha comprovat sessió i permisos quan
-    s'executa, també abans de tornar una resposta desada. Sense capçalera no fa res.
-
-    Només es desen les respostes 2xx: després d'un error la clau queda lliure i el reintent es torna a provar.
-    """
     @functools.wraps(view)
     def wrapper(self, request, *args, **kwargs):
         key = request.headers.get(HEADER)
@@ -65,7 +54,7 @@ def idempotent(view):
             try:
                 services.save_response(uid, key, digest, response.status_code, response.data)
             except Exception as exc:
-                transaction.set_rollback(True)      # sense la clau, el reintent crearia un duplicat: es desfà tot
+                transaction.set_rollback(True)
                 return server_error(ERR_SAVE, exc, logger=logger)
         return response
 

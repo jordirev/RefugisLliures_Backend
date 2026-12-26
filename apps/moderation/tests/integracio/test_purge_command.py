@@ -1,19 +1,3 @@
-"""
-Comanda `python manage.py purge_moderation` (chunk 9; §8.3, D40 (2)): retenció de denúncies i avisos.
-
-Contracte:
-- Comanda a `apps/moderation/management/commands/purge_moderation.py`; delega en
-  `apps.moderation.services.purge_expired(batch_size=5000) -> dict` (`{'reports': n, 'notices': m}`), que s'executa amb
-  `system_context()` propi (és un job: no hi ha petició ni context de RLS).
-- Denúncies **no** `legal_hold`: s'esborren 24 mesos després de **resoldre's**; les pendents no s'esborren mai.
-  Denúncies `legal_hold`: 5 anys després de la resolució (o de la creació si no s'han resolt).
-- Avisos: 24 mesos després de crear-se (es creen en resoldre), **excepte** els lligats a una denúncia `legal_hold`
-  encara vigent; aquests cauen quan caduca la denúncia (5 anys). `moderation_notices` no té columna `legal_hold`.
-- Per lots de `batch_size` (5.000 per defecte); idempotent.
-- Sortida: «Denúncies purgades: N» i «Avisos purgats: M». Si falla: `CommandError` (codi de sortida != 0, com D28) amb
-  un missatge fix (sense el text de l'excepció) i la traça al log.
-- Cap efecte sobre `refuge_media`, R2, `audit_logs` ni usuaris. **No està planificada** (TECH_DEBT R18).
-"""
 import logging
 from datetime import timedelta
 from io import StringIO
@@ -64,7 +48,7 @@ def test_denuncies_no_legal_hold_24_mesos_despres_de_resoldre(world):
     out = run()
     assert 'Denúncies purgades: 1' in out
     assert report_row(old) is None
-    assert report_row(recent) is not None and report_row(old_pending) is not None      # les pendents no caduquen
+    assert report_row(recent) is not None and report_row(old_pending) is not None
 
 
 def test_denuncies_legal_hold_cinc_anys_despres_de_resoldre_o_de_crear(world):
@@ -89,7 +73,6 @@ def test_una_legal_hold_anonimitzada_es_purga_igual_als_cinc_anys(world):
 
 
 def test_la_resolucio_i_no_la_creacio_marca_el_termini_de_24_mesos(world):
-    """Creada fa 30 mesos però resolta fa 5: es conserva."""
     rid = make_report(world[0], 'k1', 'u2', creator='u1', status='resolved', created_at=ago(30), resolved_at=ago(5))
     run()
     assert report_row(rid) is not None
@@ -147,7 +130,7 @@ def test_esborra_per_lots_de_5000(world):
     assert 'Denúncies purgades: 12000' in out
     deletes = [x['sql'] for x in q.captured_queries
                if x['sql'].lstrip().upper().startswith('DELETE') and 'media_reports' in x['sql']]
-    assert 3 <= len(deletes) <= 4, len(deletes)                                     # 5000 + 5000 + 2000 (+ un lot buit)
+    assert 3 <= len(deletes) <= 4, len(deletes)
     assert report_row(keep) is not None and count_reports() == 1
 
 

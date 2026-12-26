@@ -1,7 +1,3 @@
-"""
-`visitors` del detall de refugi (§4, §5.2, decisio 5): nomes per a admins, des de `users.user_visited_refuges`.
-Substitueix el `[]` provisional del chunk 2 (`apps.refuges.selectors.get_visitor_uids`).
-"""
 import pytest
 
 from apps.accounts.tests.helpers import (
@@ -77,9 +73,9 @@ def test_selector_get_visitor_uids_amb_context_d_admin_i_normal(world):
     with rls_context(uid='adm', is_admin=True):
         assert sorted(selectors.get_visitor_uids(a.pk)) == ['u1', 'u2']
     with rls_context(uid='u3'):
-        assert selectors.get_visitor_uids(a.pk) == []                  # la RLS no deixa veure'ls
+        assert selectors.get_visitor_uids(a.pk) == []
     with rls_context(uid='u1'):
-        assert selectors.get_visitor_uids(a.pk) == ['u1']              # nomes la fila propia
+        assert selectors.get_visitor_uids(a.pk) == ['u1']
 
 
 def test_get_visitor_uids_accepta_string(world):

@@ -1,16 +1,3 @@
-"""
-Ajudes de test del domini moderació (chunk 9): denúncies, avisos i llista de hashes (schema `moderation`).
-
-Reutilitza les dels chunks anteriors (`make_user` amb l'edat confirmada, `make_refuge`, `make_media`, `as_owner`, `sql`,
-`QueryCounter`, `api_*`, l'R2 fals `R2Store`...). Els models de producció (`apps.moderation`, `apps.audit`) encara no
-existeixen quan s'escriuen els tests: s'importen de manera mandrosa perquè cada test falli pel seu propi motiu.
-
-- Les files de `moderation.media_reports` / `moderation_notices` dels fixtures es creen amb SQL pla (rol `app` dins
-  `system_context()`: passa la RLS i **no** salta els `CHECK`/`UNIQUE`).
-- La llista de hashes (`moderation_hash_blocklist`) és il·legible per a `app`: els fixtures hi escriuen amb el rol de
-  proves `test_fixtures` (`as_owner()`, `BYPASSRLS`) dins la transacció del test.
-- Constants de domini (motius, accions, tipus): vegeu les de `apps.moderation.models` (contracte).
-"""
 import importlib
 import json
 import uuid
@@ -50,7 +37,6 @@ HIDDEN = 'hidden_pending_review'
 
 
 def make_user(uid='u1', username='', **fields):
-    """Usuari amb l'edat confirmada (denunciar exigeix `IsAgeConfirmed`); es pot sobreescriure."""
     return _make_user(uid, username, **fields)
 
 
@@ -85,8 +71,6 @@ def media_key_for(refuge, name='m1'):
     return f'refugis-lliures/{refuge.pk}/{name}.webp'
 
 
-# ---------- Dades de prova ----------
-
 REPORT_COLS = ('id', 'refuge_id', 'media_key', 'reporter_uid', 'reason', 'details', 'media_creator_uid', 'status',
                'priority', 'created_at', 'resolved_at', 'resolved_by', 'action', 'statement', 'source', 'legal_hold',
                'anonymized_at')
@@ -96,11 +80,6 @@ def make_report(refuge, media_key, reporter='u2', reason='hate_speech', *, creat
                 priority=None, source='user', minutes=0, legal_hold=None, details=None, report_id=None,
                 resolved_by='adm', resolved_at=None, action='remove', statement='motiu', created_at=None,
                 anonymized_at=None):
-    """Insereix una denúncia i en retorna l'`id` (`str`). `created_at` = `T0 + minutes` si no s'indica.
-
-    `source='automatic'` ⇒ `reporter=None`. Una denúncia `resolved` rep `resolved_at` (per defecte `created_at + 1 h`),
-    `action` i `statement` (el `CHECK` de resolució ho exigeix). `legal_hold` per defecte: `reason == CSAM`.
-    """
     if source == 'automatic':
         reporter = None
     if legal_hold is None:
@@ -132,13 +111,11 @@ def _report_dict(row):
 
 
 def report_row(report_id):
-    """Fila de `media_reports` com a diccionari (`id`/`refuge_id` com a `str`) o `None`."""
     rows = sql(f'SELECT {", ".join(REPORT_COLS)} FROM moderation.media_reports WHERE id = %s', [report_id])
     return _report_dict(rows[0]) if rows else None
 
 
 def report_rows(**where):
-    """Totes les denúncies (ordenades per `created_at, id`); `where` filtra per igualtat de columna."""
     clause = ' AND '.join(f'{k} = %s' for k in where) or 'true'
     rows = sql(f'SELECT {", ".join(REPORT_COLS)} FROM moderation.media_reports WHERE {clause} '
                'ORDER BY created_at, id', list(where.values()))
@@ -156,7 +133,6 @@ NOTICE_COLS = ('id', 'user_uid', 'type', 'statement', 'created_at', 'refuge_id',
 def make_notice(uid, type='content_removed', *, statement='Declaració de motius', refuge=None, media_key=None,
                 reason=None, action=None, report_id=None, automated=False, strikes=None, minutes=0, created_at=None,
                 notice_id=None):
-    """Insereix un avís i en retorna l'`id` (`str`). `created_at` = `T0 + minutes` si no s'indica."""
     cols = ['user_uid', 'type', 'statement', 'created_at', 'refuge_id', 'media_key', 'reason', 'action', 'report_id',
             'automated', 'strikes']
     params = [uid, type, statement, created_at or at(minutes), getattr(refuge, 'pk', refuge), media_key, reason,
@@ -183,7 +159,6 @@ def notice_rows(uid=None):
 
 
 def make_hash(sha256=None, phash=None, category='csam', source='proves'):
-    """Entrada de la llista de hashes (rol `test_fixtures`: `app` no hi té cap privilegi). `phash`: `int` amb signe."""
     with as_owner():
         rows = sql('INSERT INTO moderation.moderation_hash_blocklist (sha256, phash, category, source) '
                    'VALUES (%s, %s, %s, %s) RETURNING id', [sha256, phash, category, source])
@@ -216,13 +191,12 @@ AUDIT_COLS = ('actor_uid', 'subject_uid', 'action', 'target_type', 'target_id', 
 
 
 def audit_rows(action=None):
-    """Entrades d'`audit.audit_logs` com a diccionaris (ordenades per `created_at, id`)."""
     where, params = ('WHERE action = %s', [action]) if action else ('', [])
     rows = sql(f'SELECT {", ".join(AUDIT_COLS)} FROM audit.audit_logs {where} ORDER BY created_at, id', params)
     out = []
     for r in rows:
         d = dict(zip(AUDIT_COLS, r))
-        if isinstance(d['metadata'], str):                # el `jsonb` d'un cursor cru surt com a `str` (GOTCHAS #80)
+        if isinstance(d['metadata'], str):
             d['metadata'] = json.loads(d['metadata'])
         out.append(d)
     return out

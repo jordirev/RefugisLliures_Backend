@@ -1,4 +1,3 @@
-"""Propostes: crear-les, revisar-les i el que canvia al catàleg quan un admin les aprova."""
 import secrets
 from datetime import datetime, timedelta
 
@@ -17,7 +16,6 @@ LINK_USED = 'A link of the proposal already belongs to another refuge'
 
 
 def new_payload(**fields):
-    """Refugi vàlid amb un nom únic, al mig de l'oceà."""
     coord = {'lat': -(10 + secrets.randbelow(30_000) / 1000), 'long': -(10 + secrets.randbelow(15_000) / 1000)}
     return {'name': seed_name(f'e2e {secrets.token_hex(6)}'), 'coord': coord, **fields}
 
@@ -67,7 +65,6 @@ def author(make_user):
 
 @pytest.fixture(scope='module')
 def shared_refuge(make_refuge):
-    """Refugi que cap test no modifica (només hi queden propostes sense aprovar)."""
     return make_refuge()
 
 
@@ -114,14 +111,14 @@ def test_cicle_complet_crear_canviar_i_buidar(author, admin, anonymous):
         'info_comp': {**dict.fromkeys(AMENITIES, 0), 'cheminee': 1}, 'description': payload['description'],
         'links': links, 'type': 'orri', 'modified_at': today, 'region': 'Seed Aran', 'departement': None,
         'condition': 2}
-    for verdict in ('approve', 'reject'):                                                 # no es revisa dues vegades
+    for verdict in ('approve', 'reject'):
         response = review(admin, created, verdict)
         assert (response.status_code, response.json()) == (409, {'error': 'Proposal is already approved'})
 
     partial = propose(author, 'update', refuge_id=refuge, payload={'places': 33})
     assert (partial['refuge_id'], partial['refuge_snapshot'], partial['payload'], partial['comment']) == (
         refuge, before, {'places': 33}, None)
-    assert detail(anonymous, refuge) == before                                            # fins que no s'aprova, res
+    assert detail(anonymous, refuge) == before
     approve(admin, partial)
     assert detail(anonymous, refuge) == {**before, 'places': 33}
 
@@ -132,18 +129,16 @@ def test_cicle_complet_crear_canviar_i_buidar(author, admin, anonymous):
     assert detail(anonymous, refuge) == {
         **before, 'name': f"{payload['name']} bis", 'coord': pytest.approx(moved), 'altitude': None, 'places': None,
         'description': '', 'region': None, 'type': 'fermée', 'links': links[1:],
-        'info_comp': {**dict.fromkeys(AMENITIES, 0), 'poele': 1}}                         # `condition: null` no la toca
-    assert mine(author)[partial['id']]['refuge_snapshot'] == before                       # la foto no canvia mai
+        'info_comp': {**dict.fromkeys(AMENITIES, 0), 'poele': 1}}
+    assert mine(author)[partial['id']]['refuge_snapshot'] == before
 
 
 def edited(refuge, **changes):
-    """El payload que envia l'app en editar serveis: els 12, tal com els veia l'autor, amb els seus canvis."""
     return {'info_comp': {**refuge['info_comp'], **changes}}
 
 
 def test_aprovar_una_proposta_antiga_no_desfa_els_serveis_que_n_ha_canviat_una_altra(
         author, make_user, admin, anonymous, make_refuge):
-    """La Marta proposa afegir llenya; mentre espera, s'aprova que hi ha aigua i que ja no hi ha estufa."""
     refuge = make_refuge(info_comp={'lits': 1, 'poele': 1})
     before = detail(anonymous, refuge)
     marta = propose(author, 'update', refuge_id=refuge, payload=edited(before, bois=1))
@@ -155,7 +150,6 @@ def test_aprovar_una_proposta_antiga_no_desfa_els_serveis_que_n_ha_canviat_una_a
     approve(admin, marta)
     assert detail(anonymous, refuge) == {**before, **edited(before, eau=1, poele=0, bois=1)}
 
-    # Qui torna a editar el refugi, ara veient-hi l'aigua, sí que la pot treure
     approve(admin, propose(author, 'update', refuge_id=refuge, payload=edited(detail(anonymous, refuge), eau=0)))
     assert detail(anonymous, refuge) == {**before, **edited(before, poele=0, bois=1)}
 
@@ -166,7 +160,7 @@ def test_aprovar_una_proposta_antiga_no_desfa_els_enllacos_que_n_ha_canviat_una_
     refuge = make_refuge(links=[first, second])
     before = detail(anonymous, refuge)
     old = propose(author, 'update', refuge_id=refuge, payload={'links': [first, second, mine_]})
-    new = propose(make_user(), 'update', refuge_id=refuge, payload={'links': [first, theirs]})        # treu el segon
+    new = propose(make_user(), 'update', refuge_id=refuge, payload={'links': [first, theirs]})
     approve(admin, new)
     assert detail(anonymous, refuge) == {**before, 'links': [first, theirs]}
     approve(admin, old)
@@ -244,12 +238,12 @@ def test_possibles_duplicats(author, anonymous, make_refuge):
         assert response.json() == {
             'error': 'possible_duplicates', 'code': 'possible_duplicates', 'message': DUPLICATES,
             'possible_duplicates': [{'id': refuge, 'name': name, 'distance_m': 0}]}
-    near = at(0.004)                                                                      # uns 440 m
+    near = at(0.004)
     assert near.status_code == 409
     assert 430 <= near.json()['possible_duplicates'][0]['distance_m'] <= 450
-    assert at(0.005).status_code == 201                                                   # uns 550 m
-    assert at(0, 'Zzqx vjk').status_code == 201                           # a prop, però amb un altre nom
-    assert at(0.005).status_code == 201               # les propostes pendents no es comparen entre elles
+    assert at(0.005).status_code == 201
+    assert at(0, 'Zzqx vjk').status_code == 201
+    assert at(0.005).status_code == 201
 
 
 def test_un_enllac_nomes_pot_ser_d_un_refugi(author, admin, anonymous, make_refuge):
@@ -263,11 +257,11 @@ def test_un_enllac_nomes_pot_ser_d_un_refugi(author, admin, anonymous, make_refu
         assert response.status_code == 409
         assert response.json() == {'error': LINK_USED, 'code': 'link_already_used', 'message': LINK_USED}
         assert mine(author)[proposal['id']]['status'] == 'pending'
-    assert detail(anonymous, other) == before                                             # ni les places
+    assert detail(anonymous, other) == before
     assert detail(anonymous, owner)['links'] == [link]
 
     approve(admin, propose(author, 'update', refuge_id=owner, payload={'links': []}))
-    approve(admin, update)                                                                # l'enllaç ha quedat lliure
+    approve(admin, update)
     assert detail(anonymous, other) == {**before, 'places': 5, 'links': [f'{link}/nou', link]}
     assert review(admin, create, 'reject').status_code == 200
 
@@ -280,19 +274,19 @@ def test_llistar_i_filtrar(author, make_user, admin, shared_refuge):
 
     everything = of_refuge(admin, shared_refuge)
     assert everything[new['id']]['rejection_reason'] is None
-    assert list(everything).index(new['id']) < list(everything).index(old['id'])          # la més recent, primer
+    assert list(everything).index(new['id']) < list(everything).index(old['id'])
     assert {proposal['refuge_id'] for proposal in everything.values()} == {shared_refuge}
     pending, rejected = (of_refuge(admin, shared_refuge, status=status) for status in ('pending', 'rejected'))
     assert old['id'] in pending and new['id'] not in pending
     assert new['id'] in rejected and old['id'] not in rejected
     approved = of_refuge(admin, shared_refuge, status='approved').values()
-    assert [proposal['action'] for proposal in approved] == ['create']                   # la que el va fer néixer
+    assert [proposal['action'] for proposal in approved] == ['create']
     assert old['id'] in {proposal['id'] for proposal in admin.get(URL, params={'status': 'pending'}).json()}
     for refuge in (UNKNOWN, 'no-es-un-uuid'):
         assert of_refuge(admin, refuge) == {}
 
     assert set(mine(other)) == {new['id']}
-    assert new['id'] not in mine(author) and new['id'] not in mine(admin)                 # l'admin hi veu les seves
+    assert new['id'] not in mine(author) and new['id'] not in mine(admin)
     for client, path in ((admin, URL), (author, MINE)):
         for status in ('oberta', 'PENDING'):
             response = client.get(path, params={'status': status})
@@ -390,7 +384,7 @@ def test_permisos(author, admin, anonymous, seeded, login, shared_refuge):
                      review(author, {'id': UNKNOWN}, 'approve')):
         assert response.status_code == 403
     for who, code in (('sense-edat', 'age_not_confirmed'), ('bloquejat', 'user_blocked')):
-        for payload in (body, {}):                                                        # abans que la validació
+        for payload in (body, {}):
             response = seeded(who).post(URL, payload)
             assert (response.status_code, response.json()['code']) == (403, code)
         assert mine(seeded(who)) == {}
@@ -411,17 +405,15 @@ def test_qui_s_esborra_el_compte_deixa_la_proposta_sense_nom_ni_comentari(make_u
     proposal = propose(leaver, 'update', refuge_id=shared_refuge, payload={'places': 9}, comment='Soc la Maria')
     assert leaver.delete(f'/users/{leaver.uid}/').status_code == 204
     assert of_refuge(admin, shared_refuge)[proposal['id']] == {**proposal, 'creator_uid': 'unknown', 'comment': None}
-    assert review(admin, proposal, 'reject').status_code == 200                           # i encara es pot revisar
+    assert review(admin, proposal, 'reject').status_code == 200
 
 
 def test_el_limit_dels_enllacos_es_en_bytes(author):
-    """L'enllaç és clau d'un índex: 2.000 caràcters no ASCII hi passaven de llarg i aprovar donava 500."""
     path = ''.join(chr(0x4E00 + secrets.randbelow(20_000)) for _ in range(2000))
     assert send(author, 'create', payload=new_payload(links=[f'https://seed.invalid/{path}'])).status_code == 400
 
 
 def test_un_refugi_amb_el_maxim_de_text_encara_admet_propostes(author, admin, make_refuge):
-    """Cada proposta desa una còpia del refugi: amb els textos al màxim també hi ha de cabre."""
     token = secrets.token_hex(8)
     refuge = make_refuge(description='x' * 20_000)
     links = [f'https://seed.invalid/{token}/{number}'.ljust(2048, 'x') for number in range(10)]

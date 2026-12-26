@@ -1,4 +1,3 @@
-"""El registre d'accés de gunicorn (`gunicorn.conf.py`) no porta dades personals."""
 import datetime
 import os
 import runpy
@@ -15,7 +14,7 @@ UUID = '019f0000-aaaa-7bbb-8ccc-0123456789ab'
 
 @pytest.fixture
 def config(monkeypatch):
-    if os.name == 'nt':                             # gunicorn només funciona a Unix, però el fitxer es pot llegir
+    if os.name == 'nt':
         for name in ('fcntl', 'grp', 'pwd'):
             monkeypatch.setitem(sys.modules, name, ModuleType(name))
     return runpy.run_path(str(settings.BASE_DIR / 'gunicorn.conf.py'))

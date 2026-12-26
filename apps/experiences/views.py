@@ -1,13 +1,3 @@
-"""
-Vistes d'`experiences`: llista, creació, edició i esborrat d'experiències d'un refugi.
-
-Les vistes només validen l'entrada, criden els `selectors` (lectures) o els `services` (escriptures) i serialitzen.
-El context de RLS el fixa el hook de `apps/core/rls_hook.py`. Totes exigeixen `IsAuthenticated, HasProfile`; les escriptures de
-contingut (POST i PATCH) hi afegeixen `IsNotBlocked` i `IsAgeConfirmed` (decisió del PO, 26/10). GET i DELETE del que és
-propi no els exigeixen: un usuari bloquejat pot llegir i esborrar les seves experiències (RGPD; D38). La propietat la
-comprova el service (403 `not_owner`).
-Ordre de comprovacions: permisos -> validació del cos (400) -> existència (404) -> propietat (403).
-"""
 import logging
 
 from drf_yasg import openapi
@@ -62,15 +52,12 @@ def _path_param(name, description):
 
 
 class _ExperiencesAPIView(ContentWritePermissionsMixin, APIView):
-    """Només JSON. Permisos comuns: perfil i, per a `POST`/`PATCH` (escriptura de contingut), també bloqueig i edat."""
     parser_classes = [JSONParser]
     permission_classes = [IsAuthenticated, HasProfile]
     write_methods = ('POST', 'PATCH')
 
 
 class ExperienceListAPIView(_ExperiencesAPIView):
-    """GET /api/experiences/?refuge_id={id} i POST /api/experiences/."""
-
     @swagger_auto_schema(
         tags=['Refuge Experiences'],
         operation_description=("Obté les experiències d'un refugi per data de modificació descendent, amb els seus "
@@ -130,8 +117,6 @@ class ExperienceListAPIView(_ExperiencesAPIView):
 
 
 class ExperienceDetailAPIView(_ExperiencesAPIView):
-    """PATCH i DELETE /api/experiences/{experience_id}/: el creador o un admin."""
-
     @swagger_auto_schema(
         tags=['Refuge Experiences'],
         operation_description=("Edita el comentari, la condició i/o la data de la visita (`visited_on`; null "

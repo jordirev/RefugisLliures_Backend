@@ -1,10 +1,3 @@
-"""
-Pressupost de consultes del chunk 3 (§5.3): cap N+1. El recompte exclou `set_config`/punts de desat (QueryCounter).
-
-Convencio: el pressupost del disseny compta la consulta de dades; aqui s'hi suma la lectura de `users` de `HasProfile`
-(una sola per peticio, compartida amb IsNotBlocked/IsAgeConfirmed) i, al perfil propi, la dels comptadors (D35: 3).
-El que es verifica estrictament es que el recompte **no depen del nombre de files** (mateix valor amb 1 i amb 30).
-"""
 import pytest
 
 from apps.accounts.tests.helpers import (
@@ -60,11 +53,8 @@ def _wipe():
             cur.execute('DELETE FROM refuges.refuges')
 
 
-# ---------- perfil ----------
-
 @pytest.mark.parametrize('claims_uid,target,budget', [('u1', 'u1', 3), ('u2', 'u1', 2)])
 def test_get_perfil_constant_i_dins_del_pressupost(client, claims_uid, target, budget):
-    """Propi: permis + perfil amb llistes (`ArraySubquery`) + comptadors; alie: permis + perfil public."""
     sizes = []
     for n in (1, 30):
         populate(n, 'all')
@@ -81,11 +71,8 @@ def test_get_perfil_aliè_no_consulta_les_llistes(client):
     assert not any('user_favourite_refuges' in s or 'user_visited_refuges' in s for s in queries), queries
 
 
-# ---------- llistes ----------
-
 @pytest.mark.parametrize('kind', [FAV, VIS])
 def test_llista_constant_i_com_a_molt_3_consultes(client, kind):
-    """Permis (1) + llista JOIN refugis (1) + primera imatge de cada refugi amb un sol `Prefetch` (1)."""
     sizes = []
     for n in (1, 30):
         populate(n, kind)
@@ -126,8 +113,6 @@ def test_delete_constant(client, kind):
     assert sizes[0] == sizes[1] and sizes[0] <= 4, sizes
 
 
-# ---------- escriptures d'usuari ----------
-
 def test_patch_constant(client):
     sizes = []
     for n in (1, 30):
@@ -142,14 +127,10 @@ def test_post_users_pocs_viatges(client):
     resp, c, queries = measure(lambda: api_post(client, '/api/users/', user_claims('n1'),
                                                 {'username': 'Anna', 'language': 'es'}))
     assert resp.status_code == 201
-    # existencia/INSERT users + INSERT perfil + cataleg d'idiomes + lectura del perfil resultant
     assert c <= 6, queries
 
 
-# ---------- detall de refugi: `visitors` per a admins ----------
-
 def test_detall_de_refugi_admin_com_a_molt_4_consultes_amb_molts_visitants(client):
-    """Refugi, mitjans, visitants i el compte de l'admin (si està bloquejat, no veu els visitants)."""
     r = make_refuge()
     for i in range(30):
         make_user(f'v{i}')

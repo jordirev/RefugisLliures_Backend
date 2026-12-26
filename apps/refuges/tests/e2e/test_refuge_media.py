@@ -1,4 +1,3 @@
-"""Fotos d'un refugi: on surten, qui les veu i qui les pot esborrar."""
 import pytest
 import requests
 
@@ -34,7 +33,6 @@ def publish(upload, client, refuge):
 
 
 def stable(item):
-    """El mitjà sense les URL, que es tornen a signar a cada resposta."""
     return {name: value for name, value in item.items() if name not in SIGNED}
 
 
@@ -49,11 +47,10 @@ def gallery(make_refuge):
 
 
 def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded, admin):
-    """Una foto oculta o retirada només la veuen l'autor i els admins."""
     anna, biel, hidden, removed = photos = [
         str(seed_id(name)) for name in ('foto-anna', 'foto-biel', 'foto-oculta', 'foto-retirada')]
 
-    def names(client, refuge):                                 # altres seeds també pengen fotos al `llac`
+    def names(client, refuge):
         return {key.rsplit('/', 1)[1].removesuffix('.webp') for key in keys(client, seed_id(refuge))} & set(photos)
 
     assert names(seeded('carla'), 'llac') == {anna, biel} == names(seeded('biel'), 'llac')
@@ -65,7 +62,7 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded, admin):
 def test_una_foto_surt_a_tot_arreu_i_desapareix_en_esborrar_la(owner, gallery, upload, seeded, anonymous):
     first, second = publish(upload, owner, gallery), publish(upload, owner, gallery)
     items = media_of(seeded('carla'), gallery)
-    assert [item['key'] for item in items] == [second['key'], first['key']]                      # la més recent, primer
+    assert [item['key'] for item in items] == [second['key'], first['key']]
     item = items[0]
     assert item == {
         'key': item['key'], 'url': item['url'], 'thumb_url': item['thumb_url'], 'media_type': 'image', 'width': 64,
@@ -80,7 +77,7 @@ def test_una_foto_surt_a_tot_arreu_i_desapareix_en_esborrar_la(owner, gallery, u
     assert [stable(i) for i in detail['images_metadata']] == [stable(i) for i in items]
     found = seeded('carla').get('/refuges/', params={'name': detail['name']}).json()['results']
     images = next(refuge['images_metadata'] for refuge in found if refuge['id'] == gallery)
-    assert [stable(i) for i in images] == [stable(items[0])]                                       # només la portada
+    assert [stable(i) for i in images] == [stable(items[0])]
     assert 'images_metadata' not in anonymous.get(f'/refuges/{gallery}/').json()
 
     response = owner.delete(media_url(gallery, second['key']))
@@ -88,8 +85,8 @@ def test_una_foto_surt_a_tot_arreu_i_desapareix_en_esborrar_la(owner, gallery, u
     assert response.json() == {'success': True, 'message': 'Mitjà eliminat correctament', 'key': second['key']}
     assert keys(owner, gallery) == [first['key']]
     for name in SIGNED:
-        assert requests.get(item[name], timeout=60).status_code == 404               # ni fitxer ni miniatura
-    assert owner.delete(media_url(gallery, second['key'])).status_code == 403                    # ja no hi és
+        assert requests.get(item[name], timeout=60).status_code == 404
+    assert owner.delete(media_url(gallery, second['key'])).status_code == 403
     assert owner.delete(media_url(gallery, first['key'])).status_code == 200
 
 
@@ -101,7 +98,7 @@ def test_qui_pot_esborrar_una_foto(owner, gallery, upload, seeded, admin, anonym
     for other in ('carla', 'bloquejat', 'sense-edat'):
         response = seeded(other).delete(media_url(gallery, key))
         assert (response.status_code, response.json()) == (403, {'error': NOT_OWNER})
-    for refuge in (seed_id('vall'), UNKNOWN, 'no-es-un-uuid'):                 # la foto és d'un altre refugi
+    for refuge in (seed_id('vall'), UNKNOWN, 'no-es-un-uuid'):
         assert owner.delete(media_url(refuge, key)).status_code == 403
         assert admin.delete(media_url(refuge, key)).status_code == 404
     assert key in keys(owner, gallery)
@@ -120,7 +117,7 @@ def test_una_foto_denunciada_nomes_la_veuen_l_autor_i_l_admin(make_user, owner, 
     assert key not in keys(reporter, gallery)
     assert key not in str(reporter.get(f'/refuges/{gallery}/').json()['images_metadata'])
     response = reporter.delete(media_url(gallery, key))
-    assert (response.status_code, response.json()) == (403, {'error': NOT_FOUND})       # ni se'n sap l'existència
+    assert (response.status_code, response.json()) == (403, {'error': NOT_FOUND})
     assert key in keys(owner, gallery) and key in keys(admin, gallery)
     assert owner.delete(media_url(gallery, key)).status_code == 200
 
@@ -147,7 +144,6 @@ def test_llistar_demana_token_perfil_i_un_refugi_que_existeixi(anonymous, login,
 
 
 def test_no_es_pot_pujar_per_aqui(seeded, gallery):
-    """La pujada multipart antiga ja no existeix: només `/media/upload-intents/`."""
     files = {'files[]': ('foto.jpg', b'\xff\xd8\xff', 'image/jpeg')}
     assert seeded('anna').post(media_url(gallery), files=files).status_code == 405
     assert seeded('anna').get(media_url(gallery, 'x.webp')).status_code == 405

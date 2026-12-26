@@ -1,4 +1,3 @@
-"""Les experiències sense fotos no necessiten R2: sense `R2_*` configurades es llisten, s'editen i s'esborren."""
 from unittest.mock import patch
 
 import pytest

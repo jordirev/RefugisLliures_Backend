@@ -1,19 +1,3 @@
-"""
-`apps.experiences.selectors` i `apps.experiences.services` (chunk 7; substitueixen `ExperienceDAO`/`ExperienceController`).
-
-Contracte (HackSoft, igual que `apps.doubts`):
-- `selectors.get_experience(experience_id) -> Experience | None` (1 consulta; `None` si no existeix o no és UUID).
-- `selectors.list_experiences(refuge_id, viewer_uid=None, is_admin=False) -> [Experience]` per `(modified_at, id)`
-  descendent, amb `experience.media_list` = mitjans visibles per a qui mira (`status = 'visible'` o autor o admin) per
-  `(uploaded_at, key)`; 2 consultes amb qualsevol nombre de files. Refugi inexistent o no UUID: llista buida.
-- `services.create_experience(*, refuge_id, creator_uid, comment, condition) -> Experience`; `RefugeNotFound`.
-- `services.update_experience(*, experience_id, actor_uid, is_admin=False, comment=None, condition=None) -> Experience`;
-  `ExperienceNotFound`, `NotOwner`. Sempre actualitza `modified_at`.
-- `services.delete_experience(*, experience_id, actor_uid, is_admin=False, media_service=None) -> None`;
-  `ExperienceNotFound`, `NotOwner`, `MediaStorageError` (R2 no ha esborrat un fitxer: es desfà l'esborrat, com
-  `apps.refuges.services.delete_media`).
-La propietat es comprova al service (a més de la RLS); les cascades són de la BD.
-"""
 import pytest
 
 from apps.core.rls import rls_context
@@ -24,8 +8,6 @@ from apps.moderation.tests.helpers import audit_rows
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integration, pytest.mark.real_permissions]
 
-
-# =================================== selectors ===================================
 
 def test_get_experience(selectors, world):
     e = make_experience(world[0], 'u1')
@@ -58,8 +40,6 @@ def test_list_experiences_carrega_els_mitjans_visibles_per_a_qui_mira(selectors,
             assert [m.key for m in got[0].media_list] == expected, (viewer, admin)
 
 
-# =================================== services: create ===================================
-
 def test_create_experience_desa_i_vota(services, world):
     r = world[0]
     with rls_context(uid='u1'):
@@ -82,7 +62,6 @@ def test_create_refugi_inexistent(services, world, rid):
 
 
 def test_create_a_un_refugi_esborrat_alhora_es_not_found_i_no_deixa_fila(services, world):
-    """FK diferida: el refugi desapareix entre la lectura i l'`INSERT` -> `RefugeNotFound`, no un 500 al COMMIT."""
     from unittest.mock import patch
     from apps.experiences.tests.helpers import as_owner
     refuge = world[0]
@@ -95,7 +74,6 @@ def test_create_a_un_refugi_esborrat_alhora_es_not_found_i_no_deixa_fila(service
 
 
 def test_create_amb_el_creador_esborrat_alhora_es_propaga_a_l_acte(services, world):
-    """La FK del creador també es comprova ara (500 amb `error_id` a la vista), però no és un «no trobat»."""
     from django.db import IntegrityError
     with rls_context(uid='fantasma'), pytest.raises(IntegrityError):
         services.create_experience(refuge_id=world[0].pk, creator_uid='fantasma', comment='x', condition=1)
@@ -107,8 +85,6 @@ def test_create_no_pot_crear_en_nom_d_un_altre(services, world):
         services.create_experience(refuge_id=world[0].pk, creator_uid='u1', comment='x', condition=1)
     assert exp_ids() == []
 
-
-# =================================== services: update ===================================
 
 def test_update_comentari_i_condicio(services, world):
     r = world[0]
@@ -133,7 +109,6 @@ def test_update_sense_camps_nomes_toca_modified_at(services, world):
 
 
 def test_update_condicio_zero_no_es_confon_amb_absent(services, world):
-    """`condition=0` és un valor vàlid; només `None` vol dir «no tocar»."""
     e = make_experience(world[0], 'u1', condition=3)
     with rls_context(uid='u1'):
         services.update_experience(experience_id=e, actor_uid='u1', condition=0)
@@ -172,13 +147,11 @@ def test_update_sense_actor_no_es_admin(services, world):
         services.update_experience(experience_id=e, actor_uid=None, comment='x')
 
 
-# =================================== services: delete ===================================
-
 def test_delete_esborra_files_i_demana_a_r2_claus_i_miniatures(services, world, r2):
     r = world[0]
     e = make_experience(r, 'u1')
     make_exp_media(r, 'u1', e, key='k/a.webp', thumb_key='k/a_t.webp', minutes=1)
-    make_exp_media(r, 'adm', e, key='k/b.webp', minutes=2)                      # pujat per l'admin: també és de l'experiència
+    make_exp_media(r, 'adm', e, key='k/b.webp', minutes=2)
     make_media(r, 'u1', key='k/foto.webp', minutes=3)
     with rls_context(uid='u1'):
         services.delete_experience(experience_id=e, actor_uid='u1')

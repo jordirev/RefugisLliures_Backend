@@ -1,14 +1,3 @@
-"""
-RLS de `moderation.media_reports`, `moderation_notices` i `moderation_hash_blocklist` amb el rol `app` (§2.20–§2.22,
-§7.5): anònim, propi, aliè, admin i sistema.
-
-- `media_reports`: SELECT denunciant/admin/sistema; INSERT `reporter_uid = {U}` + `source='user'` + `status='pending'`
-  o sistema (automàtiques); UPDATE (resolució) admin/sistema; DELETE només sistema (purga).
-- `moderation_notices`: SELECT l'afectat/admin/sistema; INSERT admin/sistema (un usuari no es pot escriure avisos);
-  DELETE només sistema; cap UPDATE.
-- `moderation_hash_blocklist`: res per a `app`, ni el sistema; només `fn_hash_match`.
-Un `INSERT` denegat per la RLS llança error; un `SELECT`/`UPDATE`/`DELETE` denegat afecta 0 files.
-"""
 import pytest
 from django.db import DatabaseError, connection, transaction
 
@@ -20,7 +9,7 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.rls, pyte
               pytest.mark.real_permissions]
 
 ANON = {}
-OWN = {'uid': 'u2'}              # denunciant
+OWN = {'uid': 'u2'}
 OTHER = {'uid': 'u3'}
 ADMIN = {'uid': 'adm', 'is_admin': True}
 SYSTEM = {'system': True}
@@ -42,14 +31,11 @@ def _denied(fn):
 
 
 def _no_privilege(fn):
-    """Denegat per falta de privilegi (`insufficient_privilege`, 42501), no per qualsevol altre error."""
     with pytest.raises(DatabaseError) as err:
         with transaction.atomic():
             fn()
     assert getattr(err.value.__cause__, 'sqlstate', None) == '42501', err.value
 
-
-# =================================== media_reports ===================================
 
 @pytest.mark.parametrize('ctx,sees', [('anon', False), ('own', True), ('other', False), ('admin', True),
                                       ('system', True)])
@@ -116,8 +102,6 @@ def test_delete_de_denuncia_nomes_sistema(world, ctx, ok):
     assert (report_row(rid) is None) is ok
 
 
-# =================================== moderation_notices ===================================
-
 @pytest.mark.parametrize('ctx,sees', [('anon', False), ('own', False), ('other', False), ('admin', True),
                                       ('system', True)])
 def test_select_d_avisos_d_u1(world, ctx, sees):
@@ -159,12 +143,9 @@ def test_delete_d_avisos_nomes_sistema(world, ctx, ok):
 
 @pytest.mark.parametrize('ctx', ['own', 'admin', 'system'])
 def test_cap_update_d_avisos_ni_el_sistema(world, ctx):
-    """Sense privilegi `UPDATE` (§7.2): l'avís és immutable."""
     nid = make_notice('u2')
     _no_privilege(lambda: _run(ctx, "UPDATE moderation.moderation_notices SET statement = 'canviat' WHERE id = %s", [nid]))
 
-
-# =================================== moderation_hash_blocklist ===================================
 
 @pytest.mark.parametrize('ctx', list(ALL_CTX))
 def test_la_llista_de_hashes_es_il_legible_per_a_tots_els_contextos(world, ctx):
@@ -186,10 +167,7 @@ def test_fn_hash_match_es_cridable_des_de_qualsevol_context(world, ctx):
     assert [(r[1], r[2]) for r in rows] == [('csam', 'sha256')]
 
 
-# =================================== cascades amb el rol app (inferència de §2) ===================================
-
 def test_esborrar_l_usuari_amb_el_seu_context_no_el_bloqueja_la_rls_de_les_taules_de_moderacio(world):
-    """§7.5.2: `DELETE FROM users.users` amb el rol `app` cascadeja avisos i denúncies del denunciant."""
     make_report(world[0], KEY, 'u2')
     make_notice('u2')
     keep = make_report(world[0], KEY, 'u3')

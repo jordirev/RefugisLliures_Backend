@@ -1,7 +1,3 @@
-"""
-`files[].taken_at`: quan es va fer la foto, segons l'app (que perd l'EXIF en recodificar-la). Es copia al mitjà publicat si
-el fitxer no porta la data; una data que no val s'ignora i no fa rebutjar la foto.
-"""
 from datetime import datetime, timedelta, timezone
 
 import pytest

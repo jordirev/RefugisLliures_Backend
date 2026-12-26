@@ -1,20 +1,3 @@
-"""
-Esborrat d'usuari i de refugi i dades de moderació (chunk 9; §2.1, §2.20, §2.21, §8.4, §8.5; decisions del PO).
-
-Usuari (`DELETE /api/users/{uid}/`, Firebase i R2 mockats):
-- denúncies on és **denunciant**: les no `legal_hold` s'esborren (cascada); les `legal_hold` (CSAM) es desvinculen
-  (`reporter_uid` NULL, `anonymized_at` = ara) i **conserven `details`** (decisió del PO, 28/10), `status`, `source='user'`,
-  `legal_hold` i `media_key`;
-- denúncies on és **autor del mitjà**: es conserven amb `media_creator_uid` NULL (i el mitjà, que és seu, s'esborra);
-- avisos: s'esborren els seus; els dels altres es conserven; el `report_id` dels avisos d'altri queda NULL si la denúncia
-  s'esborra;
-- `resolved_by` d'un admin esborrat queda NULL; si Firebase falla (després del commit, D42) les dades ja són anonimitzades.
-El pas 2 de §8.4 (mitjans ocults només per denúncies seves) és al chunk 10: `apps/accounts/tests/integracio/test_user_deletion_procedure.py`.
-
-Refugi (aprovar una proposta `delete`, chunk 8): les denúncies no `legal_hold` cauen en cascada; les `legal_hold` queden
-amb `refuge_id` NULL (conserven `media_key`); els avisos queden amb `refuge_id` NULL; la retenció de `moderation-hold/`
-(R2) no es toca.
-"""
 import pytest
 
 from apps.moderation.tests.helpers import (
@@ -29,8 +12,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, py
 def delete_user(client, uid):
     return api_delete(client, f'/api/users/{uid}/', user_claims(uid))
 
-
-# =================================== usuari: denunciant ===================================
 
 def test_reporter_esborrat_les_denuncies_normals_s_esborren_i_les_dels_altres_es_queden(client, world):
     r = world[0]
@@ -52,7 +33,7 @@ def test_reporter_esborrat_la_denuncia_legal_hold_es_desvincula_i_conserva_detai
     row = report_row(rid)
     assert row['reporter_uid'] is None and row['anonymized_at'] is not None
     assert row['anonymized_at'] > before['created_at']
-    assert row['details'] == "Descripció de l'evidència que cal conservar"            # decisió del PO (28/10)
+    assert row['details'] == "Descripció de l'evidència que cal conservar"
     assert (row['legal_hold'], row['source'], row['status'], row['media_key'], row['reason']) == (
         True, 'user', status, 'k1', 'child_sexual_abuse')
     assert (row['refuge_id'], row['media_creator_uid'], row['priority'], row['created_at']) == (
@@ -86,7 +67,6 @@ def test_una_denuncia_anonimitzada_encara_es_pot_resoldre(client, world):
 
 
 def test_firebase_falla_l_anonimitzacio_i_l_esborrat_ja_son_ferms(client, world, firebase_accounts):
-    """D42: Firebase va després del commit; si falla, 500 però les dades ja són anonimitzades/esborrades."""
     r = world[0]
     hold = make_report(r, 'k1', 'u2', 'child_sexual_abuse', creator='u1')
     plain = make_report(r, 'k2', 'u2', 'hate_speech', creator='u1')
@@ -98,8 +78,6 @@ def test_firebase_falla_l_anonimitzacio_i_l_esborrat_ja_son_ferms(client, world,
     assert notice_rows('u2') == []
 
 
-# =================================== usuari: autor del mitjà ===================================
-
 def test_autor_esborrat_les_denuncies_es_conserven_amb_media_creator_uid_null(client, world):
     r = world[0]
     make_media(r, 'u1', key='k1')
@@ -110,7 +88,7 @@ def test_autor_esborrat_les_denuncies_es_conserven_amb_media_creator_uid_null(cl
         row = report_row(rid)
         assert row is not None and row['media_creator_uid'] is None and row['reporter_uid'] in ('u2', 'u3')
     assert report_row(pending)['status'] == 'pending' and report_row(resolved)['status'] == 'resolved'
-    assert media_row('k1') is None                                      # els mitjans de l'usuari cauen amb ell (D22)
+    assert media_row('k1') is None
 
 
 def test_autor_esborrat_la_denuncia_pendent_surt_a_la_llista_sense_previsualitzacio(client, world):
@@ -130,7 +108,7 @@ def test_autor_esborrat_d_una_denuncia_csam_en_retencio_no_perd_l_evidencia(clie
     rid = make_report(r, held, 'u2', 'child_sexual_abuse', creator='u1', status='resolved')
     delete_user(client, 'u1')
     assert report_row(rid)['media_creator_uid'] is None and report_row(rid)['legal_hold'] is True
-    assert r2store.store[held] == b'evidencia'                            # `moderation-hold/` es conserva (fora de la BD)
+    assert r2store.store[held] == b'evidencia'
 
 
 def test_l_usuari_bloquejat_per_csam_pot_esborrar_el_compte_i_no_es_perd_la_denuncia(client, world):
@@ -140,8 +118,6 @@ def test_l_usuari_bloquejat_per_csam_pot_esborrar_el_compte_i_no_es_perd_la_denu
     row = report_row(rid)
     assert row['media_creator_uid'] is None and row['source'] == 'automatic' and row['legal_hold'] is True
 
-
-# =================================== usuari: avisos i admin ===================================
 
 def test_els_avisos_de_l_usuari_s_esborren_i_els_dels_altres_es_queden(client, world):
     make_notice('u1', 'strike')
@@ -155,7 +131,7 @@ def test_un_avis_d_un_altre_lligat_a_una_denuncia_esborrada_perd_el_report_id(cl
     rid = make_report(world[0], 'k1', 'u2', 'hate_speech', creator='u1')
     nid = make_notice('u1', report_id=rid)
     other = make_notice('u3', report_id=rid)
-    delete_user(client, 'u2')                                              # el denunciant: la denúncia cau
+    delete_user(client, 'u2')
     assert report_row(rid) is None
     [n] = [x for x in notice_rows() if x['id'] == other]
     assert n['report_id'] is None
@@ -171,7 +147,6 @@ def test_admin_esborrat_resolved_by_queda_null_i_la_resolucio_es_conserva(client
 
 
 def test_delete_user_no_toca_firestore_per_moderacio(client, world):
-    """Sense cap mock: el conftest arrel prohibeix Firestore. Cap pas de Firestore de moderació."""
     from pathlib import Path
     from apps.accounts import services
     assert '_firestore_steps' not in Path(services.__file__).read_text(encoding='utf-8')
@@ -179,8 +154,6 @@ def test_delete_user_no_toca_firestore_per_moderacio(client, world):
     make_notice('u1')
     assert delete_user(client, 'u1').status_code == 204
 
-
-# =================================== refugi ===================================
 
 def approve_delete(client, refuge):
     pid = make_proposal('delete', refuge=refuge)

@@ -1,4 +1,3 @@
-"""Les seeds es neguen a funcionar fora d'un Postgres local o de la branca `dev` de Neon (sense tocar cap BD)."""
 from unittest.mock import patch
 
 import pytest

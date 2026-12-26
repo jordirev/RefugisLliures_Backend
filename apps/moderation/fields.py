@@ -1,4 +1,3 @@
-"""Camps propis de `moderation`."""
 from django.db import models
 
 

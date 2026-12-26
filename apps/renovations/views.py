@@ -1,14 +1,3 @@
-"""
-Vistes de `renovations`: llista, detall, creació/edició/esborrat i participants (+ la llista d'un refugi).
-
-Fines: validen l'entrada, criden els `selectors` (lectures) o els `services` (escriptures), serialitzen i tradueixen
-les excepcions de domini a HTTP. El context de RLS el fixa el hook d'`apps/core/rls_hook.py`.
-
-Permisos (gotcha 15): `IsAuthenticated, HasProfile` a tot; l'**escriptura de contingut** (`POST /renovations/`,
-`PATCH /renovations/{id}/`, unir-se) exigeix a més `IsNotBlocked` i `IsAgeConfirmed` (decisió del PO, 26/10). Els
-`GET` i els `DELETE` (esborrar la reforma pròpia, sortir-ne o expulsar algú) no: un usuari bloquejat pot llegir i
-esborrar el que és seu. Es decideix per mètode (`ContentWritePermissionsMixin`).
-"""
 import logging
 
 from drf_yasg import openapi
@@ -50,7 +39,6 @@ logger = logging.getLogger(__name__)
 
 TAGS = ['Renovations']
 
-# Missatges de domini (els 4xx poden dir què ha passat; els 500 són textos fixos per punt, sense `str(e)`)
 MSG_RENOVATION_NOT_FOUND = 'Reforma no trobada'
 MSG_REFUGE_NOT_FOUND = 'Refugi no trobat'
 MSG_NOT_CREATOR_EDIT = 'Només el creador pot editar la reforma'
@@ -93,10 +81,7 @@ def _truthy(value) -> bool:
     return str(value).strip().lower() in ('true', '1')
 
 
-# ========== /renovations/ ==========
-
 class RenovationListAPIView(ContentWritePermissionsMixin, APIView):
-    """GET: reformes vigents (`fin_date >= avui`); POST: crea una reforma (bloquejats i menors no)."""
     permission_classes = [IsAuthenticated, HasProfile]
     write_methods = ('POST',)
 
@@ -139,10 +124,7 @@ class RenovationListAPIView(ContentWritePermissionsMixin, APIView):
         return _json(renovation, status.HTTP_201_CREATED)
 
 
-# ========== /renovations/{id}/ ==========
-
 class RenovationAPIView(ContentWritePermissionsMixin, APIView):
-    """GET: detall; PATCH: edita (només el creador); DELETE: esborra (només el creador)."""
     permission_classes = [IsAuthenticated, HasProfile]
     write_methods = ('PATCH',)
 
@@ -201,10 +183,7 @@ class RenovationAPIView(ContentWritePermissionsMixin, APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-# ========== /renovations/{id}/participants/ ==========
-
 class RenovationParticipantsAPIView(ContentWritePermissionsMixin, APIView):
-    """POST: l'usuari autenticat s'uneix a la reforma (bloquejats i menors no)."""
     permission_classes = [IsAuthenticated, HasProfile]
     write_methods = ('POST',)
 
@@ -234,7 +213,6 @@ class RenovationParticipantsAPIView(ContentWritePermissionsMixin, APIView):
 
 
 class RenovationParticipantDetailAPIView(APIView):
-    """DELETE: surt de la reforma (ell mateix) o l'expulsa el creador."""
     permission_classes = [IsAuthenticated, HasProfile]
 
     @swagger_auto_schema(
@@ -260,10 +238,7 @@ class RenovationParticipantDetailAPIView(APIView):
         return _json(renovation)
 
 
-# ========== /refuges/{id}/renovations/ ==========
-
 class RefugeRenovationsAPIView(APIView):
-    """GET: reformes d'un refugi (totes; amb `?active_only=true` només les vigents)."""
     permission_classes = [IsAuthenticated, HasProfile]
 
     @swagger_auto_schema(

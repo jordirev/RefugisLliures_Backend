@@ -1,8 +1,3 @@
-"""
-`Idempotency-Key` als POST que creen files: reenviar-lo torna la primera resposta i no crea res.
-
-Contra Postgres real amb el rol `app`. `ENDPOINTS` té una entrada per a cada endpoint que porta `@idempotent`.
-"""
 from unittest.mock import patch
 
 import pytest
@@ -25,7 +20,6 @@ KEY = '1wm01d3ac2w-my3dcxsa-1'
 TABLE = 'users.idempotency_keys'
 DOUBTS = '/api/doubts/'
 
-# nom -> (taula on crea la fila, funció que en prepara la ruta i el cos)
 ENDPOINTS = {
     'proposta': ('proposals.refuge_proposals', lambda r: ('/api/refuges-proposals/', create_body())),
     'dubte': ('activity.doubts', lambda r: (DOUBTS, {'refuge_id': str(r.pk), 'message': 'Hi ha aigua?'})),
@@ -58,11 +52,8 @@ def refuge(db):
 
 @pytest.fixture
 def doubt(refuge):
-    """Cos d'un dubte vàlid."""
     return {'refuge_id': str(refuge.pk), 'message': 'Hi ha aigua?'}
 
-
-# =================================== Reenviaments ===================================
 
 @pytest.mark.parametrize('name', ENDPOINTS)
 def test_reenviar_torna_la_primera_resposta_i_no_crea_res(client, refuge, _mock_audit_log, name):
@@ -135,8 +126,6 @@ def test_si_no_es_pot_desar_la_clau_es_desfa_la_creacio(client, refuge, doubt):
     assert count_all('activity.doubts') == 0
 
 
-# =================================== Caducitat, privacitat i compte ===================================
-
 def _expire():
     with connection.cursor() as cur:
         cur.execute('SET LOCAL ROLE test_fixtures')
@@ -177,11 +166,8 @@ def test_esborrar_el_compte_esborra_les_seves_claus(client, refuge, doubt):
     assert sql(f'SELECT user_uid FROM {TABLE}') == [('u2',)]
 
 
-# =================================== Dues peticions alhora ===================================
-
 @pytest.fixture
 def committed(migrator_db):
-    """Un usuari i un refugi compromesos de debò; retorna l'ID del refugi."""
     def wipe():
         with migrator_db.cursor() as cur:
             cur.execute('DELETE FROM users.users')
@@ -214,7 +200,7 @@ def test_dues_alhora_la_segona_espera_i_nomes_en_queda_una(committed, migrator_d
                 services.save_response('u1', KEY, digest, 201, stored)
                 locktype, finish = start_blocked(connection, lambda: post(Client(), DOUBTS, body))
                 if not first_commits:
-                    raise ZeroDivisionError         # la primera petició falla i es desfà
+                    raise ZeroDivisionError
         except ZeroDivisionError:
             pass
         outcome, response = finish()
@@ -227,8 +213,6 @@ def test_dues_alhora_la_segona_espera_i_nomes_en_queda_una(committed, migrator_d
     else:
         assert response.json()['message'] == body['message'] and created == 1
 
-
-# =================================== Esquema i CORS ===================================
 
 @pytest.mark.django_db
 def test_cap_canvi_de_model_pendent_de_migrar():

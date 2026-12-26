@@ -1,4 +1,3 @@
-"""Fotos d'una experiència: s'adjunten amb una pujada, surten a la galeria del refugi i se'n van amb l'experiència."""
 import secrets
 from datetime import timedelta
 
@@ -59,12 +58,10 @@ def test_les_fotos_van_de_l_experiencia_a_la_galeria_i_desapareixen_amb_ella(mak
     assert keys(visitor.get(f'/refuges/{refuge}/').json()['images_metadata']) == keys(newest_first)
     assert set(author.get(f'/users/{author.uid}/').json()['uploaded_photos_keys']) == set(keys(photos))
 
-    # Als refugis visitats hi surt la foto de l'experiència mentre existeix
     assert visitor.post(f'/users/{visitor.uid}/visited-refuges/', {'refuge_id': refuge}).status_code == 200
     visited = visitor.get(f'/users/{visitor.uid}/visited-refuges/').json()['results']
     assert keys(visited[0]['images_metadata']) == keys(newest_first[:1])
 
-    # Es poden treure d'una en una, i només les pròpies
     removed, kept = photos
     assert visitor.delete(f"/refuges/{refuge}/media/{removed['key']}/").status_code == 403
     assert author.delete(f"/refuges/{refuge}/media/{removed['key']}/").status_code == 200
@@ -74,7 +71,7 @@ def test_les_fotos_van_de_l_experiencia_a_la_galeria_i_desapareixen_amb_ella(mak
     direct = upload(visitor, 'refuge', files=[make_image(size=(120, 80))], refuge_id=refuge).json()['uploaded'][0]
     assert direct['experience_id'] is None
     assert author.delete(url_of(experience)).status_code == 200
-    assert keys(gallery(visitor, refuge)) == [direct['key']]                               # la foto del refugi es queda
+    assert keys(gallery(visitor, refuge)) == [direct['key']]
     assert author.get(f'/users/{author.uid}/').json()['uploaded_photos_keys'] == []
     visited = visitor.get(f'/users/{visitor.uid}/visited-refuges/').json()['results']
     assert (visited[0]['id'], keys(visited[0]['images_metadata'])) == (refuge, [direct['key']])
@@ -98,7 +95,7 @@ def test_la_foto_amagada_d_un_admin_tambe_s_esborra_amb_l_experiencia(make_user,
     boss = login(seed_uid(f'e2e-{secrets.token_hex(6)}'), admin=True)
     assert boss.post('/users/', {'username': 'E2E admin', 'birth_date': '1990-01-01'}).status_code == 201
     experience = share(author, refuge)
-    photo, = attach(upload, boss, experience)                        # un admin en pot afegir a la d'un altre
+    photo, = attach(upload, boss, experience)
     assert (photo['creator_uid'], photo['experience_id']) == (boss.uid, experience['id'])
     assert author.delete(f"/refuges/{refuge}/media/{photo['key']}/").status_code == 403
 
@@ -140,7 +137,6 @@ def test_un_usuari_bloquejat_encara_pot_esborrar_el_que_es_seu(make_user, admin,
                      author.post(f"/doubts/{doubt['id']}/answers/", {'message': 'Hola'}),
                      author.patch(visit, {'num_visitors': 1}), author.patch(renovation, {'description': 'Parets'})):
         assert (response.status_code, response.json()['code']) == (403, 'user_blocked')
-    # Les fotos retirades només les veuen l'autor i els admins
     assert experiences_of(reporter, refuge)[0]['images_metadata'] == []
     assert set(keys(experiences_of(author, refuge)[0]['images_metadata'])) == set(keys(photos))
 
