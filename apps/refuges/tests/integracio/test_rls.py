@@ -314,5 +314,5 @@ def test_avatar_sense_update_per_a_app(world):
 def test_cataleg_d_idiomes_nomes_lectura_per_a_app(world):
     am = account_models()
     with rls_context(**ADMIN):
-        assert am.Language.objects.count() == 5
+        assert am.Language.objects.count() == 8
     _denied(lambda: am.Language.objects.create(code='de'))

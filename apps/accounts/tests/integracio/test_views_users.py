@@ -60,10 +60,10 @@ def test_post_idioma_per_defecte_en_i_username_buit(client):
 
 
 def test_post_idioma_es_valida_contra_el_cataleg_de_la_bd(client, AM):
-    assert api_post(client, USERS, user_claims('n1'), {'language': 'pt'}).status_code == 400
+    assert api_post(client, USERS, user_claims('n1'), {'language': 'it'}).status_code == 400
     with as_owner():
-        AM.Language.objects.create(code='pt')
-    assert api_post(client, USERS, user_claims('n1'), {'language': 'pt'}).status_code == 201
+        AM.Language.objects.create(code='it')
+    assert api_post(client, USERS, user_claims('n1'), {'language': 'it'}).status_code == 201
 
 
 def test_post_normalitza_idioma_i_username(client):
