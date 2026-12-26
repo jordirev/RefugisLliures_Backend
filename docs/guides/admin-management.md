@@ -64,7 +64,10 @@ Cap endpoint desbloqueja un compte (`users.users.is_blocked`): ni tan sols desca
 ```bash
 python manage.py unblock_user <uid>                   # neteja el bloqueig i conserva els strikes
 python manage.py unblock_user <uid> --reset-strikes   # també posa els strikes a 0
+python manage.py unblock_user --list                  # bloquejos automàtics per abús vigents, i fins quan
 ```
+
+Treu també el bloqueig automàtic per ús abusiu ([flux 14](../flows/14-rate-limiting.md#bloqueig-automàtic-fet)). Per a això cal el mateix `SECRET_KEY` i les mateixes `UPSTASH_*` que l'API; ella ho veu en un minut com a màxim **[FET]**.
 Sense `--reset-strikes`, un usuari amb 3 strikes o més torna a quedar bloquejat amb el pròxim. No crea cap avís ni resol cap denúncia; queda a l'auditoria (`moderation.user_unblocked`). Un UID desconegut és un `CommandError`.
 
 ## Errors habituals

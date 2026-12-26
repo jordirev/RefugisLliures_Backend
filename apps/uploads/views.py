@@ -33,6 +33,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_UPLOAD_INTENT_REQUEST,
     EXAMPLE_UPLOAD_INTENT_RESPONSE,
 )
+from apps.core import rate_limit
 from apps.core.errors import invalid_data, server_error
 
 from . import services
@@ -82,7 +83,7 @@ class UploadIntentsAPIView(APIView):
             401: ERROR_401_UNAUTHORIZED,
             403: ERROR_403_UPLOAD_FORBIDDEN,
             404: ERROR_404_REFUGI_NOT_FOUND,
-            429: 'Massa intents de pujada pendents (`too_many_pending_uploads`)',
+            429: 'Massa intents de pujada pendents (`too_many_pending_uploads`) o massa fotos (`rate_limited`)',
             500: ERROR_500_INTERNAL_ERROR,
         },
     )
@@ -91,6 +92,9 @@ class UploadIntentsAPIView(APIView):
         if not serializer.is_valid():
             return invalid_data(serializer.errors)
         data = serializer.validated_data
+        rejected = rate_limit.charge_photos(request, [f['content_type'] for f in data['files']])
+        if rejected:
+            return rejected
         try:
             result = services.create_upload_intents(
                 uid=getattr(request, 'user_uid', None),

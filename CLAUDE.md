@@ -32,7 +32,7 @@ python manage.py process_yesterday_visits   # apps/visits: visites d'ahir -> use
 python manage.py purge_upload_intents      # apps/uploads: esborra els intents de pujada caducats i els seus fitxers de quarantine/ (vol R2_*) en lots de 1.000; CommandError si falla; apagada al workflow diari fins que hi hagi la variable `PURGES_ENABLED` (TECH_DEBT R18)
 python manage.py purge_audit_logs / purge_moderation   # chunk 9: retenció (audit 365 d / 5 anys legal_hold; denúncies i avisos 24 mesos / 5 anys); CommandError si falla; apagades al workflow diari fins que hi hagi la variable `PURGES_ENABLED` (TECH_DEBT R18)
 python manage.py load_hash_blocklist <fitxer.csv>     # chunk 9: llista de hashes CSAM (rol migrator, idempotent, tot o res)
-python manage.py unblock_user <uid> [--reset-strikes]   # apps/moderation: única via per desbloquejar un usuari (fals positiu, recurs)
+python manage.py unblock_user <uid> [--reset-strikes] / --list   # apps/moderation: única via per desbloquejar un usuari (fals positiu, recurs, bloqueig automàtic per abús); --list: bloquejos automàtics vigents
 python scripts/manage_admins.py <add|remove|check|list> [uid]
 ```
 Swagger: `/swagger/`, `/redoc/`. Totes les rutes de l'API sota `/api/` (`refugis_lliures/urls.py`).
@@ -80,7 +80,7 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 18. **Moderació i auditoria (chunk 9, GOTCHAS #83–86)**: denunciar és un `system_context()` curt amb el mitjà `FOR UPDATE`; `resolve_report` porta el seu `transaction.atomic()`, bloqueja primer el mateix mitjà i en CSAM copia a `moderation-hold/<clau>` *abans* d'esborrar (R2 falla = tot es desfà); `AuditLogService.log` mai llança; la llista de hashes és il·legible per a `app` (només `fn_hash_match`, càrrega amb `load_hash_blocklist`); esborrar usuari/refugi desvincula les files `legal_hold` amb triggers `SECURITY DEFINER` conservant `details`.
 19. **Esborrat d'usuari (chunk 10, GOTCHAS #87–92)**: `DELETE /users/{uid}/` és `non_atomic_requests` (el `dispatch` embolcalla GET/PATCH en `atomic`); `delete_user` = UNA transacció amb `FOR UPDATE` de la fila + R2 dins (si falla, tot desfet) i Firebase Auth **després del COMMIT**; idempotent (sense `HasProfile`: sense fila → Firebase → 204); sense `media_deletion_queue`; el DELETE no passa pel hook de RLS (`skip_rls_hook`); `DELETE` d'usuari reintenta fins a 2 cops si Postgres tria la transacció com a víctima d'un deadlock.
 20. **`Idempotency-Key`** (`apps/idempotency`, GOTCHAS #101): un `POST` nou que crea files porta `@idempotent`; la clau es desa a la transacció de la creació i només si la resposta és 2xx. La migració ha d'estar aplicada **abans** de desplegar el codi.
-21. **Límit de peticions** (`apps/core/rate_limit.py`, [flux 14](docs/flows/14-rate-limiting.md)): una ruta nova queda limitada amb `read`/`write`; si és cara, afegeix-la a `ROUTES`. La IP del client només amb `client_ip` (GOTCHAS #102).
+21. **Límit de peticions** (`apps/core/rate_limit.py`, [flux 14](docs/flows/14-rate-limiting.md)): una ruta nova queda limitada amb `read`/`write`; si és cara, afegeix-la a `ROUTES` (i a `SHARED_BY_IP`). Qui insisteix sense esperar queda bloquejat (403 `temporarily_blocked`): un client nou ha de respectar `Retry-After` (GOTCHAS #104). La IP del client només amb `client_ip` (GOTCHAS #102).
 22. **App Check** (`apps/core/app_check.py`, [flux 15](docs/flows/15-app-check.md)): un `POST` nou que crea contingut s'afegeix a `PROTECTED`. Apagat per defecte (`APP_CHECK_MODE`).
 
 ## Seguretat
