@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from corsheaders.defaults import default_headers
 from decouple import config
 
@@ -110,6 +111,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'apps.auth.middleware.FirebaseAuthenticationMiddleware',  # Firebase Auth Middleware
     'apps.core.rate_limit.RateLimitMiddleware',              # 429; necessita l'UID que verifica el de Firebase
+    'apps.core.app_check.AppCheckMiddleware',                # 403 si un POST protegit no ve de l'app
     'apps.health.middleware.HealthDatabaseErrorMiddleware',  # 503 del health check si Postgres és inabastable
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -276,7 +278,7 @@ REST_FRAMEWORK = {
 CORS_ALLOW_ALL_ORIGINS = config('CORS_ALLOW_ALL_ORIGINS', default=True, cast=bool)
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='').split(',') if config('CORS_ALLOWED_ORIGINS', default='') else []
 # Sense això el navegador bloquejaria els POST de la versió web, que porten la capçalera d'`apps.idempotency`.
-CORS_ALLOW_HEADERS = (*default_headers, 'idempotency-key')
+CORS_ALLOW_HEADERS = (*default_headers, 'idempotency-key', 'x-firebase-appcheck')
 
 # Firebase Admin (només Auth): JSON del service account en una sola línia
 # Comptes que no es poden eliminar des de l'API (UID de Firebase). Ara, només el que va importar les fotos de Pyrénées
@@ -314,6 +316,11 @@ UPSTASH_REDIS_REST_TOKEN = config('UPSTASH_REDIS_REST_TOKEN', default='').strip(
 # envia `CF-Connecting-IP`. En un altre allotjament cal posar-hi la seva; buida, es fa servir la IP de la connexió.
 RATE_LIMIT_IP_HEADER = config('RATE_LIMIT_IP_HEADER',
                               default='HTTP_CF_CONNECTING_IP' if _env_flag('RENDER') else '')
+
+# Firebase App Check (apps/core/app_check.py): off | observe | enforce
+APP_CHECK_MODE = config('APP_CHECK_MODE', default='off').strip().lower()
+if APP_CHECK_MODE not in ('off', 'observe', 'enforce'):
+    raise ImproperlyConfigured("APP_CHECK_MODE ha de ser off, observe o enforce")
 
 LOGGING = {
     'version': 1,
