@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from apps.accounts import services
 from apps.accounts.tests.helpers import (
     MEDIA_ITEM_KEYS, OWN_KEYS, PUBLIC_KEYS, USERS, add_list_row, admin_claims, api_delete, api_get, api_patch,
     api_post, at, avatar_rows, count_all, list_rows, make_avatar, make_media, make_refuge, make_user, profile_row,
@@ -449,3 +450,19 @@ def test_age_confirmation_anonim_401(client):
     make_user('u1')
     assert api_patch(client, url('u1', 'age-confirmation'), None,
                      {'birth_date': years_ago(30).isoformat()}).status_code == 401
+
+
+@pytest.mark.parametrize('target,result,call', [
+    ('selectors.get_own_profile', {'return_value': None},
+     lambda client: api_get(client, url('u1'), user_claims('u1'))),
+    ('services.update_user', {'side_effect': services.UserNotFound},
+     lambda client: api_patch(client, url('u1'), user_claims('u1'), {'username': 'Nou'})),
+    ('services.confirm_age', {'side_effect': services.UserNotFound},
+     lambda client: api_patch(client, url('u1', 'age-confirmation'), user_claims('u1'),
+                              {'birth_date': years_ago(30).isoformat()})),
+])
+def test_compte_esborrat_a_mitja_peticio_404(client, target, result, call):
+    make_user('u1')
+    with patch(f'apps.accounts.{target}', **result):
+        r = call(client)
+    assert r.status_code == 404 and r.json() == {'error': 'Usuari amb UID u1 no trobat'}
