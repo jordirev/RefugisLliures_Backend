@@ -76,7 +76,7 @@ def test_cap_vista_als_schemas_del_chunk(migrator_db):
 
 
 @pytest.mark.parametrize('table,codes', [
-    ('users.languages', {'ca', 'es', 'en', 'fr', 'eu'}),
+    ('users.languages', {'ca', 'es', 'en', 'fr', 'eu', 'gl', 'oc', 'pt'}),
     ('refuges.refuge_types', {'non gardé', 'fermée', 'cabane ouverte mais ocupee par le berger l ete', 'orri',
                               'emergence', 'key_needed'}),
 ])
@@ -107,7 +107,7 @@ def test_matriu_de_grants_del_rol_app(app_db, table, expected):
 def test_columnes_de_refuges(migrator_db):
     c = _cols(migrator_db, 'refuges', 'refuges')
     assert set(c) == {'id', 'name', 'surname', 'type', 'coord', 'altitude', 'places', 'description',
-                      'description_translations', 'region', 'departement', 'modified_at', 'condition', 'num_contributed_conditions',
+                      'description_translations', 'description_translation_hashes', 'region', 'departement', 'modified_at', 'condition', 'num_contributed_conditions',
                       'condition_reset_at', 'condition_seed', 'created_at'}
     assert c['id'][2] == 'uuid' and c['id'][3] == 'NO'
     assert c['coord'][2] == 'geography' and c['coord'][3] == 'NO'
@@ -121,6 +121,7 @@ def test_columnes_de_refuges(migrator_db):
     assert c['places'][3] == 'YES' and c['altitude'][3] == 'YES'
     assert c['description'][3] == 'NO'
     assert c['description_translations'][2:4] == ('jsonb', 'NO')
+    assert c['description_translation_hashes'][2:4] == ('jsonb', 'NO')
     assert c['region'][3] == 'YES' and c['departement'][3] == 'YES' and c['surname'][3] == 'YES'
     assert 'non gardé' in c['type'][4]
 
