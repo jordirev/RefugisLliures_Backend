@@ -8,7 +8,6 @@ El 25/12/2026 s'ha comparat el [document d'arquitectura](migration/arquitectura-
 |---|---|---|---|
 | **Abans de tenir usuaris reals** | | | |
 | 1 | [Engegar les tasques diàries](#1-engegar-les-tasques-diàries) (visites i neteges) | Estan aturades: les visites no passen a «visitats» i no s'esborra res del que caduca | Petita |
-| 2 | [Límit de peticions amb Upstash](#2-límit-de-peticions-amb-upstash) | Res no impedeix que un usuari saturi el servidor | Mitjana |
 | 3 | [Logs, monitors i alarmes amb Axiom](#3-logs-monitors-i-alarmes-amb-axiom) | Avui només es veu un problema mirant els logs de Render a mà | Petita |
 | 4 | [Còpies de seguretat pròpies](#4-còpies-de-seguretat-pròpies) | No n'hi ha cap fora de Neon | Petita |
 | 5 | [Configuració segura per defecte](#5-configuració-segura-per-defecte) | Si falta una variable, l'API arrenca oberta i en mode de depuració | Petita |
@@ -42,15 +41,6 @@ Cap tasca esborra refugis.
 **A decidir:** a quina BD s'executen. El workflow fa servir la de producció, però l'API publicada encara fa servir `dev`. I, abans d'engegar `purge_moderation`, quant es guarden els fitxers de `moderation-hold/`, que ara no caduquen mai (R28).
 
 També cal treure o actualitzar `ping-website.yml`: està desactivat i crida una adreça antiga.
-
-### 2. Límit de peticions amb Upstash
-
-Upstash només s'havia previst per a això: comptar peticions per usuari (o per IP, sense sessió) i rebutjar les que passen del límit. No n'hi ha res al codi. L'únic límit que existeix és el de 40 pujades pendents per usuari.
-
-- Límits més estrictes a les escriptures: propostes (R22), denúncies (R24), pujades, confirmacions (I1) i alta d'usuari.
-- Si Upstash no respon, la petició ha de passar (*fail-open*).
-- El pla gratuït previst inclou 500.000 comandes al mes, suficient per a uns 1.500 usuaris actius segons el §7 de l'arquitectura.
-- Amb un sol procés, com ara, el comptador es podria desar en memòria i ajornar Upstash fins que hi hagi més d'una instància.
 
 ### 3. Logs, monitors i alarmes amb Axiom
 
@@ -131,6 +121,7 @@ Simular molts usuaris alhora i mesurar el temps de resposta (P50, P95 i P99), le
 - **Neteja:** Firestore i Redis ja no hi són, ni la cache de dades.
 - **Seguretat:** propietat comprovada als serveis, sessions revocades detectades als administradors, esborrat de compte en una sola transacció, llista de hashes prohibits a la BD, mida màxima de petició.
 - **Mitjans:** pujada directa a R2 amb quarantena, neteja de metadades i enllaços signats.
+- **Límit de peticions:** *token bucket* per usuari i tipus d'operació amb Upstash ([flux 14](flows/14-rate-limiting.md)).
 - **Altres:** health check amb Postgres, altitud demanada des del backend, avís de refugis semblants a menys de 500 m, imatge Docker amb GDAL.
 
 No s'han comptat com a pendents les funcions noves del Trello que el document només esmenta (pobles i pics, punts d'aigua, fòrum, meteo, notificacions).

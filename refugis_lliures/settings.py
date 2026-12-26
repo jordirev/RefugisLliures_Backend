@@ -109,6 +109,7 @@ MIDDLEWARE = [
     #'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'apps.auth.middleware.FirebaseAuthenticationMiddleware',  # Firebase Auth Middleware
+    'apps.core.rate_limit.RateLimitMiddleware',              # 429; necessita l'UID que verifica el de Firebase
     'apps.health.middleware.HealthDatabaseErrorMiddleware',  # 503 del health check si Postgres és inabastable
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -304,6 +305,15 @@ CACHES = {
         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
     }
 }
+
+# Límit de peticions (apps/core/rate_limit.py). Sense Upstash, el comptador és en memòria i propi de cada procés.
+RATE_LIMIT_ENABLED = config('RATE_LIMIT_ENABLED', default=True, cast=bool)
+UPSTASH_REDIS_REST_URL = config('UPSTASH_REDIS_REST_URL', default='').strip()
+UPSTASH_REDIS_REST_TOKEN = config('UPSTASH_REDIS_REST_TOKEN', default='').strip()
+# Clau de `request.META` amb la IP real del client. Render és darrere de Cloudflare, que rebutja amb un 403 qui
+# envia `CF-Connecting-IP`. En un altre allotjament cal posar-hi la seva; buida, es fa servir la IP de la connexió.
+RATE_LIMIT_IP_HEADER = config('RATE_LIMIT_IP_HEADER',
+                              default='HTTP_CF_CONNECTING_IP' if _env_flag('RENDER') else '')
 
 LOGGING = {
     'version': 1,

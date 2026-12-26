@@ -12,6 +12,9 @@ os.environ['R2_ACCESS_KEY_ID'] = 'test_access_key'
 os.environ['R2_SECRET_ACCESS_KEY'] = 'test_secret_key'
 os.environ['R2_ENDPOINT'] = 'https://test.r2.cloudflarestorage.com'
 os.environ['R2_BUCKET_NAME'] = 'test-bucket'
+# Cap test gasta comandes d'Upstash, encara que `env/` en tingui les claus: el límit de peticions va en memòria
+os.environ['UPSTASH_REDIS_REST_URL'] = ''
+os.environ['UPSTASH_REDIS_REST_TOKEN'] = ''
 
 
 import pytest  # noqa: E402
@@ -31,6 +34,13 @@ def _block_real_firebase():
     """Cap test inicialitza Firebase Admin real: `get_app` falla (health check «unhealthy» per defecte)."""
     with patch('firebase_admin.get_app', side_effect=ValueError('no app')):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limit():
+    """Els cubells viuen al procés: sense això, les peticions d'un test comptarien al següent."""
+    from apps.core import rate_limit
+    rate_limit.reset()
 
 
 @pytest.fixture(autouse=True)

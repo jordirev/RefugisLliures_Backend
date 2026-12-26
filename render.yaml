@@ -19,4 +19,5 @@ services:
       # - SECURE_SSL_REDIRECT=True
       # - SESSION_COOKIE_SECURE=True
       # - CSRF_COOKIE_SECURE=True
+      # - UPSTASH_REDIS_REST_URL i UPSTASH_REDIS_REST_TOKEN (límit de peticions)
       # - FIREBASE_SERVICE_ACCOUNT_KEY (JSON del service account en una sola línia)

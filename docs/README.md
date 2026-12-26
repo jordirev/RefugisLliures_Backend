@@ -36,6 +36,7 @@ Les línies poden desplaçar-se amb canvis futurs; si una cita no quadra, busca 
 | 11 | Health check (abans també cache admin) | [flows/11-admin-cache-health.md](flows/11-admin-cache-health.md) |
 | 12 | Denúncies, moderació de mitjans i textos, edat mínima i auditoria | [flows/12-media-moderation.md](flows/12-media-moderation.md) |
 | 13 | Reenviar un POST sense crear duplicats (`Idempotency-Key`) | [flows/13-idempotency.md](flows/13-idempotency.md) |
+| 14 | Límit de peticions (*token bucket*, Upstash) | [flows/14-rate-limiting.md](flows/14-rate-limiting.md) |
 
 ### Integracions externes
 - [integrations/firebase-auth.md](integrations/firebase-auth.md)
