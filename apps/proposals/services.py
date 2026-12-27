@@ -12,6 +12,8 @@ from apps.core.db_errors import constraint_name
 from apps.core.db_functions import TransactionNow
 from apps.core.ids import parse_uuid
 from apps.core.rls import system_context
+from apps.notifications.messages import Event
+from apps.notifications.services import notify
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia
 from apps.refuges.serializers import RefugiSerializer, refuge_to_dict
@@ -108,6 +110,12 @@ def _lock_pending(proposal_id) -> RefugeProposal:
     if current is None or current == Status.PENDING:
         raise ProposalNotFound('Proposal not found')
     raise ProposalAlreadyReviewed(current)
+
+
+def _notify_review(event: Event, proposal: RefugeProposal, reviewer_uid: str) -> None:
+    if proposal.creator_id != reviewer_uid:
+        name = (proposal.refuge_snapshot or proposal.payload or {}).get('name') or ''
+        notify(event, [proposal.creator_id], f'proposta/{proposal.pk}', refuge_name=name)
 
 
 def _madrid_date(instant):
@@ -210,12 +218,16 @@ def _own_keys(refuge_id, keys: list) -> list:
     return own
 
 
-def _apply_delete(proposal: RefugeProposal, media_service=None):
+def _apply_delete(proposal: RefugeProposal, reviewer_uid: str, media_service=None):
     refuge_id = proposal.refuge_id
 
     def reject_pending():
-        RefugeProposal.objects.filter(refuge_id=refuge_id, status=Status.PENDING).exclude(pk=proposal.pk).update(
+        pending = RefugeProposal.objects.filter(refuge_id=refuge_id, status=Status.PENDING).exclude(pk=proposal.pk)
+        rejected = list(pending)
+        pending.update(
             status=Status.REJECTED, reviewed_at=TransactionNow(), rejection_reason=DELETED_REASON, reviewer=None)
+        for other in rejected:
+            _notify_review(Event.PROPOSAL_REJECTED, other, reviewer_uid)
 
     reject_pending()
     # `FOR UPDATE` espera els `INSERT` en vol (la seva FK té `KEY SHARE` del refugi) i atura els nous: un cop agafat, ja
@@ -249,7 +261,8 @@ def approve_proposal(*, proposal_id, reviewer_uid: str, media_service=None) -> N
         if updated != 1:
             raise ProposalAlreadyReviewed(Status.APPROVED)
         if proposal.action == Action.DELETE:
-            thumbs = _apply_delete(proposal, media_service)
+            thumbs = _apply_delete(proposal, reviewer_uid, media_service)
+        _notify_review(Event.PROPOSAL_APPROVED, proposal, reviewer_uid)
     if thumbs:
         service = media_service or r2_media_service.get_refugi_media_service()
         try:
@@ -266,3 +279,4 @@ def reject_proposal(*, proposal_id, reviewer_uid: str, reason: Optional[str] = N
         RefugeProposal.objects.filter(pk=proposal.pk, status=Status.PENDING).update(
             status=Status.REJECTED, reviewer_id=reviewer_uid, reviewed_at=TransactionNow(),
             rejection_reason=reason or None)
+        _notify_review(Event.PROPOSAL_REJECTED, proposal, reviewer_uid)

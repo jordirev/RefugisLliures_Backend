@@ -65,6 +65,8 @@ sequenceDiagram
 - Llistar: `selectors.list_doubts` fa **2 consultes** amb qualsevol nombre de files (dubtes + `Prefetch` de les respostes; `answers_count` és un `len()` en memòria, perquè un `Count` a la BD llegia les respostes dues vegades), sense N+1. Sense cache.
 - Esborrat d'usuari: `DELETE users.users` cascadeja els seus dubtes i respostes (FK `creator_uid`); ja no és un pas de Firestore ([deep-dive](../deep-dives/user-deletion.md)). Esborrar un refugi a PostgreSQL cascadeja també els seus dubtes.
 
+Respondre envia una notificació a qui ha preguntat ([flux 16](16-push-notifications.md)).
+
 ## Errors [FET]
 Ordre de comprovacions: permisos (401/403) → cos (400) → existència (404) → propietat (403).
 | Cas | HTTP |

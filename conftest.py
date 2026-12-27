@@ -28,6 +28,13 @@ def _block_real_firebase():
 
 
 @pytest.fixture(autouse=True)
+def push_queue():
+    """Cap test envia notificacions en segon pla: les que es demanen queden a `push_queue.call_args_list`."""
+    with patch('apps.notifications.services._executor.submit') as submit:
+        yield submit
+
+
+@pytest.fixture(autouse=True)
 def _reset_rate_limit():
     from apps.core import rate_limit
     rate_limit.reset()

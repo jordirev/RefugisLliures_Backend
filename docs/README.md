@@ -38,6 +38,7 @@ Les línies poden desplaçar-se amb canvis futurs; si una cita no quadra, busca 
 | 13 | Reenviar un POST sense crear duplicats (`Idempotency-Key`) | [flows/13-idempotency.md](flows/13-idempotency.md) |
 | 14 | Límit de peticions (*token bucket*, Upstash) | [flows/14-rate-limiting.md](flows/14-rate-limiting.md) |
 | 15 | Firebase App Check (només l'app pot publicar) | [flows/15-app-check.md](flows/15-app-check.md) |
+| 16 | Notificacions push (Firebase Cloud Messaging) | [flows/16-push-notifications.md](flows/16-push-notifications.md) |
 
 ### Integracions externes
 - [integrations/firebase-auth.md](integrations/firebase-auth.md)

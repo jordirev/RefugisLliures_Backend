@@ -17,6 +17,8 @@ from apps.core.timezone_utils import isoformat_madrid
 from apps.doubts.models import Answer, Doubt
 from apps.experiences import services as experience_services
 from apps.experiences.models import Experience
+from apps.notifications.messages import Event
+from apps.notifications.services import notify
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import MediaStatus, RefugeMedia
 
@@ -225,6 +227,7 @@ def _sanction(report: MediaReport, *, action: str, statement: str, is_csam: bool
         strikes = account_services.increment_moderation_strikes(creator_uid)
     _notify(creator_uid, NoticeType.STRIKE if action == ReportAction.REMOVE_AND_STRIKE
             else NoticeType.CONTENT_REMOVED, statement, report, action, strikes=strikes)
+    notify(Event.CONTENT_REMOVED, [creator_uid], 'avisos')
     if not is_csam and (strikes is None or strikes < STRIKES_TO_BLOCK):
         return strikes, False
     block_reason = 'csam_confirmed' if is_csam else 'strikes'

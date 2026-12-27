@@ -2,6 +2,8 @@ from typing import Optional
 
 from apps.core.db_errors import fk_checked_now
 from apps.core.ids import parse_uuid
+from apps.notifications.messages import Event
+from apps.notifications.services import notify
 from apps.refuges import selectors as refuge_selectors
 
 from . import selectors
@@ -53,8 +55,12 @@ def create_answer(*, doubt_id, creator_uid: str, message: str, parent_answer_id=
         if parent is None:
             raise AnswerNotFound('Parent answer not found')
     with fk_checked_now(_FK_CHECKS):
-        return Answer.objects.create(doubt_id=doubt.pk, creator_id=creator_uid, message=message,
-                                     parent_answer_id=parent.pk if parent else None)
+        answer = Answer.objects.create(doubt_id=doubt.pk, creator_id=creator_uid, message=message,
+                                       parent_answer_id=parent.pk if parent else None)
+    if doubt.creator_id != creator_uid:
+        notify(Event.DOUBT_ANSWERED, [doubt.creator_id], f'refugi/{doubt.refuge_id}?section=doubts',
+               refuge_id=doubt.refuge_id)
+    return answer
 
 
 def _check_owner(creator_uid: str, actor_uid: Optional[str], is_admin: bool) -> None:
