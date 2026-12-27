@@ -35,6 +35,7 @@ apps/                   features migrades a PostgreSQL: una app Django per featu
   moderation/           moderació (chunk 9): models (MediaReport, ModerationNotice, HashBlocklistEntry), selectors, services (denunciar, resoldre amb retenció CSAM, `register_upload_block`, purga), serializers, views, urls (`media/reports/`, `admin/media-reports/`, `users/<uid>/moderation-notices/`), management/commands/{unblock_user,purge_moderation,load_hash_blocklist}.py, migracions 0001–0002 (RLS, `fn_hash_match`, triggers `legal_hold`), tests/
   audit/                auditoria (chunk 9): model AuditLog, `AuditLogService.log` (mai llança), management/commands/purge_audit_logs.py, migracions 0001–0002, tests/
   idempotency/          `Idempotency-Key` dels POST que creen files: decorador `@idempotent`, model IdempotencyKey (`users.idempotency_keys`), services, migració 0001, tests/ ([flux 13](flows/13-idempotency.md))
+  notifications/        notificacions push: models (PushDevice, NotificationMute), messages (textos en 8 idiomes), services (`notify`, registre de mòbils), views, migració 0001 (RLS), tests/ ([flux 16](flows/16-push-notifications.md))
 scripts/                manage_admins.py (custom claims), dev/setup_local_postgres.sh (Postgres local de proves)
 docs/                   documentació (aquesta carpeta): flows, integrations, recipes, guides, design, deep-dives
 env/                    .env.* i service accounts — NO versionat, NO llegir valors
@@ -93,6 +94,8 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `users/<uid>/avatar/` | `apps.accounts.views.UserAvatarAPIView` | DELETE | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/age-confirmation/` | `apps.accounts.views.UserAgeConfirmationAPIView` | PATCH | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/moderation-notices/` | `apps.moderation.views.UserModerationNoticesAPIView` | GET | IsAuthenticated + HasProfile + IsSameUser (l'admin rep 403, D41) |
+| `users/<uid>/push-devices/` | `apps.notifications.views` | PUT | IsAuthenticated + HasProfile + IsSameUser |
+| `users/<uid>/notification-settings/` | `apps.notifications.views` | GET, PATCH | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/favorite-refuges/` (+ `<refuge_id>/`) | `apps.accounts.views.UserFavouriteRefuges*APIView` | GET, POST / DELETE | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/visited-refuges/` (+ `<refuge_id>/`) | `apps.accounts.views.UserVisitedRefuges*APIView` | GET, POST / DELETE | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/visits/` | `apps.visits.views.UserVisitsAPIView` | GET | IsAuthenticated + HasProfile + IsSameUser |

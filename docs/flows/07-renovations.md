@@ -69,6 +69,8 @@ Les FK són reals (`DEFERRABLE INITIALLY DEFERRED`) i es creen per `RunSQL`; la 
 - **Comptador del perfil**: `num_renovated_refuges` = subconsulta `selectors.RENOVATED_REFUGES_SQL`: reformes creades **+** reformes on participa, passades incloses; els expulsats no compten. La calcula `apps/accounts/selectors.get_profile_counts` en la mateixa consulta que les experiències; el perfil propi fa 3 consultes com a màxim (D35) **[FET]**.
 - **Esborrat d'usuari**: vegeu sota i [deep-dive](../deep-dives/user-deletion.md).
 
+Crear, canviar de dates, anul·lar o apuntar-se envia notificacions ([flux 16](16-push-notifications.md)).
+
 ## Errors
 | Cas | HTTP | Cos |
 |---|---|---|

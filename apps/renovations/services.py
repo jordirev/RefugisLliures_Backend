@@ -13,7 +13,10 @@ from django.db import IntegrityError, connection, transaction
 from apps.core.db_errors import constraint_name, fk_checked_now
 from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import get_madrid_today
+from apps.notifications.messages import Event
+from apps.notifications.services import notify
 from apps.refuges import selectors as refuge_selectors
+from apps.visits.models import VisitParticipant
 
 from . import selectors
 from .models import Renovation, RenovationExpelled, RenovationGroupLink, RenovationParticipant
@@ -117,6 +120,24 @@ def _overlap_error(refuge_id, ini_date, fin_date, exclude_id=None) -> Overlappin
     return OverlappingRenovation(selectors.find_overlapping(refuge_id, ini_date, fin_date, exclude_id))
 
 
+def _notify(event: Event, renovation: Renovation, uids, **values) -> None:
+    path = 'reformes' if event == Event.RENOVATION_CANCELLED else f'reforma/{renovation.pk}'
+    notify(event, uids, path, refuge_id=renovation.refuge_id, dates=(renovation.ini_date, renovation.fin_date), **values)
+
+
+def _notify_visitors(renovation: Renovation, previous_dates=None) -> None:
+    def visitors():
+        during = VisitParticipant.objects.filter(
+            refuge_id=renovation.refuge_id, visit_date__range=(renovation.ini_date, renovation.fin_date),
+            visit_date__gte=get_madrid_today())
+        if previous_dates:
+            during = during.exclude(visit_date__range=previous_dates)
+        already_know = {renovation.creator_id, *renovation.participants_uids}
+        return set(during.values_list('user_id', flat=True)) - already_know
+
+    _notify(Event.RENOVATION_ON_VISIT, renovation, visitors)
+
+
 def create_renovation(uid: str, *, refuge_id, ini_date, fin_date, description: str, group_link: str,
                       materials_needed: Optional[str] = None) -> Renovation:
     """
@@ -141,7 +162,9 @@ def create_renovation(uid: str, *, refuge_id, ini_date, fin_date, description: s
             if constraint_name(exc) == OVERLAP_CONSTRAINT:
                 raise _overlap_error(pk, ini_date, fin_date) from exc
             raise
-        return selectors.get_renovation(renovation.pk)
+        created = selectors.get_renovation(renovation.pk)
+        _notify_visitors(created)
+        return created
 
 
 def update_renovation(renovation_id, uid: str, **fields) -> Renovation:
@@ -162,7 +185,8 @@ def update_renovation(renovation_id, uid: str, **fields) -> Renovation:
         fin_date = fields.get('fin_date', renovation.fin_date)
         if ini_date > fin_date:
             raise InvalidDates()
-        if (ini_date, fin_date) != (renovation.ini_date, renovation.fin_date):
+        previous_dates = (renovation.ini_date, renovation.fin_date)
+        if (ini_date, fin_date) != previous_dates:
             _lock_refuge_calendar(renovation.refuge_id)
             overlap = selectors.find_overlapping(renovation.refuge_id, ini_date, fin_date, exclude_id=pk)
             if overlap is not None:
@@ -180,7 +204,19 @@ def update_renovation(renovation_id, uid: str, **fields) -> Renovation:
                 raise
         if 'group_link' in fields:
             RenovationGroupLink.objects.filter(pk=pk).update(group_link=fields['group_link'])
-        return selectors.get_renovation(pk)
+        updated = selectors.get_renovation(pk)
+        if (ini_date, fin_date) != previous_dates and fin_date >= get_madrid_today():
+            _notify(Event.RENOVATION_DATES, updated, updated.participants_uids)
+            _notify_visitors(updated, previous_dates)
+        return updated
+
+
+def _delete_and_notify(renovations) -> int:
+    upcoming = list(selectors.annotated().filter(pk__in=renovations.values('pk'), fin_date__gte=get_madrid_today()))
+    deleted = renovations.delete()[0]
+    for renovation in upcoming:
+        _notify(Event.RENOVATION_CANCELLED, renovation, renovation.participants_uids)
+    return deleted
 
 
 def delete_renovation(renovation_id, uid: str) -> None:
@@ -189,7 +225,7 @@ def delete_renovation(renovation_id, uid: str) -> None:
     with transaction.atomic():
         if _creator_of(pk) != uid:
             raise NotRenovationCreator()
-        Renovation.objects.filter(pk=pk).delete()
+        _delete_and_notify(Renovation.objects.filter(pk=pk))
 
 
 def add_participant(renovation_id, uid: str) -> Renovation:
@@ -217,7 +253,9 @@ def add_participant(renovation_id, uid: str) -> Renovation:
             raise
         if not inserted:
             raise AlreadyParticipant()
-        return selectors.get_renovation(pk)
+        renovation = selectors.get_renovation(pk)
+        _notify(Event.RENOVATION_JOINED, renovation, [renovation.creator_id], person_uid=uid)
+        return renovation
 
 
 def remove_participant(renovation_id, participant_uid: str, requester_uid: str) -> Renovation:
@@ -255,4 +293,4 @@ def delete_current_by_creator(uid: str) -> int:
     enllaç). Per a l'esborrat d'usuari (§8.4): s'executa al mateix *savepoint* que el `DELETE users.users`.
     Retorna quantes n'ha esborrat.
     """
-    return Renovation.objects.filter(creator_id=uid, fin_date__gte=get_madrid_today()).delete()[0]
+    return _delete_and_notify(Renovation.objects.filter(creator_id=uid, fin_date__gte=get_madrid_today()))
