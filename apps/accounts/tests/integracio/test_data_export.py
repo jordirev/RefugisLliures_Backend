@@ -73,6 +73,10 @@ def test_porta_totes_les_dades_propies_i_cap_d_altri(client, world):
     assert empty == ['activity.renovations_expelled']
     assert data['activity']['favourite_refuges'][0]['refuge_name'] == 'Refugi A'
     assert data['activity']['renovations_created'][0]['description'] == 'reforma de u1'
+    joined = data['activity']['renovations_joined'][0]
+    assert joined['ini_date'] == joined['fin_date'] == day(9).isoformat()
+    named = [joined, data['activity']['answers'][0], data['media'][0], data['moderation']['reports_sent'][0]]
+    assert [row['refuge_name'] for row in named] == ['Refugi A'] * 4
     assert data['notifications']['muted'] == ['proposals']
     assert [m['key'] for m in data['media']] == ['foto-u1'] and 'foto-u1' in data['media'][0]['url']
     assert [a['key'] for a in data['avatar']] == ['avatar-u1']
