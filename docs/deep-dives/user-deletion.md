@@ -73,7 +73,7 @@ sequenceDiagram
 La finestra que deixava el procediment provisional (Firebase dins el *savepoint*: si el `COMMIT` fallava amb el compte ja esborrat, quedaven dades sense compte) **ja no existeix**: el compte només s'esborra quan les dades ja són compromeses.
 
 ## Què es conserva
-- **`moderation-hold/`** (R2): evidència retinguda per obligació legal; la clau no du l'UID.
+- **`moderation-hold/`** (R2): evidència retinguda 5 anys per obligació legal; la clau no du l'UID.
 - **Denúncies i auditoria `legal_hold`** (CSAM): es desvinculen (`reporter_uid`/`actor_uid`/`subject_uid` NULL + `anonymized_at`) pels triggers `SECURITY DEFINER` abans de la cascada i **conserven `details`** (decisió del PO, RGPD). No és retroactiu: `app` no té `UPDATE` sobre l'auditoria.
 - **Propostes de refugi**: anonimitzades (`creator_uid`/`reviewer_uid` NULL, API `'unknown'`) amb el `comment` a NULL.
 - **Reformes passades** creades per l'usuari: anonimitzades (`creator_uid` NULL; el trigger esborra el `group_link`) i sense els textos: només en queden el refugi i les dates.
