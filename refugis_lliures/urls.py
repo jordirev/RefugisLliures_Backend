@@ -30,6 +30,7 @@ api_urlpatterns = [
     path('', include('apps.moderation.urls')),                                  # /media/reports/, /text-reports/, /admin/{media,text}-reports/, /users/{uid}/moderation-notices/
     path('experiences/', include('apps.experiences.urls')),
     path('doubts/', include('apps.doubts.urls')),
+    path('', include('apps.notifications.urls')),                               # /users/{uid}/push-devices/, /users/{uid}/notification-settings/
     path('users/', include('apps.accounts.urls')),
     path('renovations/', include('apps.renovations.urls')),
     path('', include('apps.proposals.urls')),                                   # /refuges-proposals/..., /my-refuges-proposals/

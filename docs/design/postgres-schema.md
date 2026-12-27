@@ -1246,6 +1246,12 @@ CREATE POLICY idempotency_delete ON users.idempotency_keys FOR DELETE TO app USI
 ```
 Grants: `SELECT, INSERT, UPDATE, DELETE`.
 
+### 2.26 `users.push_devices` i `users.notification_mutes` (app `notifications`; **RLS sí**, privades)
+
+[Flux 16](../flows/16-push-notifications.md). FK → `users.users` `CASCADE` a totes dues.
+- `push_devices`: `token` `text` PK, `user_uid`, `seen_at` `timestamptz` `now()`. Índex `(user_uid, seen_at DESC)`.
+- `notification_mutes`: PK `(user_uid, kind)`, amb `CHECK` dels tipus. Hi ha fila només si l'usuari ha apagat aquell tipus.
+
 ---
 
 ## 3. Enumeracions
@@ -1726,6 +1732,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBL
 | `moderation.media_deletion_queue` | ✔ | — | ✔ | ✔ | només `{SYS}`; l'omplen els triggers |
 | `audit.audit_logs` | ✔ | ✔ | — | ✔ | **sense `UPDATE`**: registre immutable (el *trigger* de `legal_hold` actua com a propietari) |
 | `users.idempotency_keys` | ✔ | ✔ | ✔ | ✔ | cap fila es canvia: `UPDATE` només cal per al `FOR UPDATE` de la neteja (`WITH CHECK (false)`) |
+| `users.push_devices` | ✔ | ✔ | ✔ | ✔ | només `{SYS}`: ningú pot llegir els tokens dels altres |
+| `users.notification_mutes` | ✔ | ✔ | — | ✔ | cadascú els seus; `{SYS}` els llegeix |
 | funcions `core.*` | — | — | — | — | `EXECUTE` (§2.0) |
 
 Ja no hi ha columnes *identity* (totes les PK són `uuid`): els `ALTER DEFAULT PRIVILEGES … ON SEQUENCES` de §7.1 són innecessaris i es poden ometre. Cap `TRUNCATE`: els tests fan servir `DELETE`/transaccions amb *rollback*.

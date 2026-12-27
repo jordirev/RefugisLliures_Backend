@@ -123,6 +123,8 @@ sequenceDiagram
     S->>DB: denúncies: status=resolved, resolved_by, action, statement
 ```
 
+Retirar un contingut envia una notificació a l'autor ([flux 16](16-push-notifications.md)).
+
 ## Retenció CSAM i esborrat d'usuari/refugi
 - Una resolució CSAM copia **tots** els fitxers a `moderation-hold/<clau>` *abans* d'esborrar fila i originals; si R2 falla, `EvidenceHoldError` → 500 i tot es desfà (GOTCHAS #84). Un original que no s'ha pogut esborrar després de la còpia queda orfe a R2 (`warning`; TECH_DEBT R16).
 - Les denúncies i l'auditoria de les accions CSAM porten `legal_hold = true` (retenció de 5 anys). En esborrar un usuari o un refugi, els triggers `SECURITY DEFINER` `users.fn_users_detach_legal_hold` / `refuges.fn_refuges_detach_legal_hold` desvinculen les files `legal_hold` (`reporter_uid`/`refuge_id` NULL, `anonymized_at`) **conservant `details`** (decisió del PO, 28/10); les no `legal_hold` cauen en cascada. Detall: [deep-dives/user-deletion.md](../deep-dives/user-deletion.md).
