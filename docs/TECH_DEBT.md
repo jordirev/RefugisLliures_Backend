@@ -55,6 +55,7 @@
 | B12 | `settings.py` tria `.env.production` amb `RENDER`/`PRODUCTION` però `firebase_config` també considera `CI=true` com a producció → a CI s'usen settings de dev i Firebase de prod. | `refugis_lliures/settings.py:21`, `apps/auth/firebase_config.py:24-30` | FET |
 | B13 | **RESOLT**: `tox.ini` declara `py314` i CI usa Python 3.14. | `tox.ini`, `.github/workflows/django.yml` | FET |
 | B14 | **RESOLT**: `CRONJOBS` (el que deia «3:00 Madrid») s'ha eliminat; l'horari és el del workflow (3:00 UTC). | `.github/workflows/process-visits.yml` | FET |
+| B15 | Esborrar un refugi (proposta `delete` aprovada) n'esborra les reformes en cascada sense avisar-ne els apuntats ([flux 16](flows/16-push-notifications.md)). | `apps/proposals/services.py: _apply_delete` | FET |
 
 ## Nou deute (feature images)
 

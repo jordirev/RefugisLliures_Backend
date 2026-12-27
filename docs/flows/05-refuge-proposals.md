@@ -84,6 +84,8 @@ sequenceDiagram
    - L'escriptura del catàleg la fa el rol `app` amb la RLS `{ADM} OR {SYS}` de `refuges`, `refuge_amenities` i `refuge_links` (migració `proposals.0001`).
 5. **Rebutjar** — `services.reject_proposal`: mateix bloqueig; sense motiu `rejection_reason` queda NULL.
 
+Aprovar o rebutjar envia una notificació a qui ha fet la proposta ([flux 16](16-push-notifications.md)).
+
 ## Errors
 | Cas | HTTP | Cos |
 |---|---|---|
