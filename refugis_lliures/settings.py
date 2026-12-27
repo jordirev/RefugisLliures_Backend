@@ -96,6 +96,7 @@ INSTALLED_APPS = [
     'apps.audit',
     'apps.moderation',
     'apps.idempotency',
+    'apps.notifications',
     'apps.auth',
     'apps.health',
 ]
