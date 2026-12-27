@@ -17,7 +17,7 @@ Els usuaris **no modifiquen refugis directament**: creen una *proposta* que un a
 
 Ordre de les comprovacions: permisos (401/403) → validació (400) → existència (404) → estat (409).
 
-Taula `proposals.refuge_proposals` = `{id (uuid v7), refuge_id (FK SET NULL), action(create|update|delete), status(pending|approved|rejected), payload jsonb, refuge_snapshot jsonb, comment, creator_uid (FK SET NULL), created_at, reviewer_uid (FK SET NULL), reviewed_at, rejection_reason}`. L'API la serialitza amb les mateixes claus que abans; `creator_uid` NULL surt com a `'unknown'`.
+Taula `proposals.refuge_proposals` = `{id (uuid v7), refuge_id (FK SET NULL), action(create|update|delete), status(pending|approved|rejected), payload jsonb, refuge_snapshot jsonb, comment, creator_uid (FK SET NULL), created_at, reviewer_uid (FK SET NULL), reviewed_at, rejection_reason}`. L'API la serialitza amb les mateixes claus que abans; `reviewer_uid` només surt a la llista d'admin (a la resta, `null`: a l'autor no li cal saber qui l'ha revisada); `creator_uid` NULL surt com a `'unknown'`.
 
 ## Diagrama — crear i aprovar
 

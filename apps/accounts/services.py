@@ -16,6 +16,7 @@ from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import isoformat_madrid
 from apps.core.rls import rls_context, system_context
 from apps.experiences.models import Experience
+from apps.notifications import services as notification_services
 from apps.refuges import selectors as refuge_selectors
 from apps.proposals.models import RefugeProposal
 from apps.refuges.models import RefugeMedia
@@ -279,6 +280,7 @@ def _delete_user_data(uid: str, media_service=None) -> bool:
             return False
         keys = _collect_r2_keys(uid)
         renovation_services.delete_current_by_creator(uid)
+        renovation_services.clear_past_texts(uid)
         with system_context():
             with connection.cursor() as cur:
                 cur.execute(_AUTO_REPORTS_SQL, {'uid': uid})
@@ -294,6 +296,7 @@ def _delete_user_data(uid: str, media_service=None) -> bool:
 def delete_user(uid: str, media_service=None) -> None:
     if uid in settings.PROTECTED_ACCOUNT_UIDS:
         raise ProtectedAccount
+    push_tokens = notification_services.device_tokens(uid)
     for attempt in range(DELETE_DEADLOCK_RETRIES + 1):
         try:
             _delete_user_data(uid, media_service)
@@ -304,4 +307,5 @@ def delete_user(uid: str, media_service=None) -> None:
             if getattr(exc.__cause__, 'sqlstate', None) != DEADLOCK_SQLSTATE or attempt == DELETE_DEADLOCK_RETRIES:
                 raise
             logger.warning("Esborrat d'usuari: deadlock, reintent %d", attempt + 1)
+    notification_services.forget_installations(push_tokens)
     _delete_firebase_account(uid)
