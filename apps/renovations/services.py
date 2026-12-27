@@ -16,6 +16,8 @@ from .models import Renovation, RenovationExpelled, RenovationGroupLink, Renovat
 
 logger = logging.getLogger(__name__)
 
+ERASED_TEXT = '-'
+
 OVERLAP_CONSTRAINT = 'renovations_no_overlap'
 EXPELLED_CONSTRAINT = 'renovation_participants_not_expelled_ck'
 CREATOR_CONSTRAINT = 'renovation_participants_not_creator_ck'
@@ -256,3 +258,8 @@ def remove_participant(renovation_id, participant_uid: str, requester_uid: str) 
 
 def delete_current_by_creator(uid: str) -> int:
     return _delete_and_notify(Renovation.objects.filter(creator_id=uid, fin_date__gte=get_madrid_today()))
+
+
+def clear_past_texts(uid: str) -> None:
+    Renovation.objects.filter(creator_id=uid, fin_date__lt=get_madrid_today()).update(
+        description=ERASED_TEXT, materials_needed=None)

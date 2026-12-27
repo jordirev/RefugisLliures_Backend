@@ -12,7 +12,7 @@ Punt d'entrada: `apps.accounts.services.delete_user(uid)`, cridat per `DELETE /a
 
 1. **Bloqueig de la fila**: `SELECT … FROM users.users WHERE uid = … FOR UPDATE`. Les FK (`creator_uid`, `user_uid`…) prenen `KEY SHARE` sobre aquesta fila en inserir contingut, així que un `POST` concurrent (experiència, dubte, pujada…) **espera** i, quan l'esborrat comprometi, falla per FK: cap fitxer orfe a R2. Sense fila: `_delete_user_data` retorna `False` i es salta directament a Firebase (camí idempotent: sense R2 ni auditoria).
 2. **Recollida de les claus d'R2** (`_collect_r2_keys`, nombre constant de consultes): avatar i miniatura, mitjans propis (`refuge_media.creator_uid`), mitjans de les seves experiències encara que els hagi pujat un altre (D38) i, **[RGPD]**, els objectes de `quarantine/` de **tots** els seus intents de pujada (també els confirmats: la URL PUT hi pot haver tornat a deixar el fitxer). **Mai** `moderation-hold/`.
-3. **Reformes vigents** creades per l'usuari fora (`renovation_services.delete_current_by_creator`; cascada a participants, expulsats i enllaç).
+3. **Reformes vigents** creades per l'usuari fora (`renovation_services.delete_current_by_creator`; cascada a participants, expulsats i enllaç), i les **passades** es queden sense `description` ni `materials_needed` (`clear_past_texts`): són text lliure.
 4. **Pas 2 de §8.4 — denúncies automàtiques** (`_AUTO_REPORTS_SQL`, `system_context()`): cada mitjà `hidden_pending_review` que és ocult **només** per denúncies pendents d'aquest usuari (i que no és seu ni de les seves experiències) torna a la cua com a denúncia `automatic`/`high` amb `details = 'reporter_account_deleted'` i `reporter_uid` NULL. Si alguna de les denúncies pendents sobre aquell mitjà és d'un altre denunciant **o és `legal_hold`** (es conserva anonimitzada), el mitjà ja continua a la cua i no s'afegeix res. `ON CONFLICT DO NOTHING` (tanca R23).
 5. **`comment` de les propostes a NULL** (`system_context()`): és text lliure i pot dur dades personals; la resta de la proposta s'anonimitza per la FK `SET NULL`.
 6. **`DELETE FROM users.users`**: la BD fa la resta (cascades, `SET NULL` i triggers `legal_hold`, vegeu la taula de criteris).
@@ -20,7 +20,7 @@ Punt d'entrada: `apps.accounts.services.delete_user(uid)`, cridat per `DELETE /a
 8. **`SET CONSTRAINTS ALL IMMEDIATE`**: les FK i els *constraint triggers* diferits s'avaluen ara, de manera que un error de BD surt **abans** d'esborrar res a R2 (no al `COMMIT`, amb els fitxers ja perduts).
 9. **R2** (l'últim pas): `delete_files(keys)` **dins la transacció**. Qualsevol excepció o fitxer fallit → `UserDeletionError` i tot es desfà (no hi ha cua `media_deletion_queue`, D40/D42).
 
-Després del `COMMIT`: **Firebase Auth** `auth.delete_user(uid)`; `UserNotFoundError` es dona per èxit. Si falla → `UserDeletionError` → 500 `{error, error_id}`.
+Després del `COMMIT`: es demana a Firebase, en un fil a part, que oblidi els mòbils del compte (`notification_services.forget_installations`; [flux 16](../flows/16-push-notifications.md)), i **Firebase Auth** `auth.delete_user(uid)`; `UserNotFoundError` es dona per èxit. Si falla → `UserDeletionError` → 500 `{error, error_id}`.
 
 ```mermaid
 sequenceDiagram
@@ -76,7 +76,7 @@ La finestra que deixava el procediment provisional (Firebase dins el *savepoint*
 - **`moderation-hold/`** (R2): evidència retinguda per obligació legal; la clau no du l'UID.
 - **Denúncies i auditoria `legal_hold`** (CSAM): es desvinculen (`reporter_uid`/`actor_uid`/`subject_uid` NULL + `anonymized_at`) pels triggers `SECURITY DEFINER` abans de la cascada i **conserven `details`** (decisió del PO, RGPD). No és retroactiu: `app` no té `UPDATE` sobre l'auditoria.
 - **Propostes de refugi**: anonimitzades (`creator_uid`/`reviewer_uid` NULL, API `'unknown'`) amb el `comment` a NULL.
-- **Reformes passades** creades per l'usuari: anonimitzades (`creator_uid` NULL; el trigger esborra el `group_link`).
+- **Reformes passades** creades per l'usuari: anonimitzades (`creator_uid` NULL; el trigger esborra el `group_link`) i sense els textos: només en queden el refugi i les dates.
 - Cap email, hash ni identificador per impedir un compte nou (decisió del PO, 26/10).
 
 ## Criteri per tipus de dada
@@ -85,7 +85,7 @@ La finestra que deixava el procediment provisional (Firebase dins el *savepoint*
 | Experiències, dubtes, respostes | **Esborrar** (SQL: cascada de `DELETE users.users`) | Contingut personal sense valor si desapareix l'autor. La cascada en retira també els vots de la mitjana de condició dels refugis ([condition-average](condition-average.md)) |
 | Propostes de refugi (chunk 8) | **Anonimitzar** (FK `creator_uid`/`reviewer_uid` `ON DELETE SET NULL`; l'API emet `'unknown'`) i **anul·lar el `comment`** (`UPDATE … SET comment = NULL` amb `system_context()`, dins la transacció de `delete_user`) | Formen part de l'historial del refugi; el comentari és text lliure i pot dur dades personals (RGPD, decisió del PO 28/10) |
 | Renovations vigents creades per l'usuari (`fin_date >= avui` de Madrid) | **Esborrar** (`delete_current_by_creator`; cascada a participants, expulsats i enllaç) | Ningú les podria gestionar |
-| Renovations passades creades per l'usuari | **Anonimitzar**: la FK `creator_uid` `ON DELETE SET NULL` la deixa a `NULL` (l'API emet `'unknown'`) i el trigger `renovations_anonymize` n'esborra el `group_link` | Historial de manteniment; el `group_link` apunta a un grup privat i s'elimina per privacitat |
+| Renovations passades creades per l'usuari | **Anonimitzar**: la FK `creator_uid` `ON DELETE SET NULL` la deixa a `NULL` (l'API emet `'unknown'`) i el trigger `renovations_anonymize` n'esborra el `group_link`. `description` passa a `'-'` i `materials_needed` a `NULL` (`clear_past_texts`) | Historial de manteniment; el `group_link` apunta a un grup privat i els textos són lliures: poden dur dades personals |
 | Participacions i expulsions en renovations | **Cascada** de les FK `user_uid` `ON DELETE CASCADE` | No deixar UIDs penjats |
 | Fotos pujades (R2 + fila de `refuge_media`) i mitjans de les experiències de l'usuari pujats per altri (un admin) | **Esborrar** (fitxers: `_collect_r2_keys` + `_delete_r2_keys`; files: cascada per `creator_uid` i per `experience_id`) | Dades personals; els fitxers no han de quedar orfes (D38) |
 | Avatar | **Esborrar** | Dada personal |

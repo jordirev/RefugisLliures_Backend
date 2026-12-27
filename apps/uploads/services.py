@@ -244,7 +244,7 @@ def process_and_publish(*, data: bytes, declared_content_type: Optional[str], ta
     try:
         processed = image_processing_service.process(data, declared_content_type, avatar=(target == UploadTarget.AVATAR))
     except MediaRejected as exc:
-        logger.info("Fitxer rebutjat (%s) per l'usuari %s: %s", exc.reason, uid, exc)
+        logger.info('Fitxer rebutjat (%s): %s', exc.reason, exc)
         return None, exc.reason
     except Exception:
         logger.exception('Error inesperat processant el fitxer')

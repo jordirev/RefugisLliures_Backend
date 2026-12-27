@@ -32,7 +32,7 @@ Les quatre tasques **ja estan programades al codi**, dins del workflow `process-
 | `process_yesterday_visits` | Apunta els refugis de les visites d'ahir a «visitats» i esborra les visites de fa més de 12 mesos |
 | `purge_upload_intents` | Esborra les pujades a mitges caducades (1 dia) i els seus fitxers de `quarantine/` a R2 |
 | `purge_audit_logs` | Esborra els registres d'auditoria de més de 365 dies (5 anys si tenen retenció legal) |
-| `purge_moderation` | Esborra les denúncies i els avisos resolts fa més de 24 mesos (5 anys si tenen retenció legal) |
+| `purge_moderation` | Esborra les denúncies i els avisos resolts fa més de 24 mesos (5 anys si tenen retenció legal), i les fotos i els vídeos retirats fa més de 6 mesos |
 
 Cap tasca esborra refugis.
 

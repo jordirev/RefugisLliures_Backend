@@ -30,7 +30,7 @@ pytest -m views                       # per marker (pytest.ini, --strict-markers
 tox                                   # com a CI: pytest + coverage.xml
 python manage.py process_yesterday_visits   # apps/visits: visites d'ahir -> user_visited_refuges + purga >12 mesos; --date YYYY-MM-DD recupera un dia que va fallar; CommandError (codi != 0) si falla (D28)
 python manage.py purge_upload_intents      # apps/uploads: esborra els intents de pujada caducats i els seus fitxers de quarantine/ (vol R2_*) en lots de 1.000; CommandError si falla; apagada al workflow diari fins que hi hagi la variable `PURGES_ENABLED` (TECH_DEBT R18)
-python manage.py purge_audit_logs / purge_moderation   # chunk 9: retenció (audit 365 d / 5 anys legal_hold; denúncies i avisos 24 mesos / 5 anys); CommandError si falla; apagades al workflow diari fins que hi hagi la variable `PURGES_ENABLED` (TECH_DEBT R18)
+python manage.py purge_audit_logs / purge_moderation   # chunk 9: retenció (audit 365 d / 5 anys legal_hold; denúncies i avisos 24 mesos / 5 anys; mitjans retirats 6 mesos, vol R2_*); CommandError si falla; apagades al workflow diari fins que hi hagi la variable `PURGES_ENABLED` (TECH_DEBT R18)
 python manage.py load_hash_blocklist <fitxer.csv>     # chunk 9: llista de hashes CSAM (rol migrator, idempotent, tot o res)
 python manage.py unblock_user <uid> [--reset-strikes] / --list   # apps/moderation: única via per desbloquejar un usuari (fals positiu, recurs, bloqueig automàtic per abús); --list: bloquejos automàtics vigents
 python scripts/manage_admins.py <add|remove|check|list> [uid]
@@ -84,6 +84,7 @@ apps/<feature>/{views, serializers, selectors, services, models, urls, migration
 21. **Límit de peticions** (`apps/core/rate_limit.py`, [flux 14](docs/flows/14-rate-limiting.md)): una ruta nova queda limitada amb `read`/`write`; si és cara, afegeix-la a `ROUTES` (i a `SHARED_BY_IP`). Qui insisteix sense esperar queda bloquejat (403 `temporarily_blocked`): un client nou ha de respectar `Retry-After` (GOTCHAS #104). La IP del client només amb `client_ip` (GOTCHAS #102).
 22. **App Check** (`apps/core/app_check.py`, [flux 15](docs/flows/15-app-check.md)): un `POST` nou que crea contingut s'afegeix a `PROTECTED`. Apagat per defecte (`APP_CHECK_MODE`).
 23. **Notificacions push** (`apps/notifications`, [flux 16](docs/flows/16-push-notifications.md)): `notify(...)` envia després del `COMMIT` i en un fil a part; el `path` ha de ser una ruta del `linking.ts` de l'app. La migració ha d'estar aplicada **abans** de desplegar el codi (GOTCHAS #105).
+24. **Còpia de les dades** (`apps/accounts/data_export.py`, RGPD): una taula nova amb dades d'una persona hi ha de sortir i ha de caure en eliminar el compte (GOTCHAS #106).
 
 ## Seguretat
 - **No llegeixis ni imprimeixis** fitxers de `env/` (service accounts, `.env.*`, `api-keys.env`). No estan versionats; només se'n poden esmentar els noms de variables.

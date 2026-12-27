@@ -13,6 +13,7 @@ L'usuari es registra a **Firebase Auth des del client** (el backend no crea comp
 | GET | `/api/users/{uid}/` | `UserDetailAPIView.get` | `IsAuthenticated` + `HasProfile` |
 | PATCH | `/api/users/{uid}/` | `.patch` | `IsAuthenticated` + `HasProfile` + `IsSameUser` |
 | DELETE | `/api/users/{uid}/` | `.delete` | `IsAuthenticated` + `IsSameUser` (sense `HasProfile`, D42; vista `non_atomic_requests`) |
+| GET | `/api/users/{uid}/data-export/` | `UserDataExportAPIView.get` | `IsAuthenticated` + `HasProfile` + `IsSameUser` |
 
 Taules (schema `users`, [postgres-schema §2.1–2.4](../design/postgres-schema.md)): `users` (`uid` = UID de Firebase, `language`, `created_at`, `age_confirmed_at`, `age_threshold`, `moderation_strikes`, `is_blocked`, `blocked_reason`, `blocked_at`), `user_public_profiles` (`username`, `updated_at`), `user_avatars`, `user_favourite_refuges`, `user_visited_refuges`, i el catàleg `languages`. **No es desa mai la data de naixement ni l'email** **[FET]**.
 
@@ -121,3 +122,10 @@ sequenceDiagram
 - El compte de Firebase Auth l'esborra el **backend** (últim pas, després del `COMMIT`; U7, D42): ja no hi ha la finestra «dades sense compte» **[FET]**.
 - **Bloqueig i esborrat (U7)**: un bloqueig és del compte (UID). Esborrar-se i tornar amb el **mateix** UID no és possible: el compte de Firebase ja no existeix i `POST /users/` amb un token encara vigent (fins a 1 h) respon 401 `account_not_found` (`services.create_user` comprova `firebase_auth.get_user`). Un compte **nou** amb un altre email és un UID nou sense *strikes*: s'accepta (decisió del PO, 26/10); no es desa cap hash d'email ni identificador de dispositiu o telèfon. L'abús persistent es tracta bloquejant el compte nou quan reincideix.
 - PostgreSQL comença de zero (decisió del PO): els usuaris de Firestore no es migren; cada usuari ha de fer `POST /users/` (403 `profile_required` fins llavors).
+
+## Còpia de les dades (art. 15 i 20 RGPD)
+`GET /api/users/{uid}/data-export/` → `data_export.export_user_data(uid, presign)`: un JSON amb tot el que hi ha d'aquella persona a PostgreSQL i a Firebase Auth. Les fotos i els vídeos hi són amb un enllaç d'una hora. Porta `Cache-Control: no-store` i el límit `account` **[FET]**.
+
+- Es llegeix amb `system_context()`, perquè la RLS amaga a l'interessat algunes files seves: **cada consulta filtra per l'`uid`**.
+- No hi surt qui l'ha denunciat (dades d'un tercer) ni els registres `legal_hold` (podria frustrar una investigació).
+- Una taula nova amb dades d'usuari hi ha de sortir: `test_cap_taula_amb_dades_d_usuari_queda_fora` falla si no (GOTCHAS #106).

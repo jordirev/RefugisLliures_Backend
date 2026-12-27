@@ -326,7 +326,7 @@ def test_reject_200_amb_i_sense_motiu(client, world):
     assert (ra['status'], ra['rejection_reason'], ra['reviewer_uid']) == ('rejected', 'Cal més evidència', 'adm')
     assert (rb['status'], rb['rejection_reason']) == ('rejected', None)
     [mine] = [p for p in api_get(client, MINE, user_claims('u1')).json() if p['id'] == a]
-    assert mine['rejection_reason'] == 'Cal més evidència' and mine['reviewer_uid'] == 'adm'
+    assert mine['rejection_reason'] == 'Cal més evidència' and mine['reviewer_uid'] is None
 
 
 def test_reject_no_aplica_el_payload(client, refuge):

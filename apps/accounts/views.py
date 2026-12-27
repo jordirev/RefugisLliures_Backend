@@ -34,7 +34,7 @@ from apps.core.swagger.examples import (
 from apps.core.errors import invalid_data, not_found, server_error
 from apps.core.timezone_utils import isoformat_madrid
 
-from . import selectors, services
+from . import data_export, selectors, services
 from .serializers import (
     AgeConfirmationSerializer,
     RefugeIdSerializer,
@@ -66,6 +66,7 @@ ERR_UPDATE = "Error de base de dades en actualitzar l'usuari"
 ERR_DELETE_USER = "Error en esborrar l'usuari"
 ERR_AVATAR_R2 = "Error en esborrar l'avatar a R2"
 ERR_AVATAR_DB = "Error de base de dades en esborrar l'avatar"
+ERR_EXPORT = "Error en preparar la còpia de les dades de l'usuari"
 ERR_AGE = "Error de base de dades en confirmar l'edat"
 ERR_LIST_DB = 'Error de base de dades en obtenir els refugis de la llista'
 ERR_LIST_WRITE = 'Error de base de dades en modificar la llista de refugis'
@@ -295,6 +296,27 @@ class UserAgeConfirmationAPIView(APIView):
             return server_error(ERR_AGE, exc, logger=logger)
         user, error = _fetch_own_profile(uid)
         return error or _own_profile_response(user, uid)
+
+
+class UserDataExportAPIView(APIView):
+    permission_classes = [IsAuthenticated, HasProfile, IsSameUser]
+
+    @swagger_auto_schema(
+        tags=['Users'],
+        operation_description=(
+            "Còpia de totes les dades de l'usuari en JSON (drets d'accés i portabilitat, art. 15 i 20 RGPD). Les fotos "
+            "i els vídeos hi són amb un enllaç que caduca al cap d'una hora. També per a un usuari bloquejat. "
+            "\nRequereix autenticació i ser el mateix usuari."),
+        responses={200: openapi.Response(description="Dades de l'usuari", schema=openapi.Schema(type=openapi.TYPE_OBJECT)),
+                   401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN, 500: ERROR_500_INTERNAL_ERROR})
+    def get(self, request, uid):
+        try:
+            data = data_export.export_user_data(uid, r2_media_service.presign)
+        except Exception as exc:
+            return server_error(ERR_EXPORT, exc, logger=logger)
+        response = Response(data)
+        response['Cache-Control'] = 'no-store'
+        return response
 
 
 class _RefugeListAPIView(APIView):

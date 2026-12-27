@@ -261,3 +261,10 @@ def test_hi_ha_text_en_tots_els_idiomes():
         assert len({frozenset(found) for found in fields.values()}) == 1, event
     assert render(Event.RENOVATION_JOINED, 'ca')[0].startswith('Algú ')
     assert render(Event.DOUBT_ANSWERED, 'xx')[0] == TEXTS[Event.DOUBT_ANSWERED]['en'][0]
+
+
+def test_un_mobil_que_fa_mes_de_270_dies_que_no_es_connecta_s_oblida(people):
+    sql("UPDATE users.push_devices SET seen_at = now() - interval '271 days' WHERE user_uid = 'u2'")
+    sql("UPDATE users.push_devices SET seen_at = now() - interval '269 days' WHERE user_uid = 'u3'")
+    services.register_device('u1', 'token-u1')
+    assert sql("SELECT user_uid FROM users.push_devices WHERE user_uid <> 'adm' ORDER BY 1") == [('u1',), ('u3',)]

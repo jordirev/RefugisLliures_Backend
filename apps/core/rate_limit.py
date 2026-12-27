@@ -76,6 +76,7 @@ ROUTES = {
     ('DELETE', 'user_detail'): 'account',
     ('DELETE', 'user_avatar'): 'account',
     ('PATCH', 'user_age_confirmation'): 'account',
+    ('GET', 'user_data_export'): 'account',
     ('GET', 'health_check'): 'health',
     ('GET', 'schema-json'): 'docs',
     ('GET', 'schema-swagger-ui'): 'docs',

@@ -8,6 +8,7 @@ urlpatterns = [
     path('<str:uid>/avatar/', views.UserAvatarAPIView.as_view(), name='user_avatar'),
     path('<str:uid>/age-confirmation/', views.UserAgeConfirmationAPIView.as_view(),
          name='user_age_confirmation'),
+    path('<str:uid>/data-export/', views.UserDataExportAPIView.as_view(), name='user_data_export'),
     path('<str:uid>/favorite-refuges/', views.UserFavouriteRefugesAPIView.as_view(),
          name='user_refugis_preferits'),
     path('<str:uid>/favorite-refuges/<str:refuge_id>/', views.UserFavouriteRefugesDetailAPIView.as_view(),

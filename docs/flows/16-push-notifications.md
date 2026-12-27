@@ -19,7 +19,7 @@ Ningú rep avisos del que fa ell mateix, i les reformes passades no n'envien.
 
 ## Endpoints [FET]
 `IsAuthenticated + HasProfile + IsSameUser`.
-- `PUT /api/users/{uid}/push-devices/` `{token}` → 204. Registra el mòbil. Un token és d'un sol compte: si n'entra un altre, hi passa. Com a màxim 10 mòbils per compte.
+- `PUT /api/users/{uid}/push-devices/` `{token}` → 204. Registra el mòbil. Un token és d'un sol compte: si n'entra un altre, hi passa. Com a màxim 10 mòbils per compte. En registrar-ne un, s'esborren tots els que fa més de 270 dies que no s'han connectat: FCM ja els dona per caducats.
 - `GET /api/users/{uid}/notification-settings/` → `{<tipus>: bool, …}`, tots a `true` d'entrada.
 - `PATCH` amb els tipus que canvien → el mateix objecte sencer.
 
@@ -29,6 +29,11 @@ Ningú rep avisos del que fa ell mateix, i les reformes passades no n'envien.
 - `path` ha de ser una ruta de `src/shell/navigation/linking.ts` de l'app.
 - Un token que Firebase dona per mort (`Unregistered`, `SenderIdMismatch`) s'esborra.
 - No hi ha reintents ni cua: si el procés es reinicia mentre envia, l'avís es perd. El contingut continua a l'app.
+
+## En eliminar el compte
+L'esborrat treu els tokens i, després, `forget_installations` demana a Firebase que esborri la instal·lació de cada mòbil del compte (`instance_id.delete_instance_id`), en un fil a part. L'app ja ho fa amb el mòbil des d'on s'elimina ([flux 13 de l'app](https://github.com/jordirev/RefugisLliures_Frontend/blob/develop/docs/flows/13-push-notifications.md)); això cobreix els altres. Si l'identificador ja no hi és, no passa res **[FET]**.
+
+L'identificador són els 22 caràcters de davant dels dos punts del token de FCM **[INFERÈNCIA]**: Google no ho documenta. Si canviés el format, no s'esborraria i no hi hauria cap error. Google triga fins a 180 dies a completar l'esborrat.
 
 ## Afegir un avís
 Un `Event` amb els textos a `messages.py`, la crida a `notify` i, si és d'un tipus nou, el `Kind` (migració pel `CHECK`) i el seu interruptor a l'app.

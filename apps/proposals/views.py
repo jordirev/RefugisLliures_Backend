@@ -62,7 +62,7 @@ def _review_error(exc):
     return None
 
 
-def _list_response(request, **filters):
+def _list_response(request, show_reviewer=False, **filters):
     status_filter, error = _status_filter(request)
     if error:
         return error
@@ -70,7 +70,7 @@ def _list_response(request, **filters):
         proposals = selectors.list_proposals(status=status_filter, **filters)
     except Exception as exc:
         return server_error(ERR_LIST, exc, logger=logger)
-    return Response(ProposalSerializer(proposals, many=True).data)
+    return Response(ProposalSerializer(proposals, many=True, context={'show_reviewer': show_reviewer}).data)
 
 
 ERROR_409_POSSIBLE_DUPLICATES = openapi.Response(
@@ -150,7 +150,7 @@ class ProposalCollectionAPIView(APIView):
         tags=['Refuge Proposals'],
     )
     def get(self, request):
-        return _list_response(request, refuge_id=request.query_params.get('refuge-id') or None)
+        return _list_response(request, show_reviewer=True, refuge_id=request.query_params.get('refuge-id') or None)
 
 
 class MyProposalCollectionAPIView(APIView):

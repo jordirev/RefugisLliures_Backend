@@ -196,7 +196,7 @@ class ProposalSerializer(serializers.Serializer):
             'status': instance.status,
             'creator_uid': instance.creator_id or UNKNOWN_CREATOR,
             'created_at': isoformat_madrid(instance.created_at),
-            'reviewer_uid': instance.reviewer_id,
+            'reviewer_uid': instance.reviewer_id if self.context.get('show_reviewer') else None,
             'reviewed_at': isoformat_madrid(instance.reviewed_at),
             'rejection_reason': instance.rejection_reason,
         }

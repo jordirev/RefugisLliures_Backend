@@ -1,5 +1,6 @@
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from firebase_admin import auth as firebase_auth
@@ -417,6 +418,23 @@ def test_les_reformes_vigents_surten_i_les_passades_queden_anonimes(client, worl
     assert delete(client, 'u1').status_code == 204
     assert renovation_row(current) is None
     assert renovation_row(past)['creator_uid'] is None and link_of(past) is None
+    assert (renovation_row(past)['description'], renovation_row(past)['materials_needed']) == ('-', None)
+
+
+def test_demana_a_firebase_que_oblidi_els_seus_mobils_i_no_els_d_altri(client, world, push_queue):
+    from firebase_admin import exceptions, instance_id
+    from apps.notifications import services as notifications
+    mine, second, other = ('c' * 22, 'd' * 22, 'e' * 22)
+    for uid, token in (('u1', f'{mine}:APA91b'), ('u1', f'{second}:APA91b'), ('u1', 'sense-format'),
+                       ('u2', f'{other}:APA91b')):
+        notifications.register_device(uid, token)
+    assert delete(client, 'u1').status_code == 204
+    [call] = push_queue.call_args_list
+    work, *args = call.args
+    with patch.object(instance_id, 'delete_instance_id',
+                      side_effect=[exceptions.UnavailableError('caigut'), None]) as forget:
+        work(*args)
+    assert {c.args[0] for c in forget.call_args_list} == {mine, second}
 
 
 @pytest.mark.real_audit_log
