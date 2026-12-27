@@ -14,7 +14,7 @@ Cada usuari té un cubell de fitxes per tipus d'operació (*token bucket*). Una 
 | `review_queue` | `POST` de propostes i denúncies | 10 | 6 min | Omplen la cua dels admins; una denúncia pot amagar una foto |
 | `content` | `POST` de dubtes, respostes, experiències i reformes | 20 | 1 min | Textos que veu tothom |
 | `signup` | `POST /users/` | 20 **per IP** | 3 min | Comptes en massa: cada compte té un UID nou |
-| `account` | `PATCH`/`DELETE` del perfil, avatar i edat | 10 | 1 min | Dades i esborrat del compte |
+| `account` | `PATCH`/`DELETE` del perfil, avatar i edat, i còpia de les dades | 10 | 1 min | Dades i esborrat del compte |
 | `health`, `docs` | `/api/health/`, Swagger i ReDoc | 30 / 20 | 2 s / 30 s | Públiques; el health check desperta Neon |
 | `read`, `write` | Tota la resta, també les rutes noves | 300 / 30 | 0,5 s / 2 s | Baixar una zona del mapa són quatre lectures per refugi, i n'hi ha de 187 refugis |
 

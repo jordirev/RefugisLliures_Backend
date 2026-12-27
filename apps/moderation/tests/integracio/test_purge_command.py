@@ -10,7 +10,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from apps.moderation.tests.helpers import (
-    count_reports, make_notice, make_report, notice_rows, now_minus, report_row, sql)
+    count_reports, make_media, make_notice, make_report, notice_rows, now_minus, report_row, sql)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integration, pytest.mark.real_permissions]
 
@@ -173,3 +173,67 @@ def test_surt_amb_error_si_la_bd_falla_de_debo(world):
     with connection.execute_wrapper(boom), pytest.raises(CommandError):
         run()
     assert count_reports() == 1
+
+
+def media_keys():
+    return {row[0] for row in sql('SELECT key FROM refuges.refuge_media')}
+
+
+def test_un_mitja_retirat_s_esborra_quan_ja_no_es_pot_reclamar(world, r2store):
+    long_ago = ago(40)
+    cases = {'caducat': ('removed', 7), 'reclamable': ('removed', 5), 'visible': ('visible', 7)}
+    for key, (status, months) in cases.items():
+        make_media(world[0], 'u1', key=key, thumb_key=f'{key}-mini', status=status)
+        resolved(world, key, months)
+        for stored in (key, f'{key}-mini'):
+            r2store.store[stored] = b'x'
+    make_media(world[0], 'u1', key='avisat', status='removed')
+    make_notice('u1', refuge=world[0], media_key='avisat', created_at=ago(5))
+    make_media(world[0], 'u1', key='denunciat', status='removed')
+    pending(world, 'denunciat', 8)
+    sql('UPDATE refuges.refuge_media SET uploaded_at = %s', [long_ago])
+    assert 'Mitjans retirats purgats: 1' in run()
+    assert media_keys() == {'reclamable', 'visible', 'avisat', 'denunciat'}
+    assert set(r2store.store) == {'reclamable', 'reclamable-mini', 'visible', 'visible-mini'}
+
+
+def test_si_r2_falla_el_mitja_retirat_es_conserva_i_la_comanda_falla(world):
+    make_media(world[0], 'u1', key='caducat', status='removed')
+    sql('UPDATE refuges.refuge_media SET uploaded_at = %s', [ago(40)])
+    with mock.patch('apps.uploads.media.r2_media_service.R2MediaService.delete_files',
+                    return_value={'deleted': [], 'failed': ['caducat']}), pytest.raises(CommandError):
+        run()
+    assert media_keys() == {'caducat'}
+
+
+def held(r2store, key, months):
+    r2store.store[f'moderation-hold/{key}'] = b'x'
+    r2store.stored_at[f'moderation-hold/{key}'] = ago(months)
+
+
+def test_les_proves_s_esborren_amb_la_denuncia_i_no_en_queden_d_orfes(world, r2store):
+    old = resolved(world, 'vella', 62, hold=True, reason='child_sexual_abuse')
+    recent = resolved(world, 'recent', 50, hold=True, reason='child_sexual_abuse')
+    late = make_report(world[0], 'moderation-hold/pujada', None, 'child_sexual_abuse', source='automatic',
+                       creator='u1', status='resolved', created_at=ago(70), resolved_at=ago(40), legal_hold=True)
+    for key, months in (('vella', 62), ('vella-mini', 62), ('foto-d-experiencia', 62), ('orfe', 80),
+                        ('recent', 50), ('recent-mini', 50), ('pujada', 70)):
+        held(r2store, key, months)
+    r2store.store['refugis-lliures/altra'] = b'x'
+    r2store.stored_at['refugis-lliures/altra'] = ago(90)
+    out = run()
+    assert 'Proves purgades: 4' in out and 'Denúncies purgades: 1' in out
+    assert r2store.keys() == ['moderation-hold/pujada', 'moderation-hold/recent', 'moderation-hold/recent-mini',
+                              'refugis-lliures/altra']
+    assert report_row(old) is None and report_row(recent) is not None and report_row(late) is not None
+
+
+@pytest.mark.parametrize('operation', ['delete_objects', 'get_paginator'])
+def test_si_r2_falla_la_denuncia_i_la_prova_es_queden(world, r2store, operation):
+    from botocore.exceptions import ClientError
+    rid = resolved(world, 'vella', 62, hold=True, reason='child_sexual_abuse')
+    held(r2store, 'vella', 62)
+    getattr(r2store.client, operation).side_effect = ClientError({'Error': {'Code': '500'}}, operation)
+    with pytest.raises(CommandError):
+        run()
+    assert report_row(rid) is not None and r2store.keys() == ['moderation-hold/vella']

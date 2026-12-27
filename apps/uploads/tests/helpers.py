@@ -1,7 +1,7 @@
 import importlib
 import io
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 from PIL import Image
@@ -63,6 +63,7 @@ class R2Store:
         self.store = {}
         self.deletes = []
         self.puts = []
+        self.stored_at = {}
         self.fail_put_for = ()
         client = MagicMock()
         self.client = client
@@ -106,7 +107,13 @@ class R2Store:
             self.store[Key] = self.store[CopySource['Key']]
             return {}
 
+        def paginate(Bucket, Prefix):
+            found = [{'Key': key, 'LastModified': self.stored_at.get(key, datetime.now(timezone.utc))}
+                     for key in self.keys(Prefix)]
+            return [{'Contents': found[:1]}, {'Contents': found[1:]}] if found else [{}]
+
         client.generate_presigned_url.side_effect = presign
+        client.get_paginator.return_value.paginate.side_effect = paginate
         client.head_object.side_effect = head_object
         client.get_object.side_effect = get_object
         client.put_object.side_effect = put_object

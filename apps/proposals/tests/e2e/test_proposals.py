@@ -102,7 +102,7 @@ def test_cicle_complet_crear_canviar_i_buidar(author, admin, anonymous):
     approve(admin, created)
     approved = mine(author, status='approved')[created['id']]
     refuge = approved['refuge_id']
-    assert approved == {**created, 'status': 'approved', 'refuge_id': refuge, 'reviewer_uid': admin.uid,
+    assert approved == {**created, 'status': 'approved', 'refuge_id': refuge, 'reviewer_uid': None,
                         'reviewed_at': approved['reviewed_at']}
     assert datetime.fromisoformat(approved['reviewed_at']) > datetime.fromisoformat(created['created_at'])
     before = detail(anonymous, refuge)
@@ -182,7 +182,7 @@ def test_rebutjar_no_toca_el_refugi(author, admin, anonymous, shared_refuge):
     assert review(admin, without, 'reject').status_code == 200
     rejected = mine(author, status='rejected')
     assert rejected[with_reason['id']] == {
-        **with_reason, 'status': 'rejected', 'reviewer_uid': admin.uid, 'rejection_reason': 'ñ' * 2000,
+        **with_reason, 'status': 'rejected', 'reviewer_uid': None, 'rejection_reason': 'ñ' * 2000,
         'reviewed_at': rejected[with_reason['id']]['reviewed_at']}
     assert rejected[without['id']]['rejection_reason'] is None
     for verdict in ('approve', 'reject'):
@@ -214,7 +214,7 @@ def test_esborrar_un_refugi_s_emporta_tot_el_que_en_penja(make_user, author, adm
         [], [], 0)
 
     done, dropped = mine(author)[delete['id']], mine(other)[pending['id']]
-    assert done == {**delete, 'status': 'approved', 'refuge_id': None, 'reviewer_uid': admin.uid,
+    assert done == {**delete, 'status': 'approved', 'refuge_id': None, 'reviewer_uid': None,
                     'reviewed_at': done['reviewed_at']}
     assert dropped == {**pending, 'status': 'rejected', 'refuge_id': None, 'reviewed_at': dropped['reviewed_at'],
                        'rejection_reason': 'refuge has been deleted'}

@@ -34,7 +34,7 @@ On es defineixen **[FET]**:
    ]
    ```
    Les apps natives (React Native) no apliquen CORS, però Expo web i les eines de prova sí. Si es pot, restringeix `AllowedOrigins` als dominis reals.
-2. **Lifecycle**: regla *Delete objects* amb prefix `quarantine/` i antiguitat **1 dia** (esborra pujades no confirmades o abandonades). **No** hi posis `moderation-hold/` (evidència retinguda per obligació legal).
+2. **Lifecycle**: regla *Delete objects* amb prefix `quarantine/` i antiguitat **1 dia** (esborra pujades no confirmades o abandonades). **No** hi posis `moderation-hold/` (evidència retinguda per obligació legal): ja l'esborra `purge_moderation` al cap de 5 anys. El token ha de poder llistar objectes.
 3. El bucket ha de continuar **privat** (sense domini públic `r2.dev`). Domini propi + Worker: [guides/cloudflare-domain-csam.md](../guides/cloudflare-domain-csam.md).
 
 Dev vs prod: el codi no distingeix buckets; depèn de `R2_BUCKET_NAME` a cada entorn **[FET]**.
@@ -73,7 +73,7 @@ La llista blanca **autoritativa** és la d'`image_processing_service` (imatges j
 │                               <nom original>                 items antics (abans de la feature)
 ├── users-avatars/{uid}/{uuid}.webp                            avatar actual
 ├── quarantine/{upload_id}                                     pujades directes pendents (lifecycle 1 dia)
-└── moderation-hold/...                                        evidència retinguda (accés restringit, sense lifecycle)
+└── moderation-hold/...                                        evidència retinguda 5 anys (accés restringit, sense lifecycle)
 ```
 
 ## Gotchas

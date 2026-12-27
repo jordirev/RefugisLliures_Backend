@@ -45,6 +45,6 @@ Dues comandes de retenció, ambdues amb `system_context()`, lots de 5.000 i `Com
 | Comanda | Què esborra | Freqüència prevista |
 |---|---|---|
 | `python manage.py purge_audit_logs` | `audit.audit_logs` amb `expire_at < now()` (365 dies; 5 anys si `legal_hold`) | diària |
-| `python manage.py purge_moderation` | denúncies resoltes fa més de 24 mesos (`legal_hold`: 5 anys) i avisos de 24 mesos (tret dels lligats a una denúncia `legal_hold` vigent) | mensual |
+| `python manage.py purge_moderation` | denúncies resoltes fa més de 24 mesos (`legal_hold`: 5 anys, amb els fitxers de `moderation-hold/`) i avisos de 24 mesos (tret dels lligats a una denúncia `legal_hold` vigent); i els mitjans retirats, fila i fitxers d'R2, al cap de 6 mesos (vol `R2_*`) | mensual |
 
 Totes dues escriuen les xifres a la sortida estàndard. Necessiten la BD `default` (rol `app`); no cal `migrator`.

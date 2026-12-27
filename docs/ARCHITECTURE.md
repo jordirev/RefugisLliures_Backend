@@ -93,6 +93,7 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `users/<uid>/` | `apps.accounts.views.UserDetailAPIView` | GET, PATCH, DELETE | GET: IsAuthenticated + HasProfile (d'un altre: només `{uid, username, avatar_metadata}`); PATCH: + IsSameUser; **DELETE: IsAuthenticated + IsSameUser, sense HasProfile** (idempotent, 204 també sense fila; D42) |
 | `users/<uid>/avatar/` | `apps.accounts.views.UserAvatarAPIView` | DELETE | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/age-confirmation/` | `apps.accounts.views.UserAgeConfirmationAPIView` | PATCH | IsAuthenticated + HasProfile + IsSameUser |
+| `users/<uid>/data-export/` | `apps.accounts.views.UserDataExportAPIView` | GET | IsAuthenticated + HasProfile + IsSameUser (també un bloquejat; un admin rep 403) |
 | `users/<uid>/moderation-notices/` | `apps.moderation.views.UserModerationNoticesAPIView` | GET | IsAuthenticated + HasProfile + IsSameUser (l'admin rep 403, D41) |
 | `users/<uid>/push-devices/` | `apps.notifications.views` | PUT | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/notification-settings/` | `apps.notifications.views` | GET, PATCH | IsAuthenticated + HasProfile + IsSameUser |

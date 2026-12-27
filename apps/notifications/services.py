@@ -1,9 +1,10 @@
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable, Optional, Union
 
 from django.db import connection, connections, transaction
-from firebase_admin import messaging
+from firebase_admin import exceptions, instance_id, messaging
 
 from apps.accounts.models import UserPublicProfile
 from apps.core.rls import system_context
@@ -16,6 +17,10 @@ logger = logging.getLogger(__name__)
 
 MAX_DEVICES_PER_USER = 10
 FCM_BATCH = 500
+# Al cap de 270 dies sense connectar-s'hi, FCM dona el registre per caducat
+DEVICE_RETENTION_DAYS = 270
+# Un token de FCM és `<Firebase installation ID>:<resta>`
+_INSTALLATION_ID = re.compile(r'([A-Za-z0-9_-]{22}):')
 
 Uids = Iterable[Optional[str]]
 
@@ -29,6 +34,30 @@ def register_device(uid: str, token: str) -> None:
                     [token, uid])
         extra = PushDevice.objects.filter(user_id=uid).order_by('-seen_at', 'token')[MAX_DEVICES_PER_USER:]
         PushDevice.objects.filter(pk__in=[device.pk for device in extra]).delete()
+        cur.execute('DELETE FROM users.push_devices WHERE seen_at < now() - make_interval(days => %s)',
+                    [DEVICE_RETENTION_DAYS])
+
+
+def device_tokens(uid: str) -> list:
+    with system_context():
+        return list(PushDevice.objects.filter(user_id=uid).values_list('token', flat=True))
+
+
+def forget_installations(tokens: Iterable[str]) -> None:
+    """Demana a Google, fora de la petició, que esborri el que guarda de cada mòbil (ho completa en 180 dies)."""
+    installations = {match[1] for match in map(_INSTALLATION_ID.match, tokens) if match}
+    if installations:
+        _executor.submit(_delete_installations, installations)
+
+
+def _delete_installations(installations: Iterable[str]) -> None:
+    for installation in installations:
+        try:
+            instance_id.delete_instance_id(installation)
+        except (exceptions.NotFoundError, exceptions.ConflictError):
+            continue
+        except Exception as exc:
+            logger.error("Firebase no ha esborrat l'identificador d'una instal·lació (%s)", type(exc).__name__)
 
 
 def get_settings(uid: str) -> dict:

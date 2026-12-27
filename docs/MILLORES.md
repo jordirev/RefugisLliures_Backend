@@ -32,13 +32,13 @@ Les quatre tasques **ja estan programades al codi**, dins del workflow `process-
 | `process_yesterday_visits` | Apunta els refugis de les visites d'ahir a «visitats» i esborra les visites de fa més de 12 mesos |
 | `purge_upload_intents` | Esborra les pujades a mitges caducades (1 dia) i els seus fitxers de `quarantine/` a R2 |
 | `purge_audit_logs` | Esborra els registres d'auditoria de més de 365 dies (5 anys si tenen retenció legal) |
-| `purge_moderation` | Esborra les denúncies i els avisos resolts fa més de 24 mesos (5 anys si tenen retenció legal) |
+| `purge_moderation` | Esborra les denúncies i els avisos resolts fa més de 24 mesos (5 anys si tenen retenció legal, amb els fitxers de prova), i les fotos i els vídeos retirats fa més de 6 mesos |
 
 Cap tasca esborra refugis.
 
 **Què falta:** el secret `DATABASE_URL_APP`, reactivar el workflow i, per a les tres neteges, la variable `PURGES_ENABLED=true` (TECH_DEBT U3 i R18). Els secrets `R2_*` ja hi són. Alternativa: programar-les al servidor definitiu (punt 9).
 
-**A decidir:** a quina BD s'executen. El workflow fa servir la de producció, però l'API publicada encara fa servir `dev`. I, abans d'engegar `purge_moderation`, quant es guarden els fitxers de `moderation-hold/`, que ara no caduquen mai (R28).
+**A decidir:** a quina BD s'executen. El workflow fa servir la de producció, però l'API publicada encara fa servir `dev`.
 
 També cal treure o actualitzar `ping-website.yml`: està desactivat i crida una adreça antiga.
 

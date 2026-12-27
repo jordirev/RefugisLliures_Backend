@@ -39,6 +39,7 @@ HIDDEN_NOTICE_STATEMENT = ("El teu contingut s'ha ocultat de manera cautelar per
                            "requereix revisió. Un moderador el revisarà.")
 
 RETENTION_DAYS = 730
+APPEAL_MONTHS = 6       # termini per reclamar una retirada (art. 20 DSA)
 
 
 class RefugeNotFound(Exception):
@@ -78,6 +79,10 @@ class AlreadyResolved(Exception):
 
 
 class EvidenceHoldError(Exception):
+    pass
+
+
+class MediaPurgeError(Exception):
     pass
 
 
@@ -409,6 +414,63 @@ SELECT n.id FROM moderation.moderation_notices n
                 WHERE r.id = n.report_id AND r.legal_hold
                   AND coalesce(r.resolved_at, r.created_at) < now() - make_interval(days => %s))
  ORDER BY n.id LIMIT %s"""
+
+
+_SELECT_REMOVED_MEDIA_SQL = """
+SELECT m.key, m.thumb_key FROM refuges.refuge_media m
+ WHERE m.status = 'removed' AND m.uploaded_at < now() - make_interval(months => %(months)s)
+   AND NOT EXISTS (SELECT 1 FROM moderation.media_reports r
+                    WHERE r.refuge_id = m.refuge_id AND r.media_key = m.key
+                      AND (r.status = 'pending' OR r.resolved_at >= now() - make_interval(months => %(months)s)))
+   AND NOT EXISTS (SELECT 1 FROM moderation.moderation_notices n
+                    WHERE n.refuge_id = m.refuge_id AND n.media_key = m.key
+                      AND n.created_at >= now() - make_interval(months => %(months)s))
+ ORDER BY m.key LIMIT %(limit)s FOR UPDATE OF m SKIP LOCKED"""
+
+
+def purge_removed_media(batch_size: int = 500) -> int:
+    total = 0
+    while True:
+        with system_context():
+            with connection.cursor() as cur:
+                cur.execute(_SELECT_REMOVED_MEDIA_SQL, {'months': APPEAL_MONTHS, 'limit': batch_size})
+                rows = cur.fetchall()
+            RefugeMedia.objects.filter(pk__in=[key for key, _ in rows]).delete()
+            keys = [key for row in rows for key in row if key]
+            if keys and r2_media_service.get_refugi_media_service().delete_files(keys)['failed']:
+                raise MediaPurgeError("R2 no ha esborrat tots els fitxers retirats del lot")
+        total += len(rows)
+        if len(rows) < batch_size:
+            return total
+
+
+_SELECT_EXPIRED_EVIDENCE_SQL = """
+SELECT f.key FROM unnest(%(keys)s::text[], %(stored_at)s::timestamptz[]) AS f(key, stored_at)
+ WHERE f.stored_at < now() - make_interval(days => %(days)s)
+   AND NOT EXISTS (SELECT 1 FROM moderation.media_reports r
+                    WHERE r.legal_hold AND f.key IN (r.media_key, %(prefix)s || r.media_key)
+                      AND coalesce(r.resolved_at, r.created_at) >= now() - make_interval(days => %(days)s))"""
+
+
+def purge_expired_evidence() -> int:
+    """
+    Es tria per la data del fitxer i no des de la denúncia: la BD no apunta la miniatura ni les fotos d'una experiència.
+    S'ha de cridar abans de `purge_expired`: si R2 falla, la denúncia s'ha de quedar.
+    """
+    service = r2_media_service.get_refugi_media_service()
+    held = list(service.list_files(HOLD_PREFIX))
+    if not held:
+        return 0
+    keys, stored_at = zip(*held)
+    with system_context():
+        with connection.cursor() as cur:
+            cur.execute(_SELECT_EXPIRED_EVIDENCE_SQL, {
+                'keys': list(keys), 'stored_at': list(stored_at), 'prefix': HOLD_PREFIX,
+                'days': audit.LEGAL_HOLD_RETENTION_DAYS})
+            expired = [row[0] for row in cur.fetchall()]
+    if expired and service.delete_files(expired)['failed']:
+        raise MediaPurgeError("R2 no ha esborrat totes les proves caducades")
+    return len(expired)
 
 
 def purge_expired(batch_size: int = 5000) -> Dict[str, int]:

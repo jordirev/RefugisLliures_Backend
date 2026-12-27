@@ -88,6 +88,7 @@ Crear, canviar de dates, anul·lar o apuntar-se envia notificacions ([flux 16](1
 ## Anonimització en esborrar un usuari (§8.4)
 `accounts.services.delete_user` crida `renovations.services.delete_current_by_creator(uid)` **dins el mateix *savepoint*** que el `DELETE users.users` **[FET]**:
 1. **Vigents creades** (`fin_date >= avui`): s'esborren (cascada a participants, expulsats i enllaç).
+   Les **passades** perden `description` i `materials_needed` (`clear_past_texts`), que són text lliure.
 2. **Passades creades**: la FK `SET NULL` deixa `creator_uid = NULL` (l'API emet `'unknown'`) i `renovations_anonymize` en treu l'enllaç del grup.
 3. **Participacions i expulsions** de l'usuari: cascada de les FK a `users.users`.
 Els 4 passos de Firestore que ho feien abans han desaparegut de `_firestore_steps`.
