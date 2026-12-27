@@ -124,7 +124,7 @@ sequenceDiagram
 - PostgreSQL comença de zero (decisió del PO): els usuaris de Firestore no es migren; cada usuari ha de fer `POST /users/` (403 `profile_required` fins llavors).
 
 ## Còpia de les dades (art. 15 i 20 RGPD)
-`GET /api/users/{uid}/data-export/` → `data_export.export_user_data(uid, presign)`: un JSON amb tot el que hi ha d'aquella persona a PostgreSQL i a Firebase Auth. Les fotos i els vídeos hi són amb un enllaç d'una hora. Porta `Cache-Control: no-store` i el límit `account` **[FET]**.
+`GET /api/users/{uid}/data-export/` → `data_export.export_user_data(uid, presign)`: un JSON amb tot el que hi ha d'aquella persona a PostgreSQL i a Firebase Auth. Les fotos i els vídeos hi són amb un enllaç d'una hora. El que és d'un refugi porta també `refuge_name`, perquè l'app en pugui fer un PDF llegible. Porta `Cache-Control: no-store` i el límit `account` **[FET]**.
 
 - Es llegeix amb `system_context()`, perquè la RLS amaga a l'interessat algunes files seves: **cada consulta filtra per l'`uid`**.
 - No hi surt qui l'ha denunciat (dades d'un tercer) ni els registres `legal_hold` (podria frustrar una investigació).

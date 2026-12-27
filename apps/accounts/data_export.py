@@ -55,6 +55,8 @@ def export_user_data(uid: str, presign) -> Dict[str, Any]:
         return list(rows.order_by(*(order or ['created_at'])).values(*fields, **aliases))
 
     refuge = {'refuge_name': F('refuge__name')}
+    renovation = {'refuge_name': F('renovation__refuge__name'), 'ini_date': F('renovation__ini_date'),
+                  'fin_date': F('renovation__fin_date')}
     with system_context():
         account = UserAccount.objects.filter(pk=uid).values(
             'uid', 'language', 'created_at', 'age_confirmed_at', 'age_threshold', 'moderation_strikes', 'is_blocked',
@@ -67,26 +69,27 @@ def export_user_data(uid: str, presign) -> Dict[str, Any]:
             'experiences': own(Experience, 'creator_id', 'id', 'refuge_id', 'comment', 'condition', 'visited_on',
                                'created_at', 'modified_at', **refuge),
             'doubts': own(Doubt, 'creator_id', 'id', 'refuge_id', 'message', 'created_at', **refuge),
-            'answers': own(Answer, 'creator_id', 'id', 'doubt_id', 'parent_answer_id', 'message', 'created_at'),
+            'answers': own(Answer, 'creator_id', 'id', 'doubt_id', 'parent_answer_id', 'message', 'created_at',
+                           refuge_name=F('doubt__refuge__name')),
             'renovations_created': own(Renovation, 'creator_id', 'id', 'refuge_id', 'ini_date', 'fin_date',
                                        'description', 'materials_needed', 'created_at',
                                        group_link=F('group_link_row__group_link'), **refuge),
-            'renovations_joined': own(RenovationParticipant, 'user_id', 'renovation_id', 'created_at'),
+            'renovations_joined': own(RenovationParticipant, 'user_id', 'renovation_id', 'created_at', **renovation),
             'renovations_expelled': own(RenovationExpelled, 'user_id', 'renovation_id', 'expelled_at',
-                                        order=['expelled_at']),
+                                        order=['expelled_at'], **renovation),
             'proposals': own(RefugeProposal, 'creator_id', 'id', 'refuge_id', 'action', 'status', 'payload',
-                             'comment', 'created_at', 'reviewed_at', 'rejection_reason'),
+                             'comment', 'created_at', 'reviewed_at', 'rejection_reason', **refuge),
         }
         avatar = own(UserAvatar, 'user_id', *MEDIA_FIELDS, order=['uploaded_at'])
         media = own(RefugeMedia, 'creator_id', *MEDIA_FIELDS, 'refuge_id', 'experience_id', 'media_type', 'status',
-                    'taken_at', 'rights_confirmed_at', 'external_source_url', order=['uploaded_at'])
+                    'taken_at', 'rights_confirmed_at', 'external_source_url', order=['uploaded_at'], **refuge)
         uploads = own(UploadIntent, 'user_id', 'id', 'target', 'content_type', 'size', 'status', 'taken_at',
                       'rights_confirmed_at', 'created_at')
         moderation = {
             'reports_sent': own(MediaReport, 'reporter_id', 'id', 'refuge_id', 'content_type', 'media_key',
-                                'content_id', 'reason', 'details', 'status', 'created_at', 'resolved_at'),
+                                'content_id', 'reason', 'details', 'status', 'created_at', 'resolved_at', **refuge),
             'notices': own(ModerationNotice, 'user_id', 'id', 'type', 'statement', 'refuge_id', 'content_type',
-                           'media_key', 'content_id', 'reason', 'action', 'automated', 'strikes', 'created_at'),
+                           'media_key', 'content_id', 'reason', 'action', 'automated', 'strikes', 'created_at', **refuge),
         }
         notifications = {
             'devices': own(PushDevice, 'user_id', 'token', 'seen_at', order=['seen_at']),
