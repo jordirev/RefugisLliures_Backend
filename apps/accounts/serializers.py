@@ -1,12 +1,3 @@
-"""
-Serializers de `accounts`: entrada (validació) i forma JSON de la sortida (docs/design/postgres-schema.md §5.2).
-
-- L'idioma es valida contra el catàleg `users.languages` (BD, §2.1.1), no contra una llista fixa; el valor per defecte
-  (`en`) el posa la BD. Cap `default=` als serializers d'actualització (TECH_DEBT M1: el PATCH resetejava `language`).
-- Perfil **propi**: `{uid, username, avatar_metadata, language, favourite_refuges, visited_refuges,
-  uploaded_photos_keys, num_shared_experiences, num_renovated_refuges, created_at, age_confirmed}`.
-  Perfil **d'un altre**: només `{uid, username, avatar_metadata}` (decisió del PO, també per a un admin: D23).
-"""
 from datetime import datetime
 
 from rest_framework import serializers
@@ -24,7 +15,6 @@ BIRTH_DATE_HELP = ("Data de naixement (YYYY-MM-DD). Només s'usa per comprovar l
 
 
 def validate_birth_date_value(value):
-    """Rebutja dates futures (a Madrid, com `is_old_enough`) o absurdes (abans de 1900)."""
     if value > get_madrid_today():
         raise serializers.ValidationError('La data de naixement no pot ser futura')
     if value.year < 1900:
@@ -41,14 +31,13 @@ class _UsernameLanguageMixin:
 
     def validate_language(self, value):
         value = value.strip().lower()
-        if not Language.objects.filter(code=value).exists():            # catàleg obert a la BD
+        if not Language.objects.filter(code=value).exists():
             codes = ', '.join(Language.objects.order_by('code').values_list('code', flat=True))
             raise serializers.ValidationError(f'Idioma no vàlid. Opcions vàlides: {codes}')
         return value
 
 
 class UserCreateSerializer(_UsernameLanguageMixin, serializers.Serializer):
-    """`POST /users/`. L'UID surt del token; qualsevol altre camp del cos s'ignora."""
     username = serializers.CharField(max_length=255, allow_blank=True, required=False, help_text=USERNAME_HELP)
     language = serializers.CharField(max_length=8, required=False, help_text=LANGUAGE_HELP)
     birth_date = serializers.DateField(required=False, input_formats=['%Y-%m-%d'], help_text=BIRTH_DATE_HELP)
@@ -58,18 +47,16 @@ class UserCreateSerializer(_UsernameLanguageMixin, serializers.Serializer):
 
 
 class UserUpdateSerializer(_UsernameLanguageMixin, serializers.Serializer):
-    """`PATCH /users/{uid}/`: només `username` i/o `language`; cap valor per defecte; almenys un camp."""
     username = serializers.CharField(max_length=255, allow_blank=True, required=False, help_text=USERNAME_HELP)
     language = serializers.CharField(max_length=8, required=False, help_text=LANGUAGE_HELP)
 
     def validate(self, attrs):
-        if not attrs:                       # `username=''` és un camp proporcionat (D23)
+        if not attrs:
             raise serializers.ValidationError('Almenys un camp ha de ser proporcionat per actualitzar')
         return attrs
 
 
 class AgeConfirmationSerializer(serializers.Serializer):
-    """`PATCH /users/{uid}/age-confirmation/`"""
     birth_date = serializers.DateField(required=True, input_formats=['%Y-%m-%d'], help_text=BIRTH_DATE_HELP)
 
     def validate_birth_date(self, value):
@@ -77,20 +64,15 @@ class AgeConfirmationSerializer(serializers.Serializer):
 
 
 class RefugeIdSerializer(serializers.Serializer):
-    """Cos de `POST /users/{uid}/favorite-refuges/`."""
     refuge_id = serializers.CharField(max_length=255, help_text='Identificador del refugi (UUID)')
 
 
 class VisitedRefugeSerializer(RefugeIdSerializer):
-    """Cos de `POST /users/{uid}/visited-refuges/`."""
     visited_on = PastDateField(required=False, allow_null=True,
                                help_text='Dia de la visita (YYYY-MM-DD), no futur; es conserva el més recent')
 
 
-# ---------- Model -> diccionari (forma del contracte) ----------
-
 def avatar_to_dict(data, uid, presign):
-    """Avatar (`dict` de la subconsulta JSON o instància de `UserAvatar`) -> MediaItem; `None` si no n'hi ha."""
     if not data:
         return None
     if not isinstance(data, dict):
@@ -116,10 +98,6 @@ def avatar_to_dict(data, uid, presign):
 
 
 def own_profile_to_dict(user, counts, presign):
-    """
-    `UserAccount` (de `selectors.get_own_profile` o de `services.create_user`) -> perfil complet.
-    `counts`: `{'num_shared_experiences', 'num_renovated_refuges'}` (agregacions SQL, `selectors.get_profile_counts`).
-    """
     profile = user.public_profile
     return {
         'uid': user.uid,
@@ -137,7 +115,6 @@ def own_profile_to_dict(user, counts, presign):
 
 
 def public_profile_to_dict(profile, presign):
-    """`UserPublicProfile` (de `selectors.get_public_profile`) -> `{uid, username, avatar_metadata}`."""
     return {
         'uid': profile.user_id,
         'username': profile.username,
@@ -146,19 +123,16 @@ def public_profile_to_dict(profile, presign):
 
 
 def refuge_summary_to_dict(refuge, first_media, presign):
-    """Refugi d'una llista d'usuari -> `{id, name, type, region, places, coord, images_metadata: [1a foto visible] | null}`."""
     return {
         'id': str(refuge.pk),
         'name': refuge.name,
-        'type': refuge.type_id,                  # el client tria la imatge per defecte segons el tipus
+        'type': refuge.type_id,
         'region': refuge.region,
         'places': refuge.places,
         'coord': {'lat': refuge.coord.y, 'long': refuge.coord.x},
         'images_metadata': [media_to_dict(first_media, presign)] if first_media is not None else None,
     }
 
-
-# ---------- Serializers de sortida (documentació Swagger) ----------
 
 class UserSerializer(serializers.Serializer):
     uid = serializers.CharField()
@@ -172,12 +146,6 @@ class UserSerializer(serializers.Serializer):
     num_renovated_refuges = serializers.IntegerField()
     created_at = serializers.CharField()
     age_confirmed = serializers.BooleanField()
-
-
-class PublicUserSerializer(serializers.Serializer):
-    uid = serializers.CharField()
-    username = serializers.CharField(allow_blank=True)
-    avatar_metadata = MediaItemSerializer(allow_null=True)
 
 
 class UserRefugeInfoSerializer(serializers.Serializer):

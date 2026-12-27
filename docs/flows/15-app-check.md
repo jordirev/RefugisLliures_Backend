@@ -33,4 +33,8 @@ Motius: `missing` (sense capçalera), `invalid` (signatura, projecte o caducitat
 - **El mateix token serveix més d'un cop** durant 1 h: qui el tregui del seu telèfon el pot fer servir en un script fins que caduqui. El límit de peticions continua actuant.
 - **El login**, que va directe a Firebase.
 
-Provar des de Postman i configuració de la consola: `docs/integrations/firebase-app-check.md` del frontend.
+## Proves
+- **API local, pytest i e2e:** `off`. No poden fallar per App Check, i tampoc el proven: del mode `enforce` se n'encarrega `apps/core/tests/`. El 26/12/2026 es van executar un cop els 540 e2e amb `enforce` i un token signat amb una clau de prova, enviat amb la mateixa regla que l'app (`needsAppCheck`), i van passar tots; sense token, crear un compte donava 403 **[FET]**.
+- **Development build de l'app contra el servidor publicat:** cal el token de desenvolupador de Firebase al `.env` de l'app. No posis el servidor en `off` per fer proves.
+
+Provar des de Postman, el token de desenvolupador i la configuració de la consola: `docs/integrations/firebase-app-check.md` del frontend.

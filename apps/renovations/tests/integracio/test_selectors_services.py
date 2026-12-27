@@ -1,30 +1,3 @@
-"""
-Selectors i serveis de reformes (chunk 5), contra Postgres amb el rol `app`. Els serveis es criden dins
-`rls_context(uid=...)`, com ho farien dins una petició.
-
-Contracte de `apps/renovations/selectors.py` (lectures, una consulta per cas d'ús, sense cache):
-- `get_renovation(renovation_id) -> Renovation | None`: una consulta; la instància duu `participants_uids` (llista
-  ordenada per `created_at, user_id`) i `group_link` (cadena o `None`: la RLS el deixa a `None` a qui no hi té dret).
-- `list_active_renovations() -> list[Renovation]`: `fin_date >= get_madrid_today()` ordenades per `(ini_date, id)`.
-- `list_refuge_renovations(refuge_id, active_only=False) -> list[Renovation] | None`: del refugi, ordenades per
-  `(ini_date, id)`; `None` si el refugi no existeix (o l'id no és un UUID) → la vista respon 404.
-- `find_overlapping(refuge_id, ini_date, fin_date, exclude_id=None) -> Renovation | None`.
-
-Contracte de `apps/renovations/services.py` (escriptures; excepcions de domini en lloc de tuples; tot dins
-`transaction.atomic`):
-- `create_renovation(uid, *, refuge_id, ini_date, fin_date, description, group_link, materials_needed=None)
-  -> Renovation`: crea reforma + enllaç a la mateixa transacció. Errors: `RefugeNotFound` (UUID inexistent o no UUID),
-  `OverlappingRenovation` (atribut `.renovation`: la reforma en conflicte, també si la detecta l'`EXCLUDE` de la BD).
-- `update_renovation(renovation_id, uid, **fields) -> Renovation`: només camps presents; compara la data nova amb la
-  desada (M2); `InvalidDates` si `ini > fin`. Errors: `RenovationNotFound`, `NotRenovationCreator`, `InvalidDates`,
-  `OverlappingRenovation`.
-- `delete_renovation(renovation_id, uid) -> None`: `RenovationNotFound`, `NotRenovationCreator`.
-- `add_participant(renovation_id, uid) -> Renovation`: `RenovationNotFound`, `CreatorCannotJoin`, `UserExpelled`,
-  `AlreadyParticipant`.
-- `remove_participant(renovation_id, participant_uid, requester_uid) -> Renovation`: el propi participant o el creador;
-  si el creador treu un altre, l'expulsa (participants → expulsats, una sola transacció). `RenovationNotFound`,
-  `NotAllowed` (ni ell mateix ni el creador), `NotAParticipant`.
-"""
 import importlib
 import uuid
 
@@ -48,8 +21,6 @@ def SEL():
 def SV():
     return importlib.import_module('apps.renovations.services')
 
-
-# =============================================== selectors ===============================================
 
 def test_get_renovation_anotada_en_una_consulta(SEL, world):
     rid = make_renovation(world.refuge, 'u1', participants=['u3', 'u2'], link='https://t.me/x')
@@ -130,13 +101,10 @@ def test_find_overlapping(SEL, world):
 
 
 def test_find_overlapping_considera_tambe_les_acabades(SEL, world):
-    """L'`EXCLUDE` compta totes les files (§2.12); el cas marginal és editar les dates d'una reforma en curs."""
     a = make_renovation(world.refuge, None, ini=day(-9), fin=day(-5))
     with rls_context(uid='u3'):
         assert SEL.find_overlapping(world.refuge.pk, day(-6), day(-4)).pk == a
 
-
-# =============================================== services: crear ===============================================
 
 def _create(SV, uid='u1', refuge=None, **over):
     data = dict(refuge_id=refuge, ini_date=day(5), fin_date=day(8), description='Sostre', group_link=LINK)
@@ -170,7 +138,6 @@ def test_create_solapament_duu_la_reforma_en_conflicte(SV, world):
 
 
 def test_create_solapament_detectat_per_la_bd_encara_que_la_comprovacio_previa_falli(SV, world):
-    """Carrera entre dues creacions: si el SELECT previ no veu res, l'`EXCLUDE` ho atrapa i es tradueix igual."""
     from unittest.mock import patch
     make_renovation(world.refuge, 'u3', ini=day(6), fin=day(7))
     with patch('apps.renovations.services.selectors.find_overlapping', return_value=None):
@@ -180,7 +147,6 @@ def test_create_solapament_detectat_per_la_bd_encara_que_la_comprovacio_previa_f
 
 
 def test_create_es_atomic_si_falla_l_enllac(SV, world):
-    """Si l'enllaç no es pot desar, tampoc queda la reforma (una sola transacció)."""
     def boom(execute, sql, params, many, context):
         if sql.lstrip().upper().startswith('INSERT') and 'renovation_group_links' in sql:
             raise RuntimeError('fallada simulada')
@@ -193,11 +159,8 @@ def test_create_es_atomic_si_falla_l_enllac(SV, world):
 
 
 def _count():
-    """Files de `renovations` vistes com a sistema (sense context, la RLS les amagaria totes)."""
     return count_renovations()
 
-
-# =============================================== services: actualitzar ===============================================
 
 def _update(SV, rid, uid='u1', **fields):
     with rls_context(uid=uid):
@@ -238,7 +201,7 @@ def test_update_m2_nomes_ini_date_es_compara_amb_la_fin_desada(SV, world):
 
 def test_update_m2_nomes_fin_date_es_compara_amb_la_ini_desada(SV, world):
     rid = make_renovation(world.refuge, 'u1', ini=day(5), fin=day(10))
-    assert _update(SV, rid, fin_date=day(5)).fin_date == day(5)                    # un dia: vàlid
+    assert _update(SV, rid, fin_date=day(5)).fin_date == day(5)
     with pytest.raises(SV.InvalidDates):
         _update(SV, rid, fin_date=day(4))
     assert renovation_row(rid)['fin_date'] == day(5)
@@ -274,8 +237,6 @@ def test_update_d_una_reforma_anonima_no_es_del_creador(SV, world):
         _update(SV, rid, uid='u1', description='x')
 
 
-# =============================================== services: esborrar ===============================================
-
 def test_delete_esborra_amb_cascada(SV, world):
     rid = make_renovation(world.refuge, 'u1', participants=['u2'], expelled=['u4'])
     with rls_context(uid='u1'):
@@ -294,8 +255,6 @@ def test_delete_errors(SV, world):
     assert renovation_row(rid) is not None
 
 
-# =============================================== services: participants ===============================================
-
 def _join(SV, rid, uid):
     with rls_context(uid=uid):
         return SV.add_participant(rid, uid)
@@ -307,7 +266,6 @@ def _leave(SV, rid, participant, requester):
 
 
 def test_add_participant_i_ordre_d_arribada(SV, world):
-    """Ordre per `created_at`: el nou participant va l'últim (el de la fila existent és anterior a la transacció)."""
     rid = make_renovation(world.refuge, 'u1', participants=['u3'])
     r = _join(SV, rid, 'u2')
     assert r.participants_uids == ['u3', 'u2'] and r.group_link == LINK
@@ -328,7 +286,6 @@ def test_add_participant_errors(SV, world):
 
 
 def test_add_participant_dues_vegades_deixa_una_sola_fila(SV, world):
-    """A3: la PK (no un read-modify-write) garanteix que no hi ha duplicats."""
     rid = make_renovation(world.refuge, 'u1')
     _join(SV, rid, 'u2')
     with pytest.raises(SV.AlreadyParticipant):
@@ -341,13 +298,13 @@ def test_remove_participant_el_propi_surt_sense_ser_expulsat(SV, world):
     r = _leave(SV, rid, 'u2', 'u2')
     assert r.participants_uids == ['u3'] and r.group_link is None
     assert expelled_of(rid) == []
-    assert _join(SV, rid, 'u2').participants_uids == ['u3', 'u2']                 # pot tornar
+    assert _join(SV, rid, 'u2').participants_uids == ['u3', 'u2']
 
 
 def test_remove_participant_el_creador_expulsa(SV, world):
     rid = make_renovation(world.refuge, 'u1', participants=['u2', 'u3'])
     r = _leave(SV, rid, 'u2', 'u1')
-    assert r.participants_uids == ['u3'] and r.group_link == LINK                  # el creador veu l'enllaç
+    assert r.participants_uids == ['u3'] and r.group_link == LINK
     assert participants_of(rid) == ['u3'] and expelled_of(rid) == ['u2']
     with pytest.raises(SV.UserExpelled):
         _join(SV, rid, 'u2')
@@ -356,13 +313,13 @@ def test_remove_participant_el_creador_expulsa(SV, world):
 def test_remove_participant_errors(SV, world):
     rid = make_renovation(world.refuge, 'u1', participants=['u2', 'u3'])
     with pytest.raises(SV.NotAllowed):
-        _leave(SV, rid, 'u2', 'u3')                                               # un participant no n'expulsa un altre
+        _leave(SV, rid, 'u2', 'u3')
     with pytest.raises(SV.NotAllowed):
-        _leave(SV, rid, 'u2', 'adm')                                              # tampoc l'admin
+        _leave(SV, rid, 'u2', 'adm')
     with pytest.raises(SV.NotAParticipant):
-        _leave(SV, rid, 'u4', 'u1')                                               # el creador no pot expulsar qui no hi és
+        _leave(SV, rid, 'u4', 'u1')
     with pytest.raises(SV.NotAParticipant):
-        _leave(SV, rid, 'u1', 'u1')                                               # el creador no és participant
+        _leave(SV, rid, 'u1', 'u1')
     with pytest.raises(SV.RenovationNotFound):
         _leave(SV, uuid.uuid4(), 'u2', 'u2')
     assert participants_of(rid) == ['u2', 'u3'] and expelled_of(rid) == []
@@ -376,7 +333,6 @@ def test_remove_participant_que_no_hi_es_no_crea_cap_expulsio(SV, world):
 
 
 def test_expulsio_es_atomica(SV, world):
-    """Si la inserció a `expelled` falla, el participant no ha de desaparèixer (una sola transacció)."""
     rid = make_renovation(world.refuge, 'u1', participants=['u2'])
 
     def boom(execute, sql, params, many, context):

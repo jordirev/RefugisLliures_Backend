@@ -1,4 +1,3 @@
-"""Seeds modulars contra Postgres real: cada app es carrega sola i el cleanup deixa la BD exactament com estava."""
 from io import StringIO
 
 import pytest
@@ -19,7 +18,6 @@ APPS = ['accounts', 'audit', 'core', 'doubts', 'experiences', 'moderation', 'pro
 
 
 def _flush_constraints():
-    """Les FK i `renovations_requires_link` són diferides: sense `COMMIT`, cal forçar-les perquè el test les vegi."""
     with connections['migrator'].cursor() as cur:
         cur.execute('SET CONSTRAINTS ALL IMMEDIATE')
         cur.execute('SET CONSTRAINTS ALL DEFERRED')
@@ -27,7 +25,6 @@ def _flush_constraints():
 
 @pytest.fixture
 def before():
-    """Una BD que ja té dades reals: un usuari i un refugi que cap seed pot tocar."""
     from django.contrib.gis.geos import Point
     UserAccount.objects.using('migrator').create(uid='usuari-real')
     Refuge.objects.using('migrator').create(name='Refugi real', coord=Point(1.5, 42.5, srid=4326))
@@ -44,7 +41,7 @@ def test_cada_app_es_carrega_sola_i_el_cleanup_ho_deixa_tot_igual(label, before)
     _flush_constraints()
     assert ordered[-1] == label
     changed = {t for t, value in seeding.fingerprint().items() if value != before[t]}
-    assert changed == set(created)                 # `load` no escriu res que no hagi comptat
+    assert changed == set(created)
     seeding.cleanup()
     _flush_constraints()
     assert seeding.fingerprint() == before
@@ -68,7 +65,6 @@ def test_netejar_una_app_no_toca_les_altres(before):
 
 
 def test_netejar_una_app_s_emporta_les_que_en_depenen(before):
-    """`moderation` denuncia mitjans de `refuges`: treure només `refuges` les deixaria apuntant al no-res."""
     seeding.load(['moderation'])
     seeding.cleanup(['refuges'])
     after = seeding.fingerprint()
@@ -77,7 +73,6 @@ def test_netejar_una_app_s_emporta_les_que_en_depenen(before):
 
 
 def test_el_cleanup_recull_el_que_han_creat_les_peticions(before):
-    """Un refugi nascut d'una proposta aprovada i una denúncia CSAM que sobreviu a l'esborrat de l'usuari i del refugi."""
     from django.contrib.gis.geos import Point
     seeding.load(['core'])
     aprovat = Refuge.objects.using('migrator').create(
@@ -98,7 +93,6 @@ def test_el_cleanup_recull_el_que_han_creat_les_peticions(before):
 
 
 def test_el_cleanup_recull_l_auditoria_d_una_pujada_bloquejada(before):
-    """Només hi surt l'id de la pujada: cap UID ni refugi. La relaciona amb l'usuari la clau de la seva denúncia."""
     seeding.load(['core'])
     upload_id = '01a29faf-6f0a-7b3e-985c-249d5d587ac0'
     MediaReport.objects.using('migrator').create(
@@ -111,7 +105,6 @@ def test_el_cleanup_recull_l_auditoria_d_una_pujada_bloquejada(before):
 
 
 def test_el_cleanup_recull_la_denuncia_d_un_text_sense_usuaris_ni_refugi(before):
-    """La d'un text creat per l'API (ID sense marca) només es relaciona amb les seeds per l'auditoria."""
     report = MediaReport.objects.using('migrator').create(
         content_type='doubt', content_id='01a29faf-6f0a-7b3e-985c-249d5d587ac1', content_text='x', legal_hold=True,
         reason='child_sexual_abuse', anonymized_at=Now())

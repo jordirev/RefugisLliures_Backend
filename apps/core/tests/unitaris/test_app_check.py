@@ -1,4 +1,3 @@
-"""App Check: quines rutes protegeix, què accepta i què fa cada mode."""
 import time
 from unittest.mock import Mock, patch
 
@@ -28,7 +27,6 @@ def _token(key=KEY, project='refugis', **claims):
 
 @pytest.fixture
 def google():
-    """El verificador real del SDK, amb la nostra clau en lloc de les de Google."""
     service = sdk._AppCheckService(Mock(project_id='refugis'))
     service._jwks_client = Mock(get_signing_key_from_jwt=Mock(return_value=Mock(key=KEY.public_key())))
     with patch.object(sdk, '_get_app_check_service', return_value=service):

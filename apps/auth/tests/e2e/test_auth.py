@@ -1,8 +1,3 @@
-"""Autenticació i permisos comuns a tota l'API: el token, el perfil i el rol d'admin.
-
-L'emulador emet tokens sense signar i, quan l'API hi treballa, el SDK de Firebase no en mira ni la signatura ni la
-caducitat: aquí només es pot comprovar la resta del token (projecte, emissor, usuari).
-"""
 import base64
 import json
 import os
@@ -18,8 +13,7 @@ from apps.core.seeding import seed_id, seed_uid
 
 UNKNOWN = '00000000-0000-7000-8000-000000000000'
 REFUGE, ITEM, USER = f'/refuges/{UNKNOWN}', UNKNOWN, f"/users/{seed_uid('ningu')}"
-# Tot el que demana usuari. Els ids no existeixen: si mai fallés un permís, el test no canviaria res.
-UNDER_REFUGES = [                                   # el middleware les deixa passar: només les protegeix la vista
+UNDER_REFUGES = [
     ('GET', '/refuges/elevation/'), ('GET', f'{REFUGE}/media/'), ('DELETE', f'{REFUGE}/media/clau.webp/'),
     ('GET', f'{REFUGE}/renovations/'), ('GET', f'{REFUGE}/visits/'), ('POST', f'{REFUGE}/visits/2030-01-01/'),
     ('PATCH', f'{REFUGE}/visits/2030-01-01/'), ('DELETE', f'{REFUGE}/visits/2030-01-01/'),
@@ -51,7 +45,6 @@ def encode(part):
 
 
 def unsigned(**claims):
-    """Token sense signar com els de l'emulador; `claims` en canvia els camps (`None` els treu)."""
     now = int(time.time())
     payload = {'iss': f'https://securetoken.google.com/{PROJECT}', 'aud': PROJECT, 'sub': seed_uid('anna'),
                'iat': now, 'exp': now + 3600, **claims}
@@ -99,16 +92,15 @@ def test_les_rutes_d_admin_nomes_son_per_a_admins(member, admin):
 @pytest.mark.parametrize('role', ['Admin', 'admin ', 'administrator', True, ['admin'], {'admin': True}, ''])
 def test_el_rol_ha_de_ser_exactament_admin(anonymous, member, role):
     headers = bearer(unsigned(sub=member.uid, role=role))
-    assert anonymous.get(f'/users/{member.uid}/', headers=headers).status_code == 200          # el token és bo
+    assert anonymous.get(f'/users/{member.uid}/', headers=headers).status_code == 200
     assert anonymous.get('/admin/media-reports/', headers=headers).status_code == 403
 
 
 @pytest.fixture
 def temporary_admin(make_user, login):
-    """Admin amb perfil, un token que encara val una hora i el segon en què es va emetre ja passat."""
     client = login(make_user().uid, admin=True)
     assert client.get('/admin/media-reports/').status_code == 200
-    time.sleep(1.1)                                 # Firebase compara la data d'emissió i la de revocació en segons
+    time.sleep(1.1)
     return client
 
 
@@ -153,7 +145,6 @@ def test_una_capcalera_que_no_es_bearer(anonymous):
 
 
 def test_una_capcalera_que_no_es_bearer_tampoc_val_on_no_cal_token(anonymous):
-    """Una capçalera d'autenticació mal formada és un error del client: no se'l tracta com a anònim."""
     answers = {header: anonymous.get(PUBLIC[1], headers={'Authorization': header}).status_code
                for header in NOT_BEARER}
     assert answers == dict.fromkeys(NOT_BEARER, 401)
@@ -170,7 +161,6 @@ def test_una_capcalera_que_no_es_bearer_tampoc_val_on_no_cal_token(anonymous):
         'sense-projecte', 'sense-emissor', 'sense-usuari', 'usuari-buit', 'usuari-numeric', 'usuari-massa-llarg',
         'token-personalitzat'])
 def test_un_token_dolent_es_rebutja_a_tot_arreu(anonymous, token):
-    """També a les rutes públiques: qui envia un token espera que se'l reconegui."""
     headers = {'Authorization': f'Bearer {token}'.encode()}
     for path in ('/renovations/', '/admin/media-reports/', *PUBLIC):
         response = anonymous.get(path, headers=headers)
@@ -203,7 +193,7 @@ def test_el_mateix_refugi_segons_qui_el_mira(anonymous, member, admin):
 def test_les_rutes_que_no_existeixen(anonymous, admin):
     for path in ('/cache/stats/', '/cache/clear/', '/aixo-no-existeix/'):
         assert admin.get(path).status_code == 404
-        assert anonymous.get(path).status_code == 401                      # sense token no es diu si hi són
+        assert anonymous.get(path).status_code == 401
 
 
 def test_la_documentacio_es_publica(anonymous):

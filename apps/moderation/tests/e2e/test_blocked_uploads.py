@@ -1,4 +1,3 @@
-"""Una pujada que coincideix amb la llista de hashes no es publica i bloqueja el compte."""
 import hashlib
 import io
 import secrets
@@ -11,7 +10,6 @@ from apps.moderation.seeds import BLOCKED_IMAGE, HASH_SOURCE
 
 
 def random_image():
-    """Realment diferent a cada execució: el seu hash es queda a la llista fins que s'esborren les seeds."""
     return Image.frombytes('RGB', (128, 128), secrets.token_bytes(128 * 128 * 3))
 
 
@@ -28,7 +26,7 @@ def assert_blocked(client, response, admin, refuge, match):
     assert failure['reason'] == 'moderation_blocked'
     upload_id = failure['upload_id']
 
-    notice, = client.get(f'/users/{client.uid}/moderation-notices/').json()['notices']  # bloquejat, però el pot llegir
+    notice, = client.get(f'/users/{client.uid}/moderation-notices/').json()['notices']
     assert (notice['type'], notice['action'], notice['reason'], notice['automated'], notice['refuge_id']) == (
         'account_blocked', 'upload_blocked', 'child_sexual_abuse', True, refuge)
     reports = {item['id']: item for item in admin.get('/admin/media-reports/').json()['reports']}

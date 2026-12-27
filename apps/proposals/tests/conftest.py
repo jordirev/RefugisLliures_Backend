@@ -1,4 +1,3 @@
-"""Fixtures del domini propostes de refugi (chunk 8)."""
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,8 +7,6 @@ from apps.proposals.tests.helpers import make_refuge, make_user, proposal_models
 
 @pytest.fixture(autouse=True)
 def r2():
-    """Cap test toca R2. `r2.delete_file` / `r2.delete_files` són `MagicMock` (es poden fer fallar amb `r2.fail()`) i
-    `r2.deleted_keys()` en recull les claus esborrades per qualsevol de les dues vies."""
     from apps.uploads.media.r2_media_service import R2MediaService
     mocks = MagicMock()
     mocks.delete_file = MagicMock(return_value=True)
@@ -36,7 +33,6 @@ def r2():
 
 @pytest.fixture
 def PM():
-    """Mòdul `apps.proposals.models` (falla amb ModuleNotFoundError fins que l'implementador el creï)."""
     return proposal_models()
 
 
@@ -54,7 +50,6 @@ def services():
 
 @pytest.fixture
 def world():
-    """Usuaris `u1`, `u2`, `u3` i els admins `adm` i `adm2` (tots amb perfil) i dos refugis. Retorna `(r1, r2)`."""
     for uid in ('u1', 'u2', 'u3', 'adm', 'adm2'):
         make_user(uid)
     return make_refuge(name='Refugi A', places=10, altitude=2000), make_refuge(name='Refugi B', lat=43.0)

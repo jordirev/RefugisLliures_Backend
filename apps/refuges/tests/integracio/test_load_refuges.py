@@ -1,14 +1,3 @@
-"""
-Comanda `load_refuges` (§9): càrrega **d'un sol ús** de `apps/refuges/data/final_data_refuges.json` amb el rol propietari.
-
-    python manage.py load_refuges [--json PATH] [--dry-run] [--database ALIAS]
-
-Contracte (respostes del PO): la comanda i `puntua_refugi` viuen a `apps/refuges/management/commands/load_refuges.py`;
-**no hi ha `--overwrite`** i, si ja hi ha refugis a la BD, acaba amb `CommandError` sense escriure res (els antics
-tests d'idempotència i d'`--overwrite` ara proven aquest error). L'alias per defecte és `migrator`; aquests tests
-sempre el passen explícit. Fa `COMMIT` de debò (connexió `migrator`), per això usen la fixture `wipe_catalog`, que
-neteja abans i després.
-"""
 import json
 from io import StringIO
 
@@ -23,7 +12,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.integration]
 
 
 def generate_simple_geohash(lat: float, lng: float, precision: int = 5) -> str:
-    """Geohash de referència (el que escrivia el DAO de propostes de Firestore, ja eliminat): s'hi compara `ST_GeoHash`."""
     lat_range = [-90.0, 90.0]
     lng_range = [-180.0, 180.0]
     
@@ -35,14 +23,14 @@ def generate_simple_geohash(lat: float, lng: float, precision: int = 5) -> str:
     base32 = "0123456789bcdefghjkmnpqrstuvwxyz"
     
     while len(geohash) < precision:
-        if even:  # longitude
+        if even:
             mid = (lng_range[0] + lng_range[1]) / 2
             if lng >= mid:
                 ch |= (1 << (4 - bits))
                 lng_range[0] = mid
             else:
                 lng_range[1] = mid
-        else:  # latitude
+        else:
             mid = (lat_range[0] + lat_range[1]) / 2
             if lat >= mid:
                 ch |= (1 << (4 - bits))
@@ -94,8 +82,6 @@ def json_file(tmp_path):
     return _write
 
 
-# ============ Càrrega completa del JSON real (una sola vegada per mòdul) ============
-
 @pytest.fixture(scope='module')
 def full(django_db_setup, django_db_blocker):
     from django.db import connections
@@ -136,12 +122,10 @@ def test_condicio_inicial_amb_n_zero_i_distribucio_del_disseny(full, mig):
     assert dict(rows) == {0: 462, 1: 496, 2: 434, 3: 105}
     assert fetch_one(mig, "SELECT count(*) FROM refuges.refuges WHERE condition IS NULL "
                           "OR num_contributed_conditions <> 0")[0] == 0
-    # `condition` llavor = nota entera (0-3) desada com a double
     assert fetch_one(mig, "SELECT count(*) FROM refuges.refuges WHERE condition <> floor(condition)")[0] == 0
 
 
 def test_cada_refugi_es_correspon_amb_el_json(full, mig):
-    """Compara camp a camp tots els refugis, amenities i enllaços amb el JSON (clau natural nom+coord)."""
     from apps.refuges.management.commands.load_refuges import puntua_refugi
     cols = ', '.join(f'a.{f}' for f in AMENITY_FIELDS)
     rows = fetch_all(mig, f"""
@@ -160,7 +144,7 @@ def test_cada_refugi_es_correspon_amb_el_json(full, mig):
         assert r[3] == ((rec.get('surname') or '').strip() or None)
         assert r[4] == rec['type']
         assert r[5] == rec['altitude']
-        assert r[6] == rec['places']                                    # null → NULL, mai 0
+        assert r[6] == rec['places']
         translations = r[7] if isinstance(r[7], dict) else json.loads(r[7])
         assert translations == rec['description_translations']
         assert r[8] == (rec['description'] or '')
@@ -168,7 +152,7 @@ def test_cada_refugi_es_correspon_amb_el_json(full, mig):
         assert r[10] == ((rec.get('departement') or '').strip() or None)
         assert (r[11].isoformat() if r[11] else None) == rec.get('modified_at')
         assert r[12] == puntua_refugi(rec['info_comp'])[0]
-        assert r[13] == rec['links']                                    # mateix ordre (position = índex)
+        assert r[13] == rec['links']
         for f, v in zip(AMENITY_FIELDS, r[14:]):
             assert v is bool(rec['info_comp'].get(f, 0)), (rec['name'], f)
 
@@ -193,14 +177,12 @@ def test_hi_ha_noms_repetits_i_tots_carregats(full, mig):
 
 
 def test_amenities_no_tenen_les_dades_ignorades(full, mig):
-    """`info_couchage` i `info_eau` s'ignoren (decisió del PLAN)."""
     cols = {r[0] for r in fetch_all(mig, "SELECT column_name FROM information_schema.columns "
                                          "WHERE table_schema = 'refuges'")}
     assert not ({'info_couchage', 'info_eau'} & cols)
 
 
 def test_geohash_dels_punts_del_mapa_coincideix_amb_generate_simple_geohash(full, mig):
-    """§5.3 (recepta 5): `ST_GeoHash(coord::geometry, 5)` == `generate_simple_geohash` actual."""
     rows = fetch_all(mig, 'SELECT ST_Y(coord::geometry), ST_X(coord::geometry), ST_GeoHash(coord::geometry, 5) '
                           'FROM refuges.refuges')
     assert len(rows) == 1497
@@ -209,7 +191,6 @@ def test_geohash_dels_punts_del_mapa_coincideix_amb_generate_simple_geohash(full
 
 
 def test_segona_execucio_es_rebutjada_sense_escriure_res(full, mig):
-    """Càrrega d'un sol ús (resposta 1 del PO): amb refugis a la BD, `CommandError` i cap canvi."""
     before = counts(mig)
     ids_before = {r[0] for r in fetch_all(mig, 'SELECT id FROM refuges.refuges')}
     with pytest.raises(CommandError, match='ja té refugis'):
@@ -227,12 +208,10 @@ def test_cap_dada_d_altres_dominis(full, mig):
     assert fetch_one(mig, 'SELECT count(*) FROM users.users')[0] == 0
 
 
-# ============ Comportament amb fitxers petits ============
-
 def test_dry_run_no_escriu_res(wipe_catalog, json_file):
     report = run('--dry-run', json_path=json_file([record('A'), record('B', lat=43)]))
     assert counts(wipe_catalog) == {'refuges': 0, 'refuge_amenities': 0, 'refuge_links': 0, 'refuge_media': 0}
-    assert '2' in report                                               # informa del que carregaria
+    assert '2' in report
 
 
 def test_dry_run_amb_refugis_a_la_bd_tambe_es_rebutjat(wipe_catalog, json_file):
@@ -247,7 +226,6 @@ def test_carrega_un_registre_amb_tots_els_camps(wipe_catalog, json_file):
     row = fetch_one(wipe_catalog, """
         SELECT name, surname, altitude, places, type, ST_X(coord::geometry), ST_Y(coord::geometry),
                condition, num_contributed_conditions, modified_at::text FROM refuges.refuges""")
-    # info_comp {cheminee, eau, bois, lits}: escalfor 1,5 + dormir 3 + aigua 2,5 = 7 → round(2,2) = 2
     assert row == ('Cabane A', 'Alias', 1500, 4, 'non gardé', 1.5, 42.5, 2.0, 0, '2024-05-17')
 
 
@@ -263,7 +241,6 @@ def test_amenities_absents_valen_fals_i_valors_0_1_es_conserven(wipe_catalog, js
 
 
 def test_un_refugi_preexistent_bloqueja_la_carrega_sense_escriure_res(wipe_catalog, json_file):
-    """Ja no es identifiquen refugis per clau natural: qualsevol refugi a la BD atura la càrrega."""
     from apps.refuges.models import Refuge
     from django.contrib.gis.geos import Point
     pre = Refuge.objects.using('migrator').create(name='Cabane A', coord=Point(1.5, 42.5, srid=4326))
@@ -274,7 +251,6 @@ def test_un_refugi_preexistent_bloqueja_la_carrega_sense_escriure_res(wipe_catal
 
 
 def test_una_url_repetida_entre_refugis_es_rebutja_sense_escriure_res(wipe_catalog, json_file):
-    """PK `refuge_links.url` (decisió del PO): un enllaç és d'un sol refugi; el loader ho valida abans d'escriure."""
     with pytest.raises(CommandError, match='enllaç repetit'):
         run(json_path=json_file([record('A', links=['https://x.org']), record('B', lat=43, links=['https://x.org'])]))
     assert counts(wipe_catalog)['refuges'] == 0
@@ -286,7 +262,6 @@ def test_mateix_nom_i_altres_coordenades_son_refugis_diferents(wipe_catalog, jso
 
 
 def test_la_comanda_no_accepta_overwrite(wipe_catalog, json_file):
-    """Resposta 1 del PO: no hi ha `--overwrite` (no es poden trepitjar les edicions fetes via propostes)."""
     with pytest.raises(CommandError):
         run('--overwrite', json_path=json_file([record('A')]))
     assert counts(wipe_catalog)['refuges'] == 0
@@ -304,8 +279,6 @@ def test_no_toca_els_mitjans_ni_els_usuaris_existents_si_la_carrega_es_rebutjada
         run(json_path=json_file([record('B', lat=43)], 'b.json'))
     assert counts(wipe_catalog)['refuge_media'] == 1
 
-
-# ---------- Validació: s'informa de tots els registres invàlids i no s'escriu res ----------
 
 BAD = [
     ('lat fora de rang', record('Mala lat', lat=95)),
@@ -354,7 +327,6 @@ def test_fitxer_inexistent_o_no_llista(wipe_catalog, tmp_path, json_file):
 
 
 def test_tot_en_una_transaccio_si_alguna_cosa_falla_no_queda_res(wipe_catalog, json_file):
-    """Un enllaç repetit dins la mateixa fitxa (UNIQUE refugi+url) aborta la càrrega sencera: ni el registre bo."""
     dup = record('Dup links', lat=43, links=['https://a.org/x', 'https://a.org/x'])
     with pytest.raises(Exception):
         run(json_path=json_file([record('Bo'), dup]))
@@ -362,7 +334,6 @@ def test_tot_en_una_transaccio_si_alguna_cosa_falla_no_queda_res(wipe_catalog, j
 
 
 def test_comanda_amb_el_rol_app_no_pot_escriure(wipe_catalog, json_file):
-    """La càrrega és una operació d'administració: amb `default` (rol app, sense context) la RLS ho denega."""
     with pytest.raises(Exception):
         call_command('load_refuges', '--database', 'default', '--json', str(json_file([record('A')])),
                      stdout=StringIO(), stderr=StringIO())
@@ -370,7 +341,6 @@ def test_comanda_amb_el_rol_app_no_pot_escriure(wipe_catalog, json_file):
 
 
 def test_l_alias_per_defecte_es_migrator_i_no_hi_ha_overwrite():
-    """Resposta 2 del PO: per defecte el rol propietari (`migrator`); sense `--overwrite`."""
     from apps.refuges.management.commands.load_refuges import Command
     parser = Command().create_parser('manage.py', 'load_refuges')
     args = parser.parse_args([])

@@ -1,16 +1,3 @@
-"""
-Hook de RLS per petició (docs/design/postgres-schema.md §7.3).
-
-Després de l'autenticació i **abans** de `check_permissions`, cada vista DRF (`APIView` i `@api_view`)
-executa una única sentència `set_config(..., true)` que fixa `app.uid`, `app.is_admin` i `app.is_system`
-a la transacció d'`ATOMIC_REQUESTS`. El context mor al `COMMIT`/`ROLLBACK`, de manera que mai es filtra a una
-altra petició que reutilitzi la connexió del pooler.
-
-- `app.uid` ve només de l'usuari autenticat pel token verificat (cap capçalera, query ni cos).
-- `app.is_admin` és `true` només si els claims verificats tenen exactament `role == 'admin'` i el compte no està
-  bloquejat per moderació (1 lectura més, només amb aquest claim; els permisos la reutilitzen).
-- `app.is_system` es reinicia sempre a `false` (només `system_context()` el posa a `true`).
-"""
 import logging
 from collections.abc import Mapping
 
@@ -25,12 +12,10 @@ ADMIN_ROLE = 'admin'
 
 
 def _verified_identity(request):
-    """(uid, claims) de l'usuari autenticat, o (None, None) si la petició és anònima."""
     user = getattr(request, 'user', None)
     uid = getattr(user, 'uid', None) if getattr(user, 'is_authenticated', False) else None
     claims = getattr(user, 'claims', None) if uid else None
     if not isinstance(uid, str) or not uid:
-        # Vistes sense autenticació DRF: s'usa el que ha verificat el middleware de Firebase.
         uid = getattr(request, 'user_uid', None)
         claims = getattr(request, 'user_claims', None)
     if not isinstance(uid, str) or not uid:
@@ -43,7 +28,6 @@ def is_admin_claims(claims):
 
 
 def apply_request_rls_context(request):
-    """Fixa el context de RLS de la petició a la transacció en curs."""
     conn = connections[DEFAULT_ALIAS]
     if not conn.in_atomic_block:
         # Sense transacció (`@transaction.non_atomic_requests` o `ATOMIC_REQUESTS` desactivat) un `set_config(..., true)`
@@ -57,21 +41,18 @@ def apply_request_rls_context(request):
     is_admin = is_admin_claims(claims)
     apply_context(conn, uid, is_admin)
     if is_admin and conn.in_atomic_block:
-        from apps.auth.permissions import is_blocked        # aquí dins: `permissions` importa aquest mòdul
+        from apps.auth.permissions import is_blocked
         if is_blocked(request):
             apply_context(conn, uid, False)
 
 
 def install():
-    """Embolcalla `APIView.perform_authentication` perquè fixi el context just després d'autenticar."""
     if getattr(APIView, '_rls_hook_installed', False):
         return
     original = APIView.perform_authentication
 
     def perform_authentication(self, request):
         original(self, request)
-        # Una vista que obre la seva pròpia transacció i context (p. ex. `DELETE /users/{uid}/`, D42) ho declara aquí
-        # perquè el hook no avisi ni executi un `set_config` inútil fora de transacció.
         if getattr(self, 'skip_rls_hook', None) and self.skip_rls_hook(request):
             return
         apply_request_rls_context(request)

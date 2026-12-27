@@ -1,11 +1,3 @@
-"""
-Esquema físic de `audit.0001` (chunk 9; docs/design/postgres-schema.md §2.24, §3, §6.3, §7.2): taula `audit.audit_logs`
-amb columnes, `CHECK` (format de l'acció, metadata objecte < 16 KiB, `expire_at > created_at`), FK reals `ON DELETE
-CASCADE` (`actor_uid`, `subject_uid`), índexs, RLS i grants **sense `UPDATE`** (registre immutable).
-
-Ordre de migracions (§6.2): `accounts.0001` -> `audit.0001` -> `moderation.0001` (el *trigger* d'usuari de
-`moderation.0001` desvincula les files `legal_hold` d'aquesta taula).
-"""
 import re
 
 import pytest
@@ -105,7 +97,7 @@ def test_pk_uuid_a_id(migrator_db):
 def test_check_amb_el_disseny(migrator_db):
     checks = _constraints(migrator_db, 'c')
     defs = ' '.join(checks.values())
-    assert '[a-z_]+' in defs and 'action' in defs                                  # format, no llista tancada
+    assert '[a-z_]+' in defs and 'action' in defs
     assert any('jsonb_typeof' in d and 'object' in d and '16384' in d for d in checks.values()), checks
     assert any('expire_at' in d and 'created_at' in d and '>' in d for d in checks.values()), checks
 
@@ -120,12 +112,12 @@ def test_fk_reals_cascade(migrator_db):
     for column, row in rows.items():
         assert (row[1], row[4]) == ('c', 'users.users'), column
         assert row[0] == f'audit_logs_{column}_fk'
-        assert row[3] is False, column                # es comprova a l'`INSERT` d'`AuditLogService.log`
+        assert row[3] is False, column
 
 
 def test_indexs(migrator_db):
     idx = {c: w for _, c, w in _indexes(migrator_db).values()}
-    assert idx.get('expire_at') == '', idx                              # purga: totes les files, sense predicat
+    assert idx.get('expire_at') == '', idx
     assert 'actor_uid, created_at DESC' in idx, idx
     assert 'subject_uid' in idx and 'subject_uid IS NOT NULL' in idx['subject_uid']
 
@@ -145,7 +137,6 @@ def test_matriu_de_grants_d_app_sense_update(app_db):
 
 
 def test_reverse_sql_desfa_el_forward_i_es_pot_tornar_a_aplicar(migrator_db):
-    """`REVERSE_SQL` treu RLS, polítiques, grants i FK/CHECK del SQL; `FORWARD_SQL` es pot reaplicar (tot en un rollback)."""
     from importlib import import_module
 
     from django.db import transaction

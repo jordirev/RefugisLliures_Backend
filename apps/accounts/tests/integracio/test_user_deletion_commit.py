@@ -1,15 +1,3 @@
-"""
-Esborrat d'usuari amb COMMIT real i concurrència (chunk 10; D42). Marcats `slow`.
-
-Les dades es comprometen de debò amb `migrator` (fixture `committed`, que les esborra abans i després) i les comprovacions
-es fan des d'una **altra connexió** (`migrator`), de manera que només veuen el que s'ha comprometit:
-- Firebase Auth es crida DESPRÉS del COMMIT (la fila ja no hi és vista des d'una altra connexió);
-- si Firebase falla: 500 `{error, error_id}` i les dades segueixen esborrades (ferm); si falla R2: tot desfet;
-- bloqueig `FOR UPDATE` de la fila d'usuari: una inserció concurrent de contingut d'aquell usuari espera i, quan
-  l'esborrat comprometi, falla (cap fitxer orfe a R2); dos esborrats alhora no es bloquegen mútuament i acaben bé.
-
-`delete_user(uid)` es crida directament des dels fils (ha de ser autosuficient: transacció i context de RLS propis).
-"""
 import threading
 
 import pytest
@@ -47,7 +35,6 @@ def committed(migrator_db):
 
         def add_media(self, uid, key):
             with transaction.atomic(using='migrator'):
-                # `connections['migrator']` (local al fil) i no `migrator_db`: es crida des d'un fil secundari
                 with connections['migrator'].cursor() as cur:
                     cur.execute("INSERT INTO refuges.refuge_media (key, refuge_id, creator_uid, media_type, content_type,"
                                 " status, rights_confirmed_at) VALUES (%s, %s, %s, 'image', 'image/webp', 'visible', now())",
@@ -77,8 +64,6 @@ def http_delete(client, uid, django_db_blocker):
             return client.delete(f'/api/users/{uid}/', HTTP_AUTHORIZATION='Bearer tok')
 
 
-# =================================== Firebase després del COMMIT ===================================
-
 def test_firebase_es_crida_despres_del_commit_real(committed, client, firebase_accounts, django_db_blocker):
     seen = {}
 
@@ -100,7 +85,6 @@ def test_firebase_falla_500_amb_error_id_i_les_dades_segueixen_esborrades(commit
     assert resp.status_code == 500 and set(resp.json()) == {'error', 'error_id'}
     assert 'firebase caigut' not in resp.content.decode()
     assert not committed.user_exists('u1') and committed.media_keys() == []
-    # reintent amb el mateix token: ja no hi ha fila → només Firebase → 204
     firebase_accounts.delete_user.side_effect = None
     firebase_accounts.delete_user.reset_mock()
     assert http_delete(client, 'u1', django_db_blocker).status_code == 204
@@ -128,15 +112,8 @@ def test_l_entrada_d_auditoria_es_compromet_amb_l_esborrat(committed, client, dj
     connections.close_all()
 
 
-# =================================== concurrència ===================================
-
 def test_una_insercio_concurrent_de_contingut_espera_el_bloqueig_i_falla_quan_l_esborrat_compromet(
         committed, r2, django_db_blocker):
-    """
-    Mentre l'esborrat és a mig fer (fil A, parat dins la crida a R2, ja amb la fila bloquejada), un fil B intenta
-    crear un mitjà de l'usuari: ha d'ESPERAR (no pot acabar abans) i fallar quan A comprometi. Així cap fitxer pujat
-    després de recollir les claus queda orfe (la seva fila no sobreviu).
-    """
     in_r2, release, b_done = threading.Event(), threading.Event(), threading.Event()
     out = {}
 
@@ -207,7 +184,7 @@ def test_dos_esborrats_alhora_del_mateix_usuari_acaben_bé_sense_deadlock(commit
         for t in threads:
             t.join(timeout=40)
     assert not any(t.is_alive() for t in threads), 'deadlock?'
-    assert results == ['ok', 'ok']                                            # el perdedor és idempotent (cap 404)
+    assert results == ['ok', 'ok']
     assert not committed.user_exists('u1') and committed.media_keys() == []
     assert 1 <= firebase_accounts.delete_user.call_count <= 2
     assert committed.one("SELECT count(*) FROM audit.audit_logs WHERE action = 'user.deleted'")[0] == 1
@@ -249,11 +226,6 @@ def test_el_delete_no_avisa_el_hook_de_rls_fora_de_transaccio(committed, client,
 
 def test_deadlock_amb_una_denuncia_concurrent_sobre_un_mitja_de_l_usuari_es_reintenta(committed, firebase_accounts,
                                                                                         django_db_blocker):
-    """
-    Moderació bloqueja el mitjà (`FOR UPDATE`) i després pren `KEY SHARE` de l'usuari (`media_creator_uid`); l'esborrat
-    bloqueja l'usuari i després esborra el mitjà per cascada: deadlock. Passi el que passi a la denúncia, l'esborrat
-    ha d'acabar (reintent de la transacció desfeta).
-    """
     with committed.db.cursor() as cur:
         cur.execute("INSERT INTO users.users (uid) VALUES ('r1')")
     locked, out = threading.Event(), {}
@@ -264,7 +236,7 @@ def test_deadlock_amb_una_denuncia_concurrent_sobre_un_mitja_de_l_usuari_es_rein
                 with connections['migrator'].cursor() as cur:
                     cur.execute("SELECT 1 FROM refuges.refuge_media WHERE key = 'k/u1.webp' FOR UPDATE")
                     locked.set()
-                    threading.Event().wait(2.5)                  # deixa que l'esborrat quedi esperant el mitjà
+                    threading.Event().wait(2.5)
                     cur.execute("INSERT INTO moderation.media_reports (refuge_id, media_key, reporter_uid, reason, "
                                 "media_creator_uid) VALUES (%s, 'k/u1.webp', 'r1', 'hate_speech', 'u1')",
                                 [committed.refuge])

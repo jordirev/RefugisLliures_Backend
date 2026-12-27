@@ -1,4 +1,3 @@
-"""Errors de la BD que són regles del domini: es tradueixen pel nom de la restricció, mai pel text."""
 from contextlib import contextmanager
 from typing import Optional
 
@@ -6,7 +5,6 @@ from django.db import IntegrityError, connection, transaction
 
 
 def constraint_name(exc: IntegrityError) -> Optional[str]:
-    """Nom de la restricció que ha fallat (`diag` de psycopg) o `None`."""
     return getattr(getattr(exc.__cause__, 'diag', None), 'constraint_name', None)
 
 
@@ -26,7 +24,6 @@ def fk_checked_now(constraints: dict):
         with transaction.atomic():
             yield
             with connection.cursor() as cur:
-                # noms fixos del codi, mai de l'usuari
                 cur.execute(f"SET CONSTRAINTS {', '.join(constraints)} IMMEDIATE")
     except IntegrityError as exc:
         missing = {name.split('.')[1]: error for name, error in constraints.items()}.get(constraint_name(exc))

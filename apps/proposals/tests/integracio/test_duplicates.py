@@ -1,15 +1,3 @@
-"""
-Detecció de duplicats en crear una proposta `create` (decisió del PO, 27/10; D39).
-
-- Només `action = 'create'`, només contra **refugis existents** (no contra propostes pendents).
-- Candidat = refugi a **<= 500 m** (`ST_DWithin` geography) **i** amb nom semblant. Nom semblant = la regla de la cerca de
-  `apps/refuges/selectors.search_queryset`: `core.norm_name` (sense accents ni majúscules) amb `trigram_similar` o
-  subcadena, contra `name` i `surname` (pot ser NULL). Calen les dues condicions.
-- 409 `{error: 'possible_duplicates', code: 'possible_duplicates', message: <català>,
-  possible_duplicates: [{id, name, distance_m}]}`, per distància ascendent, `distance_m` enter arrodonit. No es crea res.
-- Service: `PossibleDuplicates` (amb `.duplicates`, llista de diccionaris `{id, name, distance_m}`).
-- Pressupost: una consulta més, constant amb el nombre de refugis i de candidats.
-"""
 import pytest
 
 from apps.proposals.tests.helpers import (
@@ -24,7 +12,6 @@ KEYS = {'error', 'code', 'message', 'possible_duplicates'}
 
 
 def north(meters, lat=LAT, long=LONG):
-    """Coordenada a `meters` metres al nord (geography, `ST_Project`)."""
     lon, la = sql("SELECT ST_X(p::geometry), ST_Y(p::geometry) FROM (SELECT ST_Project("
                   "ST_GeogFromText(%s), %s, 0) AS p) t", [f'SRID=4326;POINT({long} {lat})', meters])[0]
     return {'lat': la, 'long': lon}
@@ -41,9 +28,6 @@ def post(client, name, coord, uid='u1'):
 
 @pytest.fixture
 def colomers(world):
-    # Els refugis de `world` («Refugi A» i «Refugi B») comparteixen punt (42.5, 1.5) amb el refugi de proves i el seu nom té
-    # una similitud de trigrames de 0,33 > 0,3 amb «Refugi de Colomers»: serien duplicats legítims. Es reanomenen perquè
-    # cada test només vegi el candidat que prova.
     sql("UPDATE refuges.refuges SET name = 'Xyzzy Alfa' WHERE id = %s", [world[0].pk])
     sql("UPDATE refuges.refuges SET name = 'Qwerty Beta' WHERE id = %s", [world[1].pk])
     return make_refuge(name='Refugi de Colomers', lat=LAT, long=LONG, surname='Cabane Alba')
@@ -59,7 +43,7 @@ def test_proper_i_nom_semblant_409_amb_la_llista(client, colomers):
     assert set(d) == {'id', 'name', 'distance_m'}
     assert d['id'] == str(colomers.pk) and d['name'] == 'Refugi de Colomers'
     assert type(d['distance_m']) is int and abs(d['distance_m'] - 200) <= 1
-    assert count_proposals() == 0                                                  # no es crea res
+    assert count_proposals() == 0
 
 
 def test_proper_pero_amb_un_altre_nom_es_201(client, colomers):
@@ -85,7 +69,7 @@ def test_coincidencia_pel_sobrenom_surname(client, colomers):
 
 
 def test_un_refugi_sense_surname_no_trenca_la_comparacio(client, world):
-    make_refuge(name='Sense alias', lat=44.0)                                      # surname NULL
+    make_refuge(name='Sense alias', lat=44.0)
     assert post(client, 'Un nom diferent', {'lat': 44.0, 'long': 1.5}).status_code == 201
     assert post(client, 'Sense alias', {'lat': 44.0, 'long': 1.5}).status_code == 409
 
@@ -95,7 +79,7 @@ def test_el_limit_de_500_m_inclou_els_500(client, colomers):
     assert post(client, 'Refugi de Colomers', inside).status_code == 409
     assert post(client, 'Refugi de Colomers', outside).status_code == 201
     exact = north(500)
-    expected = 409 if distance(exact, colomers) <= 500 else 201                   # <= 500 m compta (ST_DWithin)
+    expected = 409 if distance(exact, colomers) <= 500 else 201
     assert post(client, 'Refugi de Colomers', exact).status_code == expected
 
 

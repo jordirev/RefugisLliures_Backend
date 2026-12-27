@@ -1,9 +1,3 @@
-"""Test d'arquitectura: TOTES les vistes (`apps/*/views.py`) apliquen el context RLS a `initial()` (§7.3).
-
-No depèn del nom de la classe base: executa `initial()` de cada vista amb el cursor intervingut i exigeix
-una sentència `set_config` (app.uid / app.is_admin / app.is_system) **abans** de les comprovacions de permisos.
-Cobreix les `APIView` i les vistes de funció (`@api_view`).
-"""
 import importlib
 import inspect
 import pkgutil
@@ -20,7 +14,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.rls]
 
 
 def _view_modules():
-    for mod_info in pkgutil.iter_modules(apps.__path__):          # apps migrades (una app per feature)
+    for mod_info in pkgutil.iter_modules(apps.__path__):
         try:
             yield importlib.import_module(f'apps.{mod_info.name}.views')
         except ModuleNotFoundError as exc:
@@ -36,7 +30,7 @@ def _all_view_classes():
                     and obj.__module__ == mod.__name__:
                 classes[f'{mod.__name__}.{name}'] = obj
             elif callable(obj) and hasattr(obj, 'cls') and inspect.isclass(obj.cls) and issubclass(obj.cls, APIView):
-                classes[f'{mod.__name__}.{name}'] = obj.cls      # @api_view
+                classes[f'{mod.__name__}.{name}'] = obj.cls
     return classes
 
 
@@ -49,7 +43,6 @@ def test_es_troben_les_vistes():
 
 
 def _recorded_sql(view_cls, authenticated, django_db_blocker):
-    """SQL executat per `initial()` d'una vista, amb el cursor i la BD interceptats."""
     recorded = []
 
     def fake_execute(self, sql, params=None):
@@ -71,7 +64,7 @@ def _recorded_sql(view_cls, authenticated, django_db_blocker):
             django_db_blocker.unblock():
         try:
             view.initial(drf_request)
-        except Exception:   # permisos/autenticació/BD simulada: ens interessa només el que s'ha executat abans
+        except Exception:
             pass
     return recorded
 
@@ -92,7 +85,6 @@ def test_totes_les_vistes_apliquen_el_context_rls(name, authenticated, django_db
 
 
 def test_la_base_no_ha_d_afegir_permisos_que_se_saltin_el_context(django_db_blocker):
-    """El context s'ha de fixar abans que `check_permissions` (HasProfile llegeix `users` amb RLS)."""
     order = []
     original_perm = APIView.check_permissions
 

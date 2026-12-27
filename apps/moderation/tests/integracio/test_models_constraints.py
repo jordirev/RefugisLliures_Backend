@@ -1,14 +1,3 @@
-"""
-Models `MediaReport`, `ModerationNotice` i `HashBlocklistEntry` (chunk 9, §2.20–§2.22) i les seves restriccions amb el
-rol `app` (SQL pla: no depenen del nom dels camps).
-
-Contracte de models (`apps/moderation/models.py`): `MediaReport` (`db_table = 'moderation"."media_reports'`),
-`ModerationNotice` (`'moderation"."moderation_notices'`), `HashBlocklistEntry`
-(`'moderation"."moderation_hash_blocklist'`); PK `uuid` amb `db_default=uuidv7()`; FK `DO_NOTHING` + `db_constraint=False`
-(les `ON DELETE` són del DDL, §6.3); `TextChoices` `ReportReason`, `ReportStatus`, `ReportPriority`, `ReportAction`,
-`ReportSource`, `NoticeType`, `NoticeAction`, `HashCategory` i les constants de mòdul `AUTO_HIDE_REASONS` (frozenset) i
-`AUTO_HIDE_DISTINCT_REPORTERS = 3`.
-"""
 import uuid
 from datetime import timedelta
 
@@ -31,8 +20,6 @@ def _fails(fn, exc=IntegrityError):
         with transaction.atomic():
             fn()
 
-
-# ---------- metadades ----------
 
 def test_db_table_pk_i_fk(MM):
     for model, table in ((MM.MediaReport, 'moderation"."media_reports'),
@@ -74,8 +61,6 @@ def test_models_defaults_de_la_bd(MM, world):
     assert notice_rows('u1')[0]['automated'] is False
 
 
-# ---------- CHECK de media_reports ----------
-
 @pytest.mark.parametrize('reason', REASONS)
 def test_tots_els_motius_s_accepten(world, reason):
     make_report(world[0], KEY, 'u2', reason)
@@ -112,11 +97,9 @@ def test_action_invalida(world):
 
 def test_resolucio_coherent(world):
     rid = make_report(world[0], KEY, 'u2')
-    # resolved sense action/statement/resolved_at
     _fails(lambda: sql("UPDATE moderation.media_reports SET status = 'resolved' WHERE id = %s", [rid]))
     _fails(lambda: sql("UPDATE moderation.media_reports SET status = 'resolved', resolved_at = now(), "
                        "action = 'remove' WHERE id = %s", [rid]))
-    # pending amb camps de resolució
     _fails(lambda: sql("UPDATE moderation.media_reports SET action = 'remove' WHERE id = %s", [rid]))
     _fails(lambda: sql("UPDATE moderation.media_reports SET resolved_at = now() WHERE id = %s", [rid]))
     sql("UPDATE moderation.media_reports SET status = 'resolved', resolved_at = now(), resolved_by = 'adm', "
@@ -132,7 +115,7 @@ def test_no_es_pot_denunciar_el_propi_mitjà(world):
 def test_source_user_exigeix_denunciant_o_anonimitzacio(world):
     _fails(lambda: sql("INSERT INTO moderation.media_reports (refuge_id, media_key, reporter_uid, reason, source) "
                        "VALUES (%s, %s, NULL, 'hate_speech', 'user')", [world[0].pk, KEY]))
-    make_report(world[0], KEY, None, 'child_sexual_abuse', anonymized_at=T0, legal_hold=True)       # anonimitzada
+    make_report(world[0], KEY, None, 'child_sexual_abuse', anonymized_at=T0, legal_hold=True)
 
 
 def test_source_automatic_no_pot_tenir_denunciant(world):
@@ -145,14 +128,12 @@ def test_anonymized_at_nomes_amb_legal_hold(world):
     _fails(lambda: make_report(world[0], KEY, None, 'hate_speech', anonymized_at=T0, legal_hold=False))
 
 
-# ---------- UNIQUE ----------
-
 def test_una_denuncia_per_refugi_mitja_i_denunciant(world):
     make_report(world[0], KEY, 'u2', 'hate_speech')
     _fails(lambda: make_report(world[0], KEY, 'u2', 'animal_cruelty'))
-    make_report(world[0], KEY, 'u3', 'hate_speech')                                  # un altre denunciant
-    make_report(world[0], 'refugis-lliures/x/m2.webp', 'u2', 'hate_speech')          # un altre mitjà
-    make_report(world[1], KEY, 'u2', 'hate_speech')                                  # un altre refugi
+    make_report(world[0], KEY, 'u3', 'hate_speech')
+    make_report(world[0], 'refugis-lliures/x/m2.webp', 'u2', 'hate_speech')
+    make_report(world[1], KEY, 'u2', 'hate_speech')
 
 
 def test_el_conflicte_es_un_integrity_error_amb_el_nom_de_la_restriccio(world):
@@ -170,7 +151,6 @@ def test_una_denuncia_automatica_per_mitja(world):
 
 
 def test_una_automatica_amb_refuge_null_tambe_es_unica(world):
-    """`NULLS NOT DISTINCT`: l'avatar (sense refugi) només té una automàtica pendent per mitjà."""
     sql("INSERT INTO moderation.media_reports (refuge_id, media_key, reason, source, legal_hold) "
         "VALUES (NULL, 'moderation-hold/av', 'child_sexual_abuse', 'automatic', true)")
     _fails(lambda: sql("INSERT INTO moderation.media_reports (refuge_id, media_key, reason, source, legal_hold) "
@@ -178,13 +158,10 @@ def test_una_automatica_amb_refuge_null_tambe_es_unica(world):
 
 
 def test_dues_denuncies_anonimitzades_del_mateix_mitja_conviuen(world):
-    """Les desvinculades (`reporter_uid IS NULL`, `source='user'`) queden fora de les dues restriccions."""
     make_report(world[0], KEY, None, 'child_sexual_abuse', anonymized_at=T0, legal_hold=True)
     make_report(world[0], KEY, None, 'child_sexual_abuse', anonymized_at=T0, legal_hold=True)
     assert count_reports() == 2
 
-
-# ---------- ON DELETE de la BD (rol app amb el seu context) ----------
 
 def test_esborrar_el_refugi_cascadeja_les_denuncies_no_legal_hold(world):
     r = world[0]
@@ -224,8 +201,6 @@ def test_esborrar_l_admin_que_va_resoldre_deixa_resolved_by_null(world):
     assert row['status'] == 'resolved' and row['resolved_by'] is None and row['statement'] == 'motiu'
 
 
-# ---------- avisos ----------
-
 @pytest.mark.parametrize('type_', NOTICE_TYPES)
 def test_tots_els_tipus_d_avis(world, type_):
     make_notice('u1', type_)
@@ -244,8 +219,6 @@ def test_avis_amb_strikes_negatius(world):
     make_notice('u1', 'strike', strikes=0)
 
 
-# ---------- llista de hashes ----------
-
 def test_hash_valid_i_invalids(world):
     make_hash(sha256='a' * 64)
     make_hash(phash=-1)
@@ -253,19 +226,19 @@ def test_hash_valid_i_invalids(world):
     from apps.moderation.tests.helpers import as_owner
     with as_owner():
         _fails(lambda: sql("INSERT INTO moderation.moderation_hash_blocklist (sha256, source) VALUES (%s, 'x')",
-                           ['A' * 64]))                                            # en majúscules: el CHECK és minúscula
+                           ['A' * 64]))
         _fails(lambda: sql("INSERT INTO moderation.moderation_hash_blocklist (sha256, source) VALUES (%s, 'x')",
                            ['a' * 63]))
-        _fails(lambda: sql("INSERT INTO moderation.moderation_hash_blocklist (source) VALUES ('x')"))   # cap hash
+        _fails(lambda: sql("INSERT INTO moderation.moderation_hash_blocklist (source) VALUES ('x')"))
         _fails(lambda: sql("INSERT INTO moderation.moderation_hash_blocklist (sha256, category, source) "
                            "VALUES (%s, 'terror', 'x')", ['c' * 64]))
         _fails(lambda: sql("INSERT INTO moderation.moderation_hash_blocklist (sha256, source) VALUES (%s, 'x')",
-                           ['a' * 64]))                                            # sha256 repetit
+                           ['a' * 64]))
 
 
 def test_dues_entrades_nomes_amb_phash_poden_coincidir(world):
     make_hash(phash=7)
-    make_hash(phash=7)                                                              # sense UNIQUE sobre phash (§2.22)
+    make_hash(phash=7)
 
 
 def test_app_no_pot_llegir_ni_escriure_la_llista_de_hashes(world):

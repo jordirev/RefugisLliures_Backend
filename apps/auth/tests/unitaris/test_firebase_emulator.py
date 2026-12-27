@@ -1,4 +1,3 @@
-"""Suport del Firebase Auth Emulator a `apps/auth/firebase_config.py` (e2e sense credencials reals)."""
 from unittest.mock import patch, MagicMock
 
 import firebase_admin
@@ -35,7 +34,7 @@ def _init_args(mock_init):
 def test_amb_emulador_no_cal_service_account(entorn_net, ci):
     entorn_net.setenv('FIREBASE_AUTH_EMULATOR_HOST', 'localhost:9099')
     if ci:
-        entorn_net.setenv('CI', ci)   # GitHub Actions: abans exigia FIREBASE_SERVICE_ACCOUNT_KEY
+        entorn_net.setenv('CI', ci)
     with patch('firebase_admin.initialize_app') as mock_init, \
             patch.object(credentials, 'Certificate', side_effect=AssertionError('no hauria de carregar cap service account')):
         firebase_config.initialize_firebase()
@@ -89,7 +88,6 @@ def test_emulador_buit_es_tracta_com_no_definit(entorn_net):
 
 
 def test_inicialitza_amb_el_json_de_firebase_service_account_key(entorn_net, settings):
-    """Mateix camí a dev, producció i CI: la clau ve de `settings` (entorn real o `env/.env.<entorn>`)."""
     settings.FIREBASE_SERVICE_ACCOUNT_KEY = '{"type": "service_account", "project_id": "proj-x"}'
     with patch.object(credentials, 'Certificate') as cert, patch('firebase_admin.initialize_app') as mock_init:
         firebase_config.initialize_firebase()

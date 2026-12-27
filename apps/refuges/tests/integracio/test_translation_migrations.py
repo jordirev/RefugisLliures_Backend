@@ -1,4 +1,3 @@
-"""Migracions que afegeixen traduccions, i els seus hashes, als refugis que ja són a la BD (rol `migrator`)."""
 import importlib
 import json
 from types import SimpleNamespace
@@ -17,7 +16,6 @@ OLD = {'ca': 'Cabana', 'es': 'Cabaña', 'en': 'Hut'}
 @pytest.fixture(params=[('0005_basque_descriptions', ['eu']), ('0010_galician_aranese_portuguese', ['gl', 'oc', 'pt'])],
                 ids=['0005', '0010'])
 def step(request, wipe_catalog, tmp_path, monkeypatch):
-    """Carrega els refugis A i B sense les traduccions; `step.migrate()` aplica la migració amb el catàleg que les porta."""
     name, codes = request.param
     migration = importlib.import_module(f'apps.refuges.migrations.{name}')
     records = [record(name, lat=lat, description=f'Cabane {name}', description_translations=OLD)
@@ -38,7 +36,7 @@ def column(db, name):
 
 def test_afegeix_les_traduccions_i_conserva_la_resta(step, wipe_catalog):
     step.migrate()
-    step.migrate()                                                  # repetir-la dona el mateix
+    step.migrate()
     assert column(wipe_catalog, 'description_translations') == {'A': step.texts('A'), 'B': step.texts('B')}
 
 
@@ -51,7 +49,6 @@ def test_una_descripcio_editada_no_rep_les_traduccions_del_text_antic(step, wipe
 
 @pytest.mark.parametrize('step', [('0010_galician_aranese_portuguese', ['gl', 'oc', 'pt'])], indirect=True, ids=['0010'])
 def test_els_hashes_de_les_migracions_son_els_del_codi(step, wipe_catalog):
-    """`md5` de PostgreSQL i `text_hash` han de coincidir: si no, cap traducció no es serviria."""
     with wipe_catalog.cursor() as cur:
         cur.execute("UPDATE refuges.refuges SET description_translation_hashes = '{}'")
         cur.execute("UPDATE refuges.refuges SET description = 'Editat', description_translations = '{}' WHERE name = 'A'")

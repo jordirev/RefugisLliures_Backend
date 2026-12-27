@@ -1,18 +1,3 @@
-"""
-Comanda `python manage.py purge_upload_intents` (chunk 7; §2.19, §8.3: retenció d'1 dia, purga horària).
-
-Contracte:
-- Comanda a `apps/uploads/management/commands/purge_upload_intents.py`; delega en
-  `apps.uploads.services.purge_expired_intents(batch_size=1000) -> int` (intents esborrats), que s'executa amb
-  `system_context()` propi (no hi ha usuari: es pot cridar sense cap context de RLS).
-- Esborra els intents amb `expire_at < now()` (qualsevol estat) en lots de 1.000 (`DELETE … = ANY(ARRAY(SELECT … LIMIT
-  1000))`), fins que no en queda cap; conserva els no caducats.
-- Esborra d'R2 el fitxer de `quarantine/` de cada intent abans del COMMIT del lot (que no existeixi no és un error). Si
-  R2 falla, el lot es conserva per a la propera execució.
-- Sortida: «Intents de pujada purgats: N».
-- Si falla: `CommandError` (codi de sortida != 0, com D28) amb un missatge fix (sense el text de l'excepció), traça al log.
-- No toca cap altre fitxer d'R2 ni cap altra taula. Sense res a purgar no li calen les variables `R2_*`.
-"""
 from datetime import timedelta
 from io import StringIO
 from unittest import mock
@@ -79,12 +64,11 @@ def test_esborra_per_lots_de_1000(world):
         out = run()
     assert 'Intents de pujada purgats: 2500' in out
     deletes = [x['sql'] for x in q.captured_queries if x['sql'].lstrip().upper().startswith('DELETE')]
-    assert 3 <= len(deletes) <= 4, len(deletes)                                   # 1000 + 1000 + 500 (+ un lot buit)
+    assert 3 <= len(deletes) <= 4, len(deletes)
     assert intent_ids() == [keep]
 
 
 def test_el_lot_es_respecta_amb_qualsevol_pla(world):
-    """Amb un *nested loop* (el tria si la taula té estadístiques de buida), `IN (... LIMIT n)` no limita."""
     from apps.uploads import services
     for i in range(5):
         make_intent('u1', 'avatar', **EXPIRED)
@@ -97,7 +81,6 @@ def test_el_lot_es_respecta_amb_qualsevol_pla(world):
 
 
 def test_funciona_sense_context_de_rls(world):
-    """És un job: no hi ha petició ni hook; ha de posar el seu `system_context()` (si no, la RLS no deixaria esborrar)."""
     make_intent('u1', 'avatar', **EXPIRED)
     with connection.cursor() as cur:
         cur.execute("SELECT current_setting('app.is_system', true)")
@@ -110,7 +93,7 @@ def test_esborra_el_fitxer_de_quarantine_i_res_mes(world, r2store):
     e = make_experience(r, 'u1')
     old = [make_intent('u1', 'experience', refuge=r, experience_id=e, **EXPIRED),
            make_intent('u1', 'avatar', status='confirmed', result_key='users-avatars/u1/a.webp', **EXPIRED)]
-    make_intent('u2', 'avatar', **EXPIRED)                                       # no va arribar a pujar res
+    make_intent('u2', 'avatar', **EXPIRED)
     fresh = make_intent('u1', 'avatar')
     for upload_id in (*old, fresh):
         r2store.put_quarantine(upload_id, b'x')
@@ -157,7 +140,7 @@ def test_sense_variables_d_r2_no_esborra_cap_fila(world):
             run()
         assert intent_ids() == [old]
         sql('DELETE FROM moderation.upload_intents')
-        assert 'purgats: 0' in run()                                             # res a purgar: no cal R2
+        assert 'purgats: 0' in run()
 
 
 def test_surt_amb_error_si_falla(world, caplog):
@@ -167,7 +150,7 @@ def test_surt_amb_error_si_falla(world, caplog):
         with pytest.raises(CommandError) as err:
             run()
     assert 'secret' not in str(err.value)
-    assert any(r.exc_info for r in caplog.records)                               # la traça va al log
+    assert any(r.exc_info for r in caplog.records)
 
 
 def test_surt_amb_error_si_la_bd_falla_de_debo(world):

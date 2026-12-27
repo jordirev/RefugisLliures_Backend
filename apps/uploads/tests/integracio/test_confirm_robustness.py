@@ -1,7 +1,3 @@
-"""
-Confirmació de pujades quan alguna cosa falla a mig camí: R2 sense xarxa, petició que no arriba al COMMIT, coincidència
-amb la llista de hashes dins d'un lot, error de SQL a la moderació, lot que no hi cap en el temps i dos avatars alhora.
-"""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -31,8 +27,6 @@ def is_blocked():
     return sql("SELECT is_blocked FROM users.users WHERE uid = 'u1'")[0][0]
 
 
-# ---------- R2 sense xarxa en netejar ----------
-
 def test_error_de_xarxa_esborrant_quarantine_no_falla_ni_duplica_la_foto(client, world, r2store):
     network_error = EndpointConnectionError(endpoint_url='https://r2.test')
     r2store.client.delete_object.side_effect = r2store.client.delete_objects.side_effect = network_error
@@ -43,10 +37,7 @@ def test_error_de_xarxa_esborrant_quarantine_no_falla_ni_duplica_la_foto(client,
     assert confirm(client, [upload_id]).json() == first.json() and len(refuge_media_rows()) == 1
 
 
-# ---------- petició que no arriba al COMMIT ----------
-
 def confirm_and_abort(services, upload_ids):
-    """La petició mor (timeout del worker) després de processar els fitxers i abans del COMMIT."""
     with TestCase.captureOnCommitCallbacks(execute=True):
         with pytest.raises(TimeoutError):
             with rls_context(uid='u1'):
@@ -79,10 +70,7 @@ def test_un_bloqueig_avortat_es_torna_a_detectar(client, world, r2store, service
     assert is_blocked() is True and r2store.keys('quarantine/') == []
 
 
-# ---------- evidència ----------
-
 def test_l_evidencia_son_els_bytes_que_han_coincidit(client, world, r2store, moderation):
-    """La URL PUT encara és vàlida: el client pot substituir l'objecte de `quarantine/` mentre es processa."""
     upload_id = new_png(client, r2store, world)
     matched = r2store.store[f'quarantine/{upload_id}']
 
@@ -104,7 +92,6 @@ def test_si_no_es_pot_desar_l_evidencia_l_original_es_conserva(client, world, r2
 
 
 def test_si_no_es_pot_bloquejar_l_usuari_no_es_perd_res_i_es_torna_a_detectar(client, world, r2store, moderation):
-    """La vista respon 500 però la transacció fa COMMIT: l'original no es pot haver programat per esborrar."""
     moderation.check.return_value = BLOCK
     upload_id = new_png(client, r2store, world)
     with patch('apps.uploads.services.account_services.set_blocked', side_effect=DatabaseError('x')):
@@ -113,8 +100,6 @@ def test_si_no_es_pot_bloquejar_l_usuari_no_es_perd_res_i_es_torna_a_detectar(cl
     assert_failed(confirm(client, [upload_id]), upload_id, 'moderation_blocked')
     assert is_blocked() is True
 
-
-# ---------- lot amb una coincidència ----------
 
 def test_despres_d_una_coincidencia_no_es_publica_la_resta_del_lot(client, world, r2store, moderation):
     before, bad, after = [new_png(client, r2store, world, (80 + i, 60)) for i in range(3)]
@@ -133,15 +118,13 @@ def test_un_bloqueig_antic_no_atura_el_lot_d_un_usuari_desbloquejat(client, worl
     assert body['failed'] == [{'upload_id': old, 'reason': 'moderation_blocked'}] and len(body['uploaded']) == 1
 
 
-# ---------- errors per fitxer ----------
-
 def test_un_error_de_sql_a_la_moderacio_nomes_fa_fallar_aquell_fitxer(client, world, r2store, moderation):
     bad, good = new_png(client, r2store, world), new_png(client, r2store, world, (90, 60))
 
     def check(**_hashes):
         if moderation.check.call_count == 1:
             with connection.cursor() as cursor:
-                cursor.execute('SELECT 1 / 0')                      # avorta la transacció de debò
+                cursor.execute('SELECT 1 / 0')
         return PASS
 
     moderation.check.side_effect = check
@@ -159,11 +142,8 @@ def test_una_data_exif_impossible_no_impedeix_publicar(client, world, r2store):
     assert body['failed'] == [] and body['uploaded'][0]['taken_at'] is None
 
 
-# ---------- temps màxim d'una confirmació ----------
-
 @pytest.fixture
 def clock(monkeypatch, services):
-    """Rellotge de la confirmació: `clock.now` només avança si el test ho diu."""
     clock = SimpleNamespace(now=1000.0)
     monkeypatch.setattr(services, 'time', SimpleNamespace(monotonic=lambda: clock.now))
     return clock
@@ -174,7 +154,7 @@ def test_els_fitxers_que_no_hi_caben_queden_pendents_i_es_poden_tornar_a_confirm
     ids = [new_png(client, r2store, world, (80 + i, 60)) for i in range(4)]
 
     def slow(**_hashes):
-        clock.now += services.CONFIRM_START_SECONDS * 0.6           # el segon fitxer ja se'n passa
+        clock.now += services.CONFIRM_START_SECONDS * 0.6
         return PASS
 
     moderation.check.side_effect = slow
@@ -185,7 +165,7 @@ def test_els_fitxers_que_no_hi_caben_queden_pendents_i_es_poden_tornar_a_confirm
     assert [intent_row(pk)['status'] for pk in ids] == ['confirmed', 'confirmed', 'pending', 'pending']
     assert r2store.keys('quarantine/') == sorted(f'quarantine/{pk}' for pk in ids[2:])
 
-    second = confirm(client, ids).json()                            # els ja confirmats no gasten temps
+    second = confirm(client, ids).json()
     assert second['failed'] == [] and len(second['uploaded']) == 4 and len(refuge_media_rows()) == 4
 
 
@@ -216,10 +196,7 @@ def test_un_fitxer_i_el_limit_d_inici_caben_als_30_s_de_gunicorn(services):
     assert services.CONFIRM_START_SECONDS + FFMPEG_TIMEOUT_SECONDS <= 20
 
 
-# ---------- dos avatars alhora ----------
-
 def test_l_avatar_que_s_esborra_es_el_que_es_substitueix_de_debo(client, world, r2store):
-    """Una altra petició canvia l'avatar mentre aquesta puja el seu: el fitxer d'aquella no pot quedar orfe."""
     make_avatar('u1', key='users-avatars/u1/a.webp')
     upload_id = create_intent(client, r2store, make_png(), 'avatar', content_type='image/png')
     put_object = r2store.client.put_object.side_effect

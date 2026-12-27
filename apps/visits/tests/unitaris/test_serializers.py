@@ -1,15 +1,3 @@
-"""
-Serializers de `apps/visits/serializers.py` (chunk 4, §2.11, §5.2).
-
-Contracte:
-- `CreateRefugeVisitSerializer` i `UpdateRefugeVisitSerializer` (mateixos noms que els de Firestore): un sol camp
-  `num_visitors`, enter obligatori, `min_value=1` i **`max_value`** (§2.11: «afegir `max_value` al serializer per
-  evitar valors absurds»; D27: `max_value = 100`; s'accepta 100 i es rebutja 101).
-- `RefugeVisitListSerializer` (sortida): rep un objecte amb els atributs `date` (`datetime.date`), `refuge_id`
-  (`UUID`), `total_visitors`, `is_visitor`, `num_visitors` (els del `VisitSummary` que retornen selectors/services) i
-  emet exactament `{date: 'YYYY-MM-DD', refuge_id: '<uuid>', total_visitors, is_visitor, num_visitors}`. **No** calcula
-  res del context i **mai** exposa participants (cap camp `visitors` ni `uid`).
-"""
 import uuid
 from datetime import date
 from types import SimpleNamespace
@@ -82,7 +70,6 @@ class TestOutput:
         assert 'visitors' not in data and 'secret-uid' not in str(data)
 
     def test_no_depen_del_context_d_usuari(self):
-        """`is_visitor`/`num_visitors` ja venen calculats de la consulta (respecte a l'usuari del token)."""
         data = _ser().RefugeVisitListSerializer(_obj(is_visitor=True, num_visitors=4),
                                                 context={'user_uid': 'un-altre'}).data
         assert data['is_visitor'] is True and data['num_visitors'] == 4

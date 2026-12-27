@@ -1,9 +1,3 @@
-"""
-Esborrat d'usuari / experiència / refugi i intents de pujada (chunk 7; §8.4, §8.5): les FK `ON DELETE CASCADE` de
-`upload_intents` (`user_uid`, `refuge_id`, `experience_id`) esborren els intents. Sense la fila, `purge_upload_intents`
-ja no troba el fitxer de `quarantine/`: l'esborren `delete_user` (D42) i `delete_experience`; per a un refugi, el
-lifecycle d'R2 (TECH_DEBT PR5). Els mitjans ja publicats segueixen el seu propi camí (D22).
-"""
 import pytest
 from botocore.exceptions import EndpointConnectionError
 
@@ -23,16 +17,15 @@ def test_delete_user_cascadeja_els_seus_intents_de_qualsevol_estat(client, world
             make_intent('u1', 'avatar', status='confirmed', result_key='k/a.webp'),
             make_intent('u1', 'avatar', status='failed', failure_reason='too_large')]
     keep = make_intent('u2', 'refuge', refuge=r)
-    for upload_id in (*mine, keep):                           # el confirmat: tornat a pujar amb la mateixa URL
+    for upload_id in (*mine, keep):
         r2store.put_quarantine(upload_id, b'x')
     resp = api_delete(client, '/api/users/u1/', user_claims('u1'))
     assert resp.status_code == 204, resp.content
     assert intent_ids() == [keep]
-    assert r2store.keys() == [f'quarantine/{keep}']                    # D42/RGPD: els originals s'esborren amb l'usuari
+    assert r2store.keys() == [f'quarantine/{keep}']
 
 
 def test_delete_user_si_firebase_falla_500_i_els_intents_ja_no_hi_son(client, world, firebase_accounts):
-    """D42: Firebase va després del commit; les dades ja són fora encara que el compte quedi."""
     make_intent('u1', 'avatar')
     firebase_accounts.delete_user.side_effect = RuntimeError('firebase caigut')
     assert api_delete(client, '/api/users/u1/', user_claims('u1')).status_code == 500
@@ -53,7 +46,7 @@ def test_delete_experiencia_cascadeja_nomes_els_intents_d_aquella_experiencia(cl
         r2store.put_quarantine(upload_id, b'x')
     assert api_delete(client, f'/api/experiences/{e1}/', user_claims('u1')).status_code == 200
     assert sorted(intent_ids()) == sorted(keep)
-    assert r2store.keys() == sorted(f'quarantine/{pk}' for pk in (evidence, *keep))   # potser és l'única còpia
+    assert r2store.keys() == sorted(f'quarantine/{pk}' for pk in (evidence, *keep))
 
 
 def test_delete_experiencia_sense_r2_per_a_quarantine_s_esborra_igualment(client, world, r2store):

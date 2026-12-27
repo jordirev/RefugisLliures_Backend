@@ -1,4 +1,3 @@
-"""Carreres deterministes amb dues connexions de debò (dades compromeses; sense cap `sleep` fix)."""
 import threading
 import time
 
@@ -9,11 +8,6 @@ _BLOCKED_SQL = ('SELECT l.locktype FROM pg_locks l WHERE NOT l.granted '
 
 
 def start_blocked(connection, job, timeout=4):
-    """
-    Arrenca `job()` en un altre fil i torna quan la transacció oberta de `connection` ja el fa esperar (menys que el
-    `lock_timeout` de 5 s del rol `app`). Retorna `(tipus de bloqueig | None, finish)`; `finish()` s'ha de cridar un cop
-    acabada la transacció i dóna `('ok', valor)` o `('err', excepció)`.
-    """
     result = []
 
     def worker():

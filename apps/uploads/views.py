@@ -1,14 +1,3 @@
-"""
-Vistes d'`uploads`: pujada directa de mitjans (intents amb URL PUT prefirmada + confirmació).
-
-POST /api/media/upload-intents/            IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed
-POST /api/media/upload-intents/confirm/    IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed
-
-Les vistes només validen l'entrada, criden els `services` i serialitzen. El context de RLS el fixa el hook de
-`apps/core/rls_hook.py`. Ordre de comprovacions: permisos -> validació del cos (400) -> existència (404) -> propietat (403).
-Els intents viuen a PostgreSQL (`moderation.upload_intents`); les rutes (`media_upload_intents`,
-`media_upload_intents_confirm`) s'afegeixen des de `apps/uploads/urls.py` perquè comparteixen prefix amb les denúncies.
-"""
 import json
 import logging
 
@@ -34,7 +23,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_UPLOAD_INTENT_RESPONSE,
 )
 from apps.core import rate_limit
-from apps.core.errors import invalid_data, server_error
+from apps.core.errors import invalid_data, not_found, server_error
 
 from . import services
 from .serializers import (
@@ -56,7 +45,6 @@ TOO_MANY_PENDING_MESSAGE = (
 
 
 class UploadIntentsAPIView(APIView):
-    """Crea intents de pujada directa (URL PUT prefirmades a quarantine/)."""
     permission_classes = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
 
     @swagger_auto_schema(
@@ -107,7 +95,7 @@ class UploadIntentsAPIView(APIView):
                 external_source_url=data.get('external_source_url'),
             )
         except (services.RefugeNotFound, services.ExperienceNotFound) as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+            return not_found(str(exc))
         except services.NotOwner:
             return Response(coded_error('not_owner', NOT_OWNER_MESSAGE), status=status.HTTP_403_FORBIDDEN)
         except services.SourceNotAllowed:
@@ -123,7 +111,6 @@ class UploadIntentsAPIView(APIView):
 
 
 class UploadIntentsConfirmAPIView(APIView):
-    """Confirma i processa fitxers pujats a quarantine/."""
     permission_classes = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
 
     @swagger_auto_schema(

@@ -1,4 +1,3 @@
-"""Reformes: crear-les sense solapaments, editar-les, apuntar-s'hi, sortir-ne i qui veu l'enllaç del grup."""
 from datetime import timedelta
 
 import pytest
@@ -65,7 +64,6 @@ def guest(make_user):
 
 @pytest.fixture(scope='module')
 def shared_refuge(make_refuge):
-    """Refugi on cap test no deixa cap reforma."""
     return make_refuge()
 
 
@@ -82,7 +80,7 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded, admin):
         assert reader.get(f'{URL}{future}/').json() == expected
     active = ids(admin.get(URL).json())
     assert future in active and past not in active
-    assert admin.get(f'{URL}{past}/').status_code == 200                                  # acabada, però hi és
+    assert admin.get(f'{URL}{past}/').status_code == 200
     assert past in ids(of_refuge(admin, cim)) and past not in ids(of_refuge(admin, cim, active_only='true'))
 
 
@@ -130,7 +128,7 @@ def test_apuntar_se_sortir_i_ser_expulsat(creator, guest, make_user, shared_refu
     assert (response.status_code, response.json()) == (
         400, {'error': 'El creador no pot unir-se a la seva pròpia reforma'})
     assert join(guest, renovation).status_code == 200
-    assert join(other, renovation).json()['participants_uids'] == [guest.uid, other.uid]          # per ordre d'arribada
+    assert join(other, renovation).json()['participants_uids'] == [guest.uid, other.uid]
     response = join(guest, renovation)
     assert (response.status_code, response.json()) == (409, {'error': "L'usuari ja és participant d'aquesta reforma"})
 
@@ -138,7 +136,7 @@ def test_apuntar_se_sortir_i_ser_expulsat(creator, guest, make_user, shared_refu
         response = remove(client, renovation, uid)
         assert (response.status_code, response.json()) == (
             403, {'error': 'No tens permís per eliminar aquest participant'})
-    response = remove(guest, renovation, guest.uid)                                       # surt sol: pot tornar
+    response = remove(guest, renovation, guest.uid)
     assert response.status_code == 200
     assert response.json() == {**without_link(renovation), 'participants_uids': [other.uid]}
     not_there = (403, {'error': "L'usuari no és participant d'aquesta reforma"})
@@ -146,9 +144,9 @@ def test_apuntar_se_sortir_i_ser_expulsat(creator, guest, make_user, shared_refu
                         (creator, 'a%00b')):
         response = remove(client, renovation, uid)
         assert (response.status_code, response.json()) == not_there
-    assert join(guest, renovation).json()['participants_uids'] == [other.uid, guest.uid]      # no va quedar expulsat
+    assert join(guest, renovation).json()['participants_uids'] == [other.uid, guest.uid]
 
-    response = remove(creator, renovation, guest.uid)                                     # expulsat: no hi torna
+    response = remove(creator, renovation, guest.uid)
     assert (response.status_code, response.json()) == (200, {**renovation, 'participants_uids': [other.uid]})
     response = join(guest, renovation)
     assert (response.status_code, response.json()) == (
@@ -160,13 +158,13 @@ def test_apuntar_se_sortir_i_ser_expulsat(creator, guest, make_user, shared_refu
 
 def test_dues_reformes_no_es_poden_solapar(creator, guest, refuge, shared_refuge):
     middle = create(creator, refuge, 10, 12)
-    for start, end in ((12, 20), (5, 10), (11, 11), (1, 30), (10, 12)):                   # els extrems també compten
+    for start, end in ((12, 20), (5, 10), (11, 11), (1, 30), (10, 12)):
         response = guest.post(URL, body_for(refuge, start, end))
         assert response.status_code == 409
         assert response.json() == {'error': OVERLAP, 'overlapping_renovation': without_link(middle)}
-    before, after = create(guest, refuge, 0, 9), create(guest, refuge, 13, 13)            # avui i d'un sol dia
+    before, after = create(guest, refuge, 0, 9), create(guest, refuge, 13, 13)
     elsewhere = create(guest, shared_refuge, 10, 12)
-    assert ids(of_refuge(guest, refuge)) == [before['id'], middle['id'], after['id']]      # per data d'inici
+    assert ids(of_refuge(guest, refuge)) == [before['id'], middle['id'], after['id']]
 
     for fields, conflict in (({'fin_date': day(13)}, after), ({'ini_date': day(9)}, before),
                              ({'ini_date': day(13), 'fin_date': day(20)}, after)):
@@ -174,9 +172,9 @@ def test_dues_reformes_no_es_poden_solapar(creator, guest, refuge, shared_refuge
         assert (response.status_code, response.json()) == (
             409, {'error': OVERLAP, 'overlapping_renovation': without_link(conflict)})
     assert creator.get(one(middle)).json() == middle
-    moved = creator.patch(one(middle), {'ini_date': day(11), 'fin_date': day(11)})        # no xoca amb ella mateixa
+    moved = creator.patch(one(middle), {'ini_date': day(11), 'fin_date': day(11)})
     assert (moved.status_code, moved.json()['ini_date'], moved.json()['fin_date']) == (200, day(11), day(11))
-    assert create(guest, refuge, 12, 12)['ini_date'] == day(12)                           # el dia que ha quedat lliure
+    assert create(guest, refuge, 12, 12)['ini_date'] == day(12)
     assert guest.delete(one(after)).status_code == 204
     assert creator.patch(one(middle), {'ini_date': day(13), 'fin_date': day(13)}).status_code == 200
     assert guest.delete(one(elsewhere)).status_code == 204
@@ -185,7 +183,7 @@ def test_dues_reformes_no_es_poden_solapar(creator, guest, refuge, shared_refuge
 def test_nomes_les_vigents(creator, admin, refuge):
     today, future = create(creator, refuge, 0, 0), create(creator, refuge, 5, 6)
     active = creator.get(URL).json()
-    assert {today['id'], future['id']} <= set(ids(active))                              # la que acaba avui encara hi és
+    assert {today['id'], future['id']} <= set(ids(active))
     assert [renovation['ini_date'] for renovation in active] == sorted(r['ini_date'] for r in active)
     assert all(renovation['fin_date'] >= day(0) for renovation in active)
     for params in ({}, {'active_only': 'true'}, {'active_only': '1'}, {'active_only': 'false'}, {'active_only': 'x'}):
@@ -244,7 +242,7 @@ def test_en_editar_una_sola_data_es_compara_amb_la_desada(creator, editable):
 
 def test_nomes_el_creador_edita_i_esborra(creator, guest, admin, editable):
     assert join(guest, editable).status_code == 200
-    for client in (guest, admin):                                                         # ni participant ni admin
+    for client in (guest, admin):
         response = client.patch(one(editable), {'description': 'Meva'})
         assert (response.status_code, response.json()) == (403, {'error': 'Només el creador pot editar la reforma'})
         response = client.delete(one(editable))
@@ -288,7 +286,7 @@ def test_qui_no_pot_escriure_si_que_pot_llegir_i_esborrar(seeded, editable, shar
         assert client.get(path).status_code == 200
     for response in (client.delete(one(editable)), remove(client, editable, client.uid)):
         assert response.status_code == 403
-        assert set(response.json()) == {'error'}                       # no és seva o no hi és, però no pel bloqueig
+        assert set(response.json()) == {'error'}
 
 
 def test_metodes_no_permesos(creator, editable):

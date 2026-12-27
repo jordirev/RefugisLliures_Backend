@@ -1,9 +1,3 @@
-"""
-Ajustos de proxy de `settings.py`: `TRUST_PROXY_SSL_HEADER` (fiar-se de `X-Forwarded-Proto` darrere de Cloudflare
-Tunnel o Cloud Run) i `CSRF_TRUSTED_ORIGINS`. Per defecte, cap dels dos s'activa (en local tot continua igual).
-
-Cada cas importa `settings` en un subprocés amb un entorn controlat (valors inventats, cap credencial real).
-"""
 import json
 import os
 import subprocess

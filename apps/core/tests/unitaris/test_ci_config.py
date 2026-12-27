@@ -1,4 +1,3 @@
-"""Configuració de CI i tox (chunk 1): postgis, bootstrap, variables TEST_DATABASE_URL_* i branca `migration`."""
 import configparser
 import os
 import re
@@ -27,7 +26,7 @@ def workflow():
 def test_workflow_s_executa_tambe_a_la_branca_migration(workflow):
     on = workflow.get('on', workflow.get(True))
     assert 'migration' in on['push']['branches']
-    assert 'pull_request' in on and not (on['pull_request'] or {}).get('branches')      # també PR encadenades
+    assert 'pull_request' in on and not (on['pull_request'] or {}).get('branches')
     assert 'develop' in on['push']['branches'] and 'main' in on['push']['branches']
 
 
@@ -45,7 +44,6 @@ def test_workflow_instal_la_gdal_i_executa_el_bootstrap():
 
 @pytest.mark.parametrize('path', sorted((ROOT / '.github/workflows').glob('*.yml')), ids=lambda path: path.name)
 def test_les_accions_van_fixades_a_un_commit_i_el_token_es_de_lectura(path):
-    """Una etiqueta (`@v7`) es pot moure a un codi que llegiria els secrets del workflow."""
     text = path.read_text(encoding='utf-8')
     for line in re.findall(r'uses:.*', text):
         assert re.fullmatch(r'uses: [\w./-]+@[0-9a-f]{40}  # v\d+\.\d+\.\d+', line), line

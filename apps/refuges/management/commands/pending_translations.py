@@ -1,7 +1,3 @@
-"""
-Llista en JSON les descripcions que falta traduir (`apps/refuges/translations.py`): una per refugi, amb l'original, els
-idiomes pendents, el hash que han de portar les traduccions noves i les antigues, per si només ha canviat una frase.
-"""
 import json
 
 from django.core.management.base import BaseCommand

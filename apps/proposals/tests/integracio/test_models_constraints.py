@@ -1,8 +1,3 @@
-"""
-Restriccions de `proposals.refuge_proposals` (§2.18): cada `CHECK` (forma per acció, `refuge_id`, estat de revisió,
-claus del payload, `coord`, mida, longituds, enumeracions), les FK `SET NULL` i l'**ordre obligatori** en esborrar un
-refugi. Les files s'insereixen amb SQL pla (rol `app` + `system_context()`: els `CHECK` s'apliquen igualment).
-"""
 import secrets
 
 import pytest
@@ -22,20 +17,17 @@ def refuge(world):
 
 
 def violates(constraint, **kwargs):
-    """Falla si la inserció no viola exactament la restricció `constraint`."""
     with pytest.raises(IntegrityError) as info:
         make_proposal(**kwargs)
     assert getattr(info.value.__cause__.diag, 'constraint_name', None) == constraint, info.value
 
 
-# =================================== forma per acció ===================================
-
 @pytest.mark.parametrize('kwargs', [
-    dict(action='create', snapshot={'a': 1}),                                  # create no porta foto
+    dict(action='create', snapshot={'a': 1}),
     dict(action='create', payload=None),
     dict(action='create', payload=[1]),
-    dict(action='create', payload={'coord': {'lat': 1, 'long': 1}}),           # sense name
-    dict(action='create', payload={'name': 'x'}),                              # sense coord
+    dict(action='create', payload={'coord': {'lat': 1, 'long': 1}}),
+    dict(action='create', payload={'name': 'x'}),
     dict(action='create', payload={'name': 5, 'coord': {'lat': 1, 'long': 1}}),
     dict(action='create', payload={'name': '   ', 'coord': {'lat': 1, 'long': 1}}),
 ])
@@ -57,12 +49,10 @@ def test_shape_delete_no_porta_payload_i_exigeix_foto(refuge):
 
 def test_formes_valides(refuge):
     assert make_proposal('create')
-    assert make_proposal('update', refuge=refuge, payload={'altitude': None})      # null = «buida'l»
+    assert make_proposal('update', refuge=refuge, payload={'altitude': None})
     assert make_proposal('update', refuge=refuge, payload={'info_comp': {}})
     assert make_proposal('delete', refuge=refuge)
 
-
-# =================================== refuge_id ===================================
 
 def test_refuge_ref_create_pendent_sense_refugi(refuge):
     violates('refuge_proposals_refuge_ref_ck', action='create', refuge=refuge)
@@ -78,8 +68,6 @@ def test_refuge_ref_valid_quan_ja_no_es_pendent(refuge):
     assert make_proposal('delete', refuge=None, snapshot=snapshot_of(refuge), status='approved')
     assert make_proposal('create', refuge=refuge, status='approved')
 
-
-# =================================== revisió ===================================
 
 def test_review_pendent_no_pot_portar_dades_de_revisio(world):
     from apps.proposals.tests.helpers import at
@@ -101,18 +89,15 @@ def test_review_rebutjada_exigeix_data_i_el_motiu_es_opcional(world):
         sql("INSERT INTO proposals.refuge_proposals (action, status, payload, creator_uid) "
             "VALUES ('create', 'rejected', %s::jsonb, 'u1')", ['{"name": "x", "coord": {"lat": 1, "long": 1}}'])
     assert info.value.__cause__.diag.constraint_name == 'refuge_proposals_review_ck'
-    assert make_proposal(status='rejected')                                    # sense motiu
+    assert make_proposal(status='rejected')
     assert make_proposal(status='rejected', rejection_reason='no')
 
 
 def test_review_resolta_amb_revisor_nul_es_valida(world):
-    """Rebuig automàtic per esborrat del refugi i revisor eliminat (`SET NULL`)."""
     assert make_proposal(status='rejected', reviewer=None, rejection_reason='refuge has been deleted') is not None
     pid = make_proposal(status='approved')
     sql("UPDATE proposals.refuge_proposals SET reviewer_uid = NULL WHERE id = %s", [pid])
 
-
-# =================================== claus i valors del payload ===================================
 
 @pytest.mark.parametrize('extra', ['remarque', 'images_metadata', 'visitors', 'id', 'modified_at', 'foo'])
 def test_payload_nomes_admet_la_llista_blanca(world, extra):
@@ -129,10 +114,8 @@ def test_coord_ha_de_ser_objecte_amb_lat_i_long(refuge, coord):
     violates('refuge_proposals_payload_coord_ck', action='update', refuge=refuge, payload={'coord': coord})
 
 
-# =================================== mida i longituds ===================================
-
 def test_mida_maxima_del_payload_i_de_la_foto(refuge):
-    big = secrets.token_urlsafe(120_000)                                       # incompressible: > 64 KiB desat
+    big = secrets.token_urlsafe(120_000)
     violates('refuge_proposals_size_ck', payload=new_payload(description=big))
     violates('refuge_proposals_size_ck', action='update', refuge=refuge, payload={'description': 'x'},
              snapshot=snapshot_of(refuge, description=big))
@@ -160,8 +143,6 @@ def test_enumeracions(world, field, value):
     # PostgreSQL avalua els `CHECK` per ordre alfabètic: amb un `status` desconegut, `review_ck` salta abans que `status_ck`.
     assert info.value.__cause__.diag.constraint_name in (f'refuge_proposals_{field}_ck', 'refuge_proposals_review_ck')
 
-
-# =================================== FK i ordre d'esborrat ===================================
 
 def test_id_uuid_v7_de_la_bd(world):
     assert uuid7_ok(make_proposal())
@@ -192,7 +173,6 @@ def test_esborrar_un_refugi_amb_propostes_historiques_les_deixa_sense_refugi(ref
 
 
 def test_no_es_pot_esborrar_un_refugi_amb_una_proposta_pendent_ordre_obligatori(refuge):
-    """§2.18: el `SET NULL` violaria `refuge_ref_ck`; primer cal rebutjar les pendents."""
     make_proposal('update', refuge=refuge)
     with pytest.raises(IntegrityError):
         with as_owner():
@@ -210,8 +190,6 @@ def test_rebutjant_primer_les_pendents_es_pot_esborrar_el_refugi(refuge):
     assert row['refuge_id'] is None and row['status'] == 'rejected' and row['reviewer_uid'] is None
 
 
-# =================================== model Django ===================================
-
 def test_model_taula_i_camps(PM):
     m = PM.RefugeProposal
     assert m._meta.db_table == 'proposals"."refuge_proposals'
@@ -224,5 +202,5 @@ def test_model_crea_amb_defaults_de_la_bd(PM, world):
     with system_context():
         p = PM.RefugeProposal.objects.create(action='create', creator_id='u1',
                                              payload={'name': 'x', 'coord': {'lat': 1, 'long': 1}})
-        p.refresh_from_db()                                      # dins el context: fora, la RLS no deixaria veure-la
+        p.refresh_from_db()
     assert uuid7_ok(str(p.pk)) and p.status == 'pending' and p.created_at is not None

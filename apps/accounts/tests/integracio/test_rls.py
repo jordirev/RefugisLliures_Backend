@@ -1,9 +1,3 @@
-"""
-RLS del chunk 3 amb el rol `app` (§2.3, §2.4, §7.5): preferits i visitats (anonim, propi, alie, admin, sistema) i
-els fluxos d'escriptura (`ON CONFLICT`, `RETURNING`, moderacio dins `system_context()`).
-
-Un `INSERT` denegat per la RLS llança error; un `SELECT`/`DELETE` denegat afecta 0 files.
-"""
 import pytest
 from django.db import DatabaseError, connection, transaction
 
@@ -21,7 +15,6 @@ ADMIN = {'uid': 'adm', 'is_admin': True}
 SYSTEM = {'system': True}
 ALL_CTX = {'anon': ANON, 'own': OWN, 'other': OTHER, 'admin': ADMIN, 'system': SYSTEM}
 
-# Qui veu les files de `u1` (SELECT): preferits = propi o sistema; visitats = propi, admin o sistema (§2.3, §2.4).
 SEES = {
     FAV: {'anon': False, 'own': True, 'other': False, 'admin': False, 'system': True},
     VIS: {'anon': False, 'own': True, 'other': False, 'admin': True, 'system': True},
@@ -30,7 +23,7 @@ EXPECTED_ROWS = {
     FAV: {'anon': [], 'own': ['u1'], 'other': ['u2'], 'admin': [], 'system': ['u1', 'u2']},
     VIS: {'anon': [], 'own': ['u1'], 'other': ['u2'], 'admin': ['u1', 'u2'], 'system': ['u1', 'u2']},
 }
-WRITES = {'anon': False, 'own': True, 'other': False, 'admin': False, 'system': True}      # INSERT/DELETE de `u1`
+WRITES = {'anon': False, 'own': True, 'other': False, 'admin': False, 'system': True}
 
 
 @pytest.fixture
@@ -107,7 +100,6 @@ def test_delete_de_files_de_u1(world, kind, ctx):
 @pytest.mark.parametrize('kind', [FAV, VIS])
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_app_no_te_update(world, kind, ctx):
-    """§7.2: sense `UPDATE`, tret de `visited_on` als visitats (error de permisos, no 0 files)."""
     r1, _ = world
     add_list_row(kind, 'u1', r1)
     _denied(lambda: _run(ctx, f'UPDATE {TABLES[kind]} SET created_at = now()'))
@@ -126,12 +118,11 @@ def test_sense_context_tot_es_invisible(world, kind):
 
 @pytest.mark.parametrize('kind', [FAV, VIS])
 def test_on_conflict_do_nothing_amb_returning_sota_rls_per_al_propi(world, kind):
-    """§7.5 #8: el flux de `POST .../favorite-refuges/` amb el rol `app` (el dels visitats: `add_visited`)."""
     r1, _ = world
     stmt = (f'INSERT INTO {TABLES[kind]} (user_uid, refuge_id) VALUES (%s, %s) '
             'ON CONFLICT (user_uid, refuge_id) DO NOTHING RETURNING refuge_id')
     assert _run('own', stmt, ['u1', r1.pk]) == [(r1.pk,)]
-    assert _run('own', stmt, ['u1', r1.pk]) == []                      # idempotent
+    assert _run('own', stmt, ['u1', r1.pk]) == []
     assert len(list_rows(kind, 'u1')) == 1
 
 
@@ -145,8 +136,6 @@ def test_el_job_diari_insereix_visitats_de_molts_usuaris_amb_sistema(world):
     assert len(list_rows(VIS)) == 3
 
 
-# ---------- Cascades amb el rol app: l'usuari i el refugi s'esborren sense que la RLS talli la cascada ----------
-
 @pytest.mark.parametrize('kind', [FAV, VIS])
 def test_esborrar_l_usuari_amb_el_seu_context_cascadeja_les_seves_llistes(world, kind):
     r1, _ = world
@@ -158,8 +147,6 @@ def test_esborrar_l_usuari_amb_el_seu_context_cascadeja_les_seves_llistes(world,
     assert [r[0] for r in list_rows(kind)] == ['u2']
 
 
-# ---------- Moderacio dins system_context (D20) i trigger fn_users_guard ----------
-
 def test_un_usuari_no_pot_canviar_la_moderacio_pero_el_sistema_si(world):
     _denied(lambda: _run('own', 'UPDATE users.users SET moderation_strikes = 3 WHERE uid = %s', ['u1']))
     _denied(lambda: _run('own', "UPDATE users.users SET is_blocked = true, blocked_reason = 'strikes', "
@@ -170,7 +157,6 @@ def test_un_usuari_no_pot_canviar_la_moderacio_pero_el_sistema_si(world):
 
 
 def test_un_sistema_dins_d_un_context_d_usuari_no_deixa_privilegis_en_sortir(world):
-    """`system_context()` niat dins la peticio d'un usuari: en sortir, el guard torna a actuar."""
     with rls_context(uid='u2'):
         with system_context():
             with connection.cursor() as cur:

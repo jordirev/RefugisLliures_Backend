@@ -1,10 +1,3 @@
-"""
-Esquema físic de `proposals.0001` (chunk 8; docs/design/postgres-schema.md §2.18, §2.5-2.7, §6.3, §7.2).
-
-Taula `proposals.refuge_proposals` (PK UUID v7 de la BD, `jsonb`, 3 FK `SET NULL`, `CHECK`s, 5 índexs, RLS i grants
-`SELECT, INSERT, UPDATE`) i l'escriptura del catàleg (`refuges`, `refuge_amenities`, `refuge_links`) que el chunk 2
-va deixar només de lectura: grants `INSERT, UPDATE, DELETE` i polítiques `{ADM} OR {SYS}`.
-"""
 import re
 
 import pytest
@@ -39,8 +32,6 @@ def _checks(conn):
     return dict(fetch_all(conn, "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
                                 "WHERE contype = 'c' AND conrelid = %s::regclass", [TABLE]))
 
-
-# ---------- migració ----------
 
 def test_migracio_0001_aplicada_pel_migrator(migrator_db):
     assert fetch_one(migrator_db, "SELECT count(*) FROM django_migrations WHERE app = 'proposals' "
@@ -87,8 +78,6 @@ def test_taula_amb_rls_sense_force_i_propietat_del_migrator(migrator_db):
     assert row == (True, False, 'migrator')
 
 
-# ---------- columnes ----------
-
 def test_columnes(migrator_db):
     c = _columns(migrator_db)
     assert set(c) == {'id', 'refuge_id', 'action', 'status', 'payload', 'refuge_snapshot', 'comment', 'creator_uid',
@@ -116,8 +105,6 @@ def test_pk_uuid_a_id(migrator_db):
     assert row == (['id'],)
 
 
-# ---------- CHECK ----------
-
 @pytest.mark.parametrize('name', ['refuge_proposals_action_ck', 'refuge_proposals_status_ck',
                                   'refuge_proposals_shape_ck', 'refuge_proposals_refuge_ref_ck',
                                   'refuge_proposals_review_ck', 'refuge_proposals_payload_keys_ck',
@@ -143,8 +130,6 @@ ALLOWED = ['name', 'coord', 'altitude', 'places', 'info_comp', 'description', 'l
            'departement', 'condition']
 
 
-# ---------- FK ----------
-
 @pytest.mark.parametrize('column,target', [('refuge_id', 'refuges.refuges'), ('creator_uid', 'users.users'),
                                            ('reviewer_uid', 'users.users')])
 def test_fk_real_set_null_amb_el_nom_del_disseny(migrator_db, column, target):
@@ -155,32 +140,28 @@ def test_fk_real_set_null_amb_el_nom_del_disseny(migrator_db, column, target):
           FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = %s::regclass""", [TABLE])
     fk = [r for r in rows if r[3] == [column]]
     assert len(fk) == 1, f'falta la FK {column} (db_constraint=False + RunSQL, §6.3)'
-    assert (fk[0][1], fk[0][2]) == ('n', target)                      # ON DELETE SET NULL
+    assert (fk[0][1], fk[0][2]) == ('n', target)
     assert fk[0][0] == f'refuge_proposals_{column}_fk'
     assert len(rows) == 3
 
-
-# ---------- índexs ----------
 
 def test_indexs_del_disseny(migrator_db):
     idx = _indexes(migrator_db)
     by_cols = {}
     for cols, where in idx.values():
         by_cols.setdefault(cols, []).append(where)
-    assert any('pending' in w for w in by_cols.get('created_at DESC, id DESC', [])), idx          # cua de l'admin
+    assert any('pending' in w for w in by_cols.get('created_at DESC, id DESC', [])), idx
     assert 'status, created_at DESC, id DESC' in by_cols, idx
     assert 'creator_uid, created_at DESC, id DESC' in by_cols, idx
     assert 'refuge_id, status' in by_cols, idx
     assert any('reviewer_uid IS NOT NULL' in w for w in by_cols.get('reviewer_uid', [])), idx
 
 
-# ---------- RLS i grants ----------
-
 def test_politiques_rls_de_la_taula(migrator_db):
     rows = fetch_all(migrator_db, "SELECT policyname, cmd, roles::text FROM pg_policies "
                                   "WHERE schemaname = 'proposals' AND tablename = 'refuge_proposals'")
     assert {(r[0], r[1]) for r in rows} == {('proposals_select', 'SELECT'), ('proposals_insert', 'INSERT'),
-                                            ('proposals_update', 'UPDATE')}     # sense DELETE: l'historial no s'esborra
+                                            ('proposals_update', 'UPDATE')}
     assert all('app' in r[2] for r in rows)
 
 
@@ -188,8 +169,6 @@ def test_grants_d_app_select_insert_update(app_db):
     got = {p for p in PRIVS if fetch_one(app_db, f"SELECT has_table_privilege('app', %s, '{p}')", [TABLE])[0]}
     assert got == {'SELECT', 'INSERT', 'UPDATE'}
 
-
-# ---------- catàleg: escriptura que obre el chunk 8 ----------
 
 @pytest.mark.parametrize('table', CATALOG)
 def test_grants_del_cataleg_ara_inclouen_escriptura(app_db, table):
@@ -223,10 +202,7 @@ def test_les_politiques_d_escriptura_del_cataleg_exigeixen_admin_o_sistema(migra
         assert 'uid()' not in row[0], 'cap camí per a un usuari corrent'
 
 
-# ---------- reverse_sql ----------
-
 def test_reverse_sql_desfa_el_forward_i_es_pot_tornar_a_aplicar(migrator_db):
-    """`reverse_sql` s'executa sense errors, deixa el catàleg de només lectura i `FORWARD_SQL` es pot reaplicar (rollback)."""
     from importlib import import_module
 
     from django.db import transaction

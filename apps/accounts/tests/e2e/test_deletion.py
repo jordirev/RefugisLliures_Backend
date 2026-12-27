@@ -1,4 +1,3 @@
-"""Esborrar el compte: què desapareix, què queda anònim i què en veuen els altres."""
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -31,14 +30,13 @@ def photo(upload, client, target, **ids):
 
 
 def assert_gone(client, tokens):
-    """Ni compte de Firebase ni perfil, i amb el token que encara val no es pot tornar a crear."""
     path = f'/users/{client.uid}/'
     assert not tokens.exists(client.uid)
     response = client.get(path)
     assert (response.status_code, response.json()['code']) == (403, 'profile_required')
     response = client.post('/users/', {'username': 'Torno', 'birth_date': '1990-01-01'})
     assert (response.status_code, response.json()['code']) == (401, 'account_not_found')
-    assert client.delete(path).status_code == 204                         # repetir-ho no és cap error
+    assert client.delete(path).status_code == 204
 
 
 def test_esborrar_un_usuari_amb_contingut_a_tot_arreu(make_user, make_refuge, admin, anonymous, tokens, upload):
@@ -92,7 +90,6 @@ def test_esborrar_un_usuari_amb_contingut_a_tot_arreu(make_user, make_refuge, ad
 
     assert other.get(path).status_code == 404
     assert admin.get(path).status_code == 404
-    # On anava sol, la visita desapareix
     visits = other.get(f'/refuges/{refuge}/visits/').json()['result']
     assert [(item['date'], item['total_visitors']) for item in visits] == [(day(4), 1)]
     renovation, = other.get(f'/refuges/{refuge}/renovations/').json()
@@ -106,14 +103,13 @@ def test_esborrar_un_usuari_amb_contingut_a_tot_arreu(make_user, make_refuge, ad
 
     detail = admin.get(f'/refuges/{refuge}/').json()
     assert detail['visitors'] == []
-    assert detail['condition'] is None                                    # amb l'experiència se'n va el vot
+    assert detail['condition'] is None
     assert [item['key'] for item in detail['images_metadata']] == [others_photo]
     kept = next(item for item in admin.get('/refuges-proposals/', params={'refuge-id': refuge}).json()
                 if item['id'] == proposal)
     assert (kept['creator_uid'], kept['comment'], kept['status'], kept['payload']) == (
         'unknown', None, 'pending', {'places': 9})
 
-    # La foto que només ell havia denunciat continua oculta i algú se l'ha de mirar.
     assert make_user().get(f'/refuges/{refuge}/media/').json()['media'] == []
     pending_report, = [item for item in admin.get('/admin/media-reports/').json()['reports']
                        if item['media_key'] == others_photo]
@@ -139,7 +135,7 @@ def test_un_bloquejat_es_pot_esborrar_pero_no_tornar_net(make_user, refuge, admi
     offender, reporter = make_user(), make_user()
     photos = created(upload(offender, 'refuge', [make_image(size=(64, 48)) for _ in range(3)],
                             refuge_id=refuge))['uploaded']
-    for item in photos:                                                   # a la tercera infracció, bloquejat
+    for item in photos:
         report = created(reporter.post('/media/reports/', {
             'refuge_id': refuge, 'media_key': item['key'], 'reason': 'fraud_scam_spam'}))['id']
         created(admin.patch(f'/admin/media-reports/{report}/', {'action': 'remove_and_strike', 'statement': 'Prova'}))

@@ -1,4 +1,3 @@
-"""Purga per lots compartida pels jobs de retenció (`purge_audit_logs`, `purge_moderation`; §8.3)."""
 from typing import Sequence
 
 from django.db import connection

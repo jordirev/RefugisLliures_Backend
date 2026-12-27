@@ -16,12 +16,12 @@ logger = logging.getLogger(__name__)
 
 OPEN_ELEVATION_URL = 'https://api.open-elevation.com/api/v1/lookup'
 OPEN_METEO_URL = 'https://api.open-meteo.com/v1/elevation'
-DEADLINE_SECONDS = 2.5             # per proveïdor (5 s en total); la petició ocupa un worker mentre espera
-MAX_RESPONSE_BYTES = 64 * 1024     # la resposta normal són ~100 bytes
+DEADLINE_SECONDS = 2.5
+MAX_RESPONSE_BYTES = 64 * 1024
 
 
 class ElevationUnavailable(Exception):
-    """Cap proveïdor respon, o retornen una resposta que no es pot interpretar."""
+    pass
 
 
 def _fetch(request, opener) -> bytes:
@@ -56,11 +56,10 @@ def _open_meteo(lat: float, lng: float, opener) -> float:
     return _fetch_json(f'{OPEN_METEO_URL}?latitude={lat:.6f}&longitude={lng:.6f}', opener)['elevation'][0]
 
 
-PROVIDERS = (('Open-Elevation', _open_elevation), ('Open-Meteo', _open_meteo))      # per ordre de preferència
+PROVIDERS = (('Open-Elevation', _open_elevation), ('Open-Meteo', _open_meteo))
 
 
 def get_elevation(lat: float, lng: float, *, opener=urllib.request.urlopen) -> Optional[int]:
-    """Altitud en metres (arrodonida) o `None` si el proveïdor no en té; `ElevationUnavailable` si fallen tots."""
     error = None
     for name, provider in PROVIDERS:
         try:

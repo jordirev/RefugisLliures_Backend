@@ -1,7 +1,3 @@
-"""
-Helpers per als tests de mitjans: imatges reals generades en memòria (amb EXIF/GPS),
-vídeos generats amb ffmpeg i un R2MediaService real amb el client boto3 mockat.
-"""
 import io
 import os
 import subprocess
@@ -17,13 +13,12 @@ EXIF_IFD = 0x8769
 
 
 def make_jpeg_with_gps(size=(3000, 2000), orientation=6, color=(120, 30, 200)) -> bytes:
-    """JPEG amb càmera, orientació, data de presa i coordenades GPS a l'EXIF"""
     img = Image.new('RGB', size, color)
     exif = Image.Exif()
-    exif[0x010F] = 'Canon'          # Make
-    exif[0x0110] = 'EOS 5D'         # Model
-    exif[0x0131] = 'Firmware 1.0'   # Software
-    exif[0x0112] = orientation      # Orientation
+    exif[0x010F] = 'Canon'
+    exif[0x0110] = 'EOS 5D'
+    exif[0x0131] = 'Firmware 1.0'
+    exif[0x0112] = orientation
     exif[GPS_IFD] = {1: 'N', 2: (41.0, 23.0, 10.0), 3: 'E', 4: (2.0, 10.0, 5.0)}
     exif[EXIF_IFD] = {36867: '2024:07:15 10:20:30', 36881: '+02:00'}
     buf = io.BytesIO()
@@ -39,7 +34,6 @@ def make_png(size=(800, 600), alpha=False) -> bytes:
 
 
 def make_mp4(seconds=1, with_metadata=True, size='320x240') -> bytes:
-    """Vídeo MP4 curt generat amb el ffmpeg d'imageio-ffmpeg (amb metadades de localització)"""
     import imageio_ffmpeg
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     with tempfile.TemporaryDirectory() as tmp:
@@ -67,10 +61,6 @@ def ffmpeg_metadata_dump(data: bytes, ext='.mp4') -> str:
 
 
 def fake_r2_service(base_path='refugis-lliures', objects=None) -> R2MediaService:
-    """
-    R2MediaService real (claus, URLs) amb el client boto3 mockat.
-    `objects` és un dict key -> bytes que simula el bucket.
-    """
     from botocore.exceptions import ClientError
 
     service = R2MediaService(base_path)

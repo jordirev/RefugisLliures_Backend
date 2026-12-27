@@ -1,9 +1,3 @@
-"""
-Escriptura de contingut de reformes (decisió del PO, 26/10; gotcha 15): `POST /renovations/`, `PATCH /renovations/{id}/`
-i unir-se (`POST /renovations/{id}/participants/`) exigeixen `IsNotBlocked` i `IsAgeConfirmed`, en aquest ordre i
-després d'`IsAuthenticated, HasProfile`. Els `GET` i els `DELETE` (esborrar la reforma pròpia, sortir-ne o expulsar
-algú) no: un usuari bloquejat o sense l'edat confirmada pot llegir i esborrar el que és seu.
-"""
 import pytest
 
 from apps.renovations.tests.helpers import (
@@ -19,7 +13,6 @@ AGE = 'age_not_confirmed'
 
 @pytest.fixture
 def scene(world):
-    """`u1` crea una reforma amb el participant `u2`; `blk` està bloquejat i `kid` no ha confirmat l'edat."""
     make_user('blk')
     sql("UPDATE users.users SET is_blocked = true, blocked_reason = 'strikes', blocked_at = now() WHERE uid = 'blk'")
     make_user('kid', age_confirmed_at=None, age_threshold=None)
@@ -28,7 +21,6 @@ def scene(world):
 
 
 def _writes(client, w, uid):
-    """Les tres escriptures de contingut, com a `uid` (el PATCH sobre una reforma pròpia de `uid`)."""
     mine = make_renovation(w.refuge2, uid, ini=day(30), fin=day(31))
     return [
         api_post(client, RENOVATIONS, user_claims(uid), new_body(w.refuge, ini_date=day(40).isoformat(),
@@ -43,7 +35,7 @@ def test_escriptura_de_contingut_denegada_a_bloquejats_i_menors_sense_confirmar(
     before = count_renovations()
     for resp in _writes(client, scene, uid):
         assert resp.status_code == 403 and resp.json()['error'] == code, resp.content
-    assert count_renovations() == before + 1                 # només la reforma pròpia creada pel helper
+    assert count_renovations() == before + 1
     assert participants_of(scene.rid) == ['u2']
 
 

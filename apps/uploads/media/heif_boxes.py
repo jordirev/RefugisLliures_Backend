@@ -6,7 +6,6 @@ graella, una superposició o un canal alfa poden donar 640x480 i obligar a desco
 """
 from typing import Dict, Iterator, List, Tuple
 
-# Les caixes d'una foto de mòbil en 200 rajoles ocupen uns 10 kB
 META_MAX_BYTES = 1024 * 1024
 
 
@@ -102,5 +101,5 @@ def decoded_pixels(data: bytes) -> int:
             raise ValueError("Element HEIF no admès")
         if not all(pixels.get(part) for part in [item, *parts]):
             raise ValueError("Element HEIF sense mida")
-        largest = max(largest, pixels[item], sum(pixels[tile] for tile in parts))    # es descodifiquen alhora
+        largest = max(largest, pixels[item], sum(pixels[tile] for tile in parts))
     return largest

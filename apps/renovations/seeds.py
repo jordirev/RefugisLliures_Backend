@@ -1,4 +1,3 @@
-"""Seed de `renovations`: una reforma futura amb participant i expulsat, i una d'acabada."""
 from apps.core.seeding import OF_SEED_REFUGE, seed_id, seed_uid
 from apps.renovations.models import Renovation, RenovationExpelled, RenovationGroupLink, RenovationParticipant
 

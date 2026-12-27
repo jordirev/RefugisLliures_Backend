@@ -1,15 +1,3 @@
-"""
-Errors 500 de les vistes de visites (CLAUDE.md gotcha 14): `{error: <missatge fix>, error_id}`, `error_id` al log amb la
-traça i cap text de l'excepcio a la resposta. Missatges (contracte):
-
-    GET  /refuges/{id}/visits/    «Error en obtenir les visites del refugi»      (`services.get_refuge_visits`)
-    GET  /users/{uid}/visits/     «Error en obtenir les visites de l'usuari»     (`services.get_user_visits`)
-    POST                          «Error en registrar la visita»                  (`services.create_visit`)
-    PATCH                         «Error en actualitzar la visita»                (`services.update_visit`)
-    DELETE                        «Error en esborrar el visitant de la visita»    (`services.remove_visitor`)
-
-Les vistes han de fer `from . import services` (es mocka `apps.visits.views.services.<funcio>`).
-"""
 import logging
 from unittest.mock import patch
 

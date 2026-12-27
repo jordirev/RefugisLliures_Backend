@@ -1,15 +1,3 @@
-"""
-Mitjans d'experiència dins `apps.refuges` (chunk 7; `refuges.0002`, §2.8, §5.2): una imatge d'experiència és una fila de
-`refuges.refuge_media` amb `experience_id` (substitueix `experiences.media_keys`), de manera que les lectures del
-refugi la mostren com qualsevol altre mitjà:
-
-- `GET /refuges/{id}/` (autenticat) i `GET /refuges/{id}/media/`: `images_metadata`/`media` inclouen els mitjans
-  d'experiència, amb `experience_id` = l'id de l'experiència (string UUID); els de fotos del refugi, `null`.
-- Mateixa regla de visibilitat per estat (visible per a tothom; la resta, autor i admin) i mateix ordre `(uploaded_at, key)`.
-- `GET /refuges/?type=…` (cerca amb filtres, autenticat): `images_metadata` també inclou els mitjans d'experiència.
-- `DELETE /refuges/{id}/media/{key}/` d'un mitjà d'experiència: l'autor o un admin; l'experiència es conserva.
-- Esborrar el refugi cascadeja experiències i mitjans.
-"""
 import pytest
 
 from apps.experiences.tests.helpers import make_exp_media, make_experience, sql

@@ -1,4 +1,3 @@
-"""Refugis preferits i visitats: dues llistes amb el mateix contracte."""
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -28,7 +27,6 @@ def ids(client, kind):
 
 @pytest.fixture(scope='module')
 def full(make_refuge):
-    """Refugi amb tots els camps que surten a les llistes."""
     return make_refuge(places=6, region='Seed', type='orri')
 
 
@@ -46,7 +44,7 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded):
     anna, llac = seeded('anna'), str(seed_id('llac'))
     results = {refuge['id']: refuge for refuge in anna.get(url(anna, 'favorite-refuges')).json()['results']}
     assert set(results) == {llac, str(seed_id('cim'))}
-    assert len(results[llac].pop('images_metadata') or []) <= 1                        # les fotos són d'altres seeds
+    assert len(results[llac].pop('images_metadata') or []) <= 1
     assert results[llac] == {'id': llac, 'name': seed_name('llac'), 'type': 'non gardé', 'region': 'Seed', 'places': 8,
                              'coord': {'lat': 30.0, 'long': -40.0}}
     visited = {r['id']: r['visited_on'] for r in anna.get(url(anna, 'visited-refuges')).json()['results']}
@@ -65,22 +63,21 @@ def test_afegir_i_treure(user, full, bare, kind, field):
                        'coord': detail['coord'], 'images_metadata': None}
     second = add(user, kind, bare).json()
     assert (second['id'], second['places'], second['region']) == (bare, None, None)
-    # El més recent, primer
     assert user.get(url(user, kind)).json() == {'count': 2, 'results': [second, summary]}
 
-    assert add(user, kind, full).status_code == 200      # repetir-ho no el mou ni duplica
-    assert add(user, kind, full.upper().replace('-', '')).json()['id'] == full         # és el mateix UUID
+    assert add(user, kind, full).status_code == 200
+    assert add(user, kind, full.upper().replace('-', '')).json()['id'] == full
     assert ids(user, kind) == [bare, full]
     own = user.get(f'/users/{user.uid}/').json()
     assert own[field] == [bare, full]
-    assert [own[other] for _, other in LISTS if other != field] == [[]]                # les llistes no es barregen
+    assert [own[other] for _, other in LISTS if other != field] == [[]]
 
-    for _ in range(2):                                                                 # treure'l també es pot repetir
+    for _ in range(2):
         response = user.delete(url(user, kind, full))
         assert (response.status_code, response.content) == (204, b'')
     assert ids(user, kind) == [bare]
     assert add(user, kind, full).status_code == 200
-    assert ids(user, kind) == [full, bare]                          # tornar-lo a afegir sí que el mou
+    assert ids(user, kind) == [full, bare]
 
 
 @pytest.mark.parametrize('kind', [kind for kind, _ in LISTS])
@@ -105,7 +102,7 @@ def test_la_llista_es_privada(me, admin, seeded, bare, kind):
         assert client.get(url(anna, kind)).status_code == 403
         assert client.post(url(anna, kind), {'refuge_id': bare}).status_code == 403
         assert client.delete(url(anna, kind, bare)).status_code == 403
-    for name in ('sense-edat', 'bloquejat'):                                           # aquí no cal edat ni estar net
+    for name in ('sense-edat', 'bloquejat'):
         client = seeded(name)
         assert client.get(url(client, kind)).status_code == 200
         assert add(client, kind, UNKNOWN).status_code == 404
@@ -113,7 +110,7 @@ def test_la_llista_es_privada(me, admin, seeded, bare, kind):
 
 
 def test_afegir_lo_alhora_no_el_duplica(user, bare):
-    ids(user, 'favorite-refuges')                                                      # ja té el token
+    ids(user, 'favorite-refuges')
     with ThreadPoolExecutor(3) as pool:
         codes = list(pool.map(lambda _: add(user, 'favorite-refuges', bare).status_code, range(3)))
     assert codes == [200, 200, 200]
@@ -132,7 +129,7 @@ def test_la_foto_es_la_darrera_visible(user, make_user, make_refuge, upload):
     response = reporter.post('/media/reports/', {'refuge_id': refuge, 'media_key': last['key'], 'reason': 'my_image'})
     assert response.json()['media_hidden'] is True
     result, = user.get(url(user, 'favorite-refuges')).json()['results']
-    assert [image['key'] for image in result['images_metadata']] == [first['key']]     # l'oculta no surt ni a l'autor
+    assert [image['key'] for image in result['images_metadata']] == [first['key']]
 
 
 def test_un_refugi_esborrat_desapareix_de_les_llistes(user, admin, make_refuge, bare):

@@ -1,8 +1,3 @@
-"""
-Health check de l'API (D43): comprova PostgreSQL i que Firebase Admin estigui inicialitzat.
-
-No fa cap crida de xarxa (ni a Firebase, ni a R2) ni toca cap cache; mai exposa el text d'una excepció.
-"""
 import logging
 
 import firebase_admin
@@ -24,7 +19,6 @@ logger = logging.getLogger(__name__)
 
 
 def _firebase_ok() -> bool:
-    """Firebase Admin inicialitzat (comprovació local, sense xarxa)."""
     try:
         firebase_admin.get_app()
         return True
@@ -34,7 +28,6 @@ def _firebase_ok() -> bool:
 
 
 class HealthCheckAPIView(APIView):
-    """GET: estat de salut de l'API (no requereix autenticació)."""
     permission_classes = [AllowAny]
 
     @swagger_auto_schema(

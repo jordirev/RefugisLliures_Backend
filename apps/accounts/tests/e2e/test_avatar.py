@@ -1,4 +1,3 @@
-"""Avatar: es puja amb un intent, el veu tothom i només el seu amo el treu."""
 import requests
 
 from apps.core.e2e.plugin import make_image
@@ -41,4 +40,4 @@ def test_posar_i_treure_l_avatar(user, make_user, admin, upload):
 
 def test_qui_no_pot_pujar_si_que_pot_treure_el_seu(seeded):
     for name in ('sense-edat', 'bloquejat'):
-        assert seeded(name).delete(f'/users/{seed_uid(name)}/avatar/').status_code == 404         # no en té cap
+        assert seeded(name).delete(f'/users/{seed_uid(name)}/avatar/').status_code == 404

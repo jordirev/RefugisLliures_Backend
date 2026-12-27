@@ -1,4 +1,3 @@
-"""Guarda de l'emulador de Firebase Auth: prohibit a producció (RENDER/PRODUCTION)."""
 from unittest.mock import patch
 
 import firebase_admin

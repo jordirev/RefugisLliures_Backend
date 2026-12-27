@@ -1,4 +1,3 @@
-"""`GET /api/refuges/elevation/`: la consulta al proveïdor la fa el servidor (RGPD), sense BD."""
 import io
 import json
 import threading
@@ -87,7 +86,6 @@ class TestElevationService:
         response.__enter__.return_value.read.assert_called_once_with(65536)
 
     def test_un_proveidor_que_no_acaba_de_respondre_es_talla(self, monkeypatch):
-        """Cada lectura arriba abans del timeout de xarxa, però la resposta no s'acaba mai."""
         monkeypatch.setattr(elevation, 'DEADLINE_SECONDS', 0.1)
         finished = threading.Event()
         response = MagicMock()

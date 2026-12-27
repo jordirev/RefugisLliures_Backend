@@ -1,16 +1,3 @@
-"""
-Vistes de `moderation`: denunciar un mitjà o un text, llistar i resoldre denúncies (admins) i avisos de l'usuari.
-
-POST  /api/media/reports/                        IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed
-POST  /api/text-reports/                         IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed
-GET   /api/admin/{media,text}-reports/           IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin
-PATCH /api/admin/{media,text}-reports/{id}/      IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin
-GET   /api/users/{uid}/moderation-notices/       IsAuthenticated + HasProfile + IsSameUser (només el mateix usuari, D41)
-
-Les vistes només validen l'entrada, criden `selectors.x(...)` / `services.x(...)` com a atributs de mòdul i serialitzen
-(el context de RLS el fixa el hook de `apps/core/rls_hook.py`). Ordre: permisos -> validació (400) -> existència (404) -> estat
-(403/409). Els 500 porten `{error, error_id}` (`server_error`), mai el text de l'excepció.
-"""
 import json
 import logging
 
@@ -34,7 +21,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_MEDIA_REPORT_REQUEST, EXAMPLE_MEDIA_REPORT_RESPONSE, EXAMPLE_MODERATION_NOTICES,
     EXAMPLE_TEXT_REPORT_REQUEST, EXAMPLE_TEXT_REPORT_RESPONSE)
 from apps.audit import services as audit
-from apps.core.errors import invalid_data, server_error
+from apps.core.errors import invalid_data, not_found, server_error
 from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 
 from . import selectors, services
@@ -59,10 +46,7 @@ def _uid(request):
     return getattr(request, 'user_uid', None) or getattr(getattr(request, 'user', None), 'uid', None)
 
 
-# ========== /api/media/reports/ ==========
-
 class MediaReportsAPIView(APIView):
-    """Denúncia d'un mitjà per part d'un usuari"""
     permission_classes = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
 
     @swagger_auto_schema(
@@ -102,9 +86,9 @@ class MediaReportsAPIView(APIView):
                 reporter_uid=_uid(request), refuge_id=data['refuge_id'], media_key=data['media_key'],
                 reason=data['reason'], details=data.get('details'))
         except services.RefugeNotFound:
-            return Response({'error': 'Refugi not found'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found('Refugi not found')
         except services.MediaNotFound:
-            return Response({'error': 'Media not found'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found('Media not found')
         except services.OwnMedia:
             return Response(coded_error('own_media', OWN_MESSAGE),
                             status=status.HTTP_403_FORBIDDEN)
@@ -116,10 +100,7 @@ class MediaReportsAPIView(APIView):
         return Response(result, status=status.HTTP_201_CREATED)
 
 
-# ========== /api/text-reports/ ==========
-
 class TextReportsAPIView(APIView):
-    """Denúncia del text d'una experiència, un dubte o una resposta"""
     permission_classes = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
 
     @swagger_auto_schema(
@@ -164,10 +145,7 @@ class TextReportsAPIView(APIView):
         return Response(result, status=status.HTTP_201_CREATED)
 
 
-# ========== /api/admin/media-reports/ i /api/admin/text-reports/ ==========
-
 class _AdminReportsAPIView(APIView):
-    """GET de les denúncies d'una cua, amb el filtre `status`; la consulta queda a l'auditoria."""
     permission_classes = [IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin]
     audit_target = None
 
@@ -189,7 +167,6 @@ class _AdminReportsAPIView(APIView):
 
 
 class AdminMediaReportsAPIView(_AdminReportsAPIView):
-    """Denúncies de mitjans per a moderadors"""
     audit_target = 'media_reports'
 
     def _reports(self, report_status):
@@ -221,7 +198,6 @@ class AdminMediaReportsAPIView(_AdminReportsAPIView):
 
 
 class AdminTextReportsAPIView(_AdminReportsAPIView):
-    """Denúncies de textos per a moderadors"""
     audit_target = 'text_reports'
 
     def _reports(self, report_status):
@@ -253,7 +229,6 @@ class AdminTextReportsAPIView(_AdminReportsAPIView):
 
 
 class _AdminReportDetailAPIView(APIView):
-    """PATCH que resol una denúncia amb `services.<resolver>`."""
     permission_classes = [IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin]
     resolver = None
 
@@ -266,7 +241,7 @@ class _AdminReportDetailAPIView(APIView):
                 report_id=report_id, action=serializer.validated_data['action'],
                 statement=serializer.validated_data['statement'], admin_uid=_uid(request))
         except services.ReportNotFound:
-            return Response({'error': 'Report not found'}, status=status.HTTP_404_NOT_FOUND)
+            return not_found('Report not found')
         except services.AlreadyResolved:
             return Response(coded_error('already_resolved', 'La denúncia ja està resolta'),
                             status=status.HTTP_409_CONFLICT)
@@ -280,7 +255,6 @@ class _AdminReportDetailAPIView(APIView):
 
 
 class AdminMediaReportDetailAPIView(_AdminReportDetailAPIView):
-    """Resolució de la denúncia d'un mitjà per un moderador"""
     resolver = 'resolve_report'
 
     @swagger_auto_schema(
@@ -312,7 +286,6 @@ class AdminMediaReportDetailAPIView(_AdminReportDetailAPIView):
 
 
 class AdminTextReportDetailAPIView(_AdminReportDetailAPIView):
-    """Resolució de la denúncia d'un text per un moderador"""
     resolver = 'resolve_text_report'
 
     @swagger_auto_schema(
@@ -345,10 +318,7 @@ class AdminTextReportDetailAPIView(_AdminReportDetailAPIView):
         return self._resolve(request, id)
 
 
-# ========== /api/users/{uid}/moderation-notices/ ==========
-
 class UserModerationNoticesAPIView(APIView):
-    """GET: avisos de moderació de l'usuari (declaració de motius, art. 17 DSA)"""
     permission_classes = [IsAuthenticated, HasProfile, IsSameUser]
 
     @swagger_auto_schema(

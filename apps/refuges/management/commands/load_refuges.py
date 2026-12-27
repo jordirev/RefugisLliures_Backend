@@ -1,16 +1,3 @@
-"""
-`load_refuges`: càrrega **d'un sol ús** de `apps/refuges/data/final_data_refuges.json` a PostgreSQL
-(docs/design/postgres-schema.md §9; substitueix `upload_refugis_to_firestore` i `assign_conditions`).
-
-    python manage.py load_refuges [--json PATH] [--dry-run] [--database ALIAS]
-
-- S'executa un sol cop per omplir la BD buida, per defecte amb l'àlies `migrator` (propietari: la RLS d'escriptura
-  és només per a admin/sistema). Si ja hi ha refugis, acaba amb `CommandError` **sense escriure res** (no hi ha
-  `--overwrite`: no es trepitgen les edicions fetes via propostes).
-- Valida tot el JSON abans d'escriure: s'informa de **tots** els registres invàlids i l'execució s'atura.
-- Tot en una transacció (`--dry-run` la desfà al final). Valor inicial de la condició: `puntua_refugi(info_comp)`
-  (nota 0-3 desada com a decimal) amb `num_contributed_conditions = 0`.
-"""
 import json
 import re
 from collections import Counter
@@ -22,7 +9,7 @@ from django.contrib.gis.geos import Point
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connections, transaction
 
-from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia, RefugeType
+from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeType
 from apps.refuges.translations import BASE_LANGUAGE, TRANSLATED_LANGUAGES, translation_hashes
 
 DEFAULT_JSON = Path(settings.BASE_DIR) / 'apps' / 'refuges' / 'data' / 'final_data_refuges.json'
@@ -31,16 +18,7 @@ BATCH_SIZE = 500
 _URL_RE = re.compile(r'^https?://', re.IGNORECASE)
 
 
-# ---------- Valor inicial de la condició ----------
-
 def puntua_refugi(info):
-    """
-    Nota inicial 0-3 d'un refugi a partir de `info_comp` (les claus que falten valen 0).
-
-    Escalfor (0-2) + dormir (0-4) + aigua i higiene (0-3,5); `manque_un_mur` resta 3 punts i limita la nota a 1.
-    Es normalitza a 0-3 sobre el màxim de 9,5 amb `round()` de Python (half-to-even).
-    Retorna `(nota, total)`.
-    """
     g = lambda k: info.get(k, 0)           # noqa: E731
     font = max(g('poele') * 1.5, g('cheminee') * 1)
     escalfor = min(2, font + (0.5 if g('bois') and font > 0 else 0))
@@ -56,10 +34,7 @@ def puntua_refugi(info):
     return nota, total
 
 
-# ---------- Validació i conversió ----------
-
 def _clean(value):
-    """Text opcional: `strip()`; buit -> `None`."""
     if value is None:
         return None
     return str(value).strip() or None
@@ -70,7 +45,6 @@ def _is_int(value):
 
 
 def parse_record(rec, refuge_types):
-    """Valida un registre del JSON amb les regles de la BD (`refuge_types`: codis del catàleg). Retorna `(valors, errors)`."""
     errors = []
     if not isinstance(rec, dict):
         return None, ['el registre no és un objecte']
@@ -171,11 +145,10 @@ class Command(BaseCommand):
         db = database
         records = read_records(json)
 
-        refuge_types = set(RefugeType.objects.using(db).values_list('code', flat=True))   # catàleg obert (§2.5.1)
+        refuge_types = set(RefugeType.objects.using(db).values_list('code', flat=True))
         parsed, problems, link_owner = [], [], {}
         for index, rec in enumerate(records):
             values, errors = parse_record(rec, refuge_types)
-            # `refuge_links.url` és la PK (§2.7): una URL no pot ser de dos refugis (ni repetida dins d'un).
             for url in (values or {}).get('links', []):
                 if url in link_owner:
                     errors.append(f'enllaç repetit ({url!r}, també al registre #{link_owner[url]})')
@@ -234,12 +207,10 @@ class Command(BaseCommand):
         return len(refuges), len(amenities), len(links)
 
     def _verify(self, db, n_refuges, n_amenities, n_links):
-        """Comprovacions dins la transacció: si fallen, es desfà tot."""
         actual = (Refuge.objects.using(db).count(), RefugeAmenities.objects.using(db).count(),
                   RefugeLink.objects.using(db).count())
         if actual != (n_refuges, n_amenities, n_links):
             raise CommandError(f'Verificació fallida: esperats {(n_refuges, n_amenities, n_links)}, hi ha {actual}')
-        # §9.1.5: tots els refugis nous porten una condició llavor (0-3) i cap valoració comptada (n = 0).
         seeded = Refuge.objects.using(db).filter(
             condition__in=[0, 1, 2, 3], num_contributed_conditions=0).count()
         if seeded != n_refuges:
@@ -254,5 +225,5 @@ class Command(BaseCommand):
         `VACUUM`, i sense elles el planificador menysprea els índexs GIN trigram i fa `Seq Scan` fins que arriba l'autovacuum.
         """
         with connections[db].cursor() as cursor:
-            for model in (Refuge, RefugeAmenities, RefugeLink, RefugeMedia):
-                cursor.execute(f'VACUUM (ANALYZE) "{model._meta.db_table}"')       # nom constant (`schema"."taula`)
+            cursor.execute(
+                'VACUUM (ANALYZE) refuges.refuges, refuges.refuge_amenities, refuges.refuge_links, refuges.refuge_media')

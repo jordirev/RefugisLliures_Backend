@@ -1,8 +1,3 @@
-"""
-Quota d'intents de pujada pendents (decisió del PO, 27/10): com a molt `MAX_PENDING_INTENTS` (40) intents `pending` sense
-caducar per usuari, comptant els que es demanen (un per fitxer). Si se supera: 429 `too_many_pending_uploads` i no es
-crea res ni se signa cap URL. Els `confirmed`, els `failed`, els caducats i els d'altres usuaris no compten.
-"""
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -65,7 +60,6 @@ def test_confirmats_fallits_caducats_i_d_altres_no_compten(client, world, r2stor
 
 
 def test_la_quota_es_comprova_amb_un_bloqueig_per_usuari(client, world, r2store):
-    """Dues peticions simultànies del mateix usuari no poden comptar abans d'inserir: bloqueig assessor per uid."""
     with CaptureQueriesContext(connection) as ctx:
         assert post(client, world[0], 1).status_code == 201
     assert any('pg_advisory_xact_lock' in q['sql'] for q in ctx.captured_queries)

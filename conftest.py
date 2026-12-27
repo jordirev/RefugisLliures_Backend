@@ -6,13 +6,11 @@ i abans que els fitxers de test s'importin.
 """
 import os
 
-# Configurar variables d'entorn TESTING i R2 abans de qualsevol import
 os.environ['TESTING'] = 'true'
 os.environ['R2_ACCESS_KEY_ID'] = 'test_access_key'
 os.environ['R2_SECRET_ACCESS_KEY'] = 'test_secret_key'
 os.environ['R2_ENDPOINT'] = 'https://test.r2.cloudflarestorage.com'
 os.environ['R2_BUCKET_NAME'] = 'test-bucket'
-# Cap test gasta comandes d'Upstash, encara que `env/` en tingui les claus: el límit de peticions va en memòria
 os.environ['UPSTASH_REDIS_REST_URL'] = ''
 os.environ['UPSTASH_REDIS_REST_TOKEN'] = ''
 
@@ -23,15 +21,8 @@ from unittest.mock import patch  # noqa: E402
 pytest_plugins = ['apps.core.e2e.plugin']
 
 
-# ============= AÏLLAMENT (compartit per tots els tests d'apps/*/tests) =============
-# 1) Cap test pot inicialitzar Firebase real (env/ pot contenir credencials de producció).
-# 2) El registre d'auditoria es mocka per defecte (marker `real_audit_log` per provar-lo).
-# 3) Les comprovacions HasProfile / IsNotBlocked / IsAgeConfirmed retornen un usuari confirmat i no
-#    bloquejat per defecte (sense consultar PostgreSQL) (marker `real_permissions` per provar-les).
-
 @pytest.fixture(autouse=True)
 def _block_real_firebase():
-    """Cap test inicialitza Firebase Admin real: `get_app` falla (health check «unhealthy» per defecte)."""
     with patch('firebase_admin.get_app', side_effect=ValueError('no app')):
         yield
 
@@ -45,16 +36,12 @@ def push_queue():
 
 @pytest.fixture(autouse=True)
 def _reset_rate_limit():
-    """Els cubells viuen al procés: sense això, les peticions d'un test comptarien al següent."""
     from apps.core import rate_limit
     rate_limit.reset()
 
 
 @pytest.fixture(autouse=True)
 def _restore_view_policies():
-    """Els tests antics muten `view.cls.permission_classes = []` i `authentication_classes = []` sense restaurar-ho
-    (GOTCHAS #11): la mutació es filtrava als tests de permisos (p. ex. `apps/accounts/tests`) segons l'ordre.
-    Es restauren aquests atributs a cada vista després de cada test."""
     from rest_framework.views import APIView
 
     def subclasses(cls):
@@ -76,8 +63,6 @@ def _restore_view_policies():
 
 @pytest.fixture(autouse=True)
 def firebase_accounts():
-    """Firebase Auth de l'Admin SDK (U7) mockat per a tots els tests: `get_user` troba el compte i `delete_user`
-    l'esborra. Es fa fallar amb `firebase_accounts.get_user.side_effect = ...` o `firebase_accounts.delete_user...`."""
     with patch('apps.accounts.services.firebase_auth.get_user') as get_user, \
             patch('apps.accounts.services.firebase_auth.delete_user') as delete_user:
         yield type('FirebaseAccounts', (), {'get_user': get_user, 'delete_user': delete_user})
@@ -105,14 +90,6 @@ def _mock_permission_user_lookup(request):
         yield mock_lookup
 
 
-# ============= INFRAESTRUCTURA POSTGRES (chunk 1) =============
-# Els tests marcats `db_infra` necessiten el Postgres local (scripts/dev/setup_local_postgres.sh) i
-# les variables TEST_DATABASE_URL_APP / TEST_DATABASE_URL_MIGRATOR. Només se salten si falten.
-# Contracte per a l'implementador:
-#   - alias `default` = rol `app` (ATOMIC_REQUESTS=True) i alias `migrator` = rol `migrator`;
-#   - la fixture `django_db_setup` (pytest-django) s'ha de sobreescriure perquè apliqui les migracions amb
-#     `migrator` sobre la BD de proves i deixi la connexió `default` com a `app` (sense crear `test_*`).
-
 _PG_ENV_VARS = ('TEST_DATABASE_URL_APP', 'TEST_DATABASE_URL_MIGRATOR')
 
 
@@ -130,11 +107,6 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture
 def app_db(django_db_setup, django_db_blocker):
-    """Connexió Django `default` (rol app) en autocommit, fora de la transacció de pytest-django.
-
-    Cal per provar el context RLS local a la transacció: dins d'un `django_db` normal tot el test és
-    una sola transacció i `set_config(..., true)` no moriria en sortir d'un `atomic()` intern.
-    """
     from django.db import connections
     with django_db_blocker.unblock():
         conn = connections['default']
@@ -145,7 +117,6 @@ def app_db(django_db_setup, django_db_blocker):
 
 @pytest.fixture
 def migrator_db(django_db_setup, django_db_blocker):
-    """Connexió Django `migrator` (propietària dels objectes de domini), en autocommit."""
     from django.db import connections
     with django_db_blocker.unblock():
         if 'migrator' not in connections.databases:
@@ -155,18 +126,11 @@ def migrator_db(django_db_setup, django_db_blocker):
 
 @pytest.fixture(scope='session')
 def django_db_setup(django_test_environment, django_db_blocker):
-    """Sobreescriu la fixture de pytest-django (§6.5, §7 del disseny).
-
-    Amb el Postgres local configurat (`TEST_DATABASE_URL_*`) no es crea cap `test_*`: s'apliquen les migracions
-    amb el rol `migrator` sobre la BD de proves (idempotent) i la connexió `default` es manté com a `app`,
-    de manera que la RLS s'aplica als tests. Sense Postgres es manté el comportament per defecte (SQLite).
-    """
     from django.conf import settings
     from django.core.management import call_command
     from django.db import connections
 
     if 'migrator' in settings.DATABASES:
-        # Les migracions i els tests escriuen a la BD: mai contra un Postgres remot (p. ex. Neon).
         from refugis_lliures.settings import _LOCAL_DB_HOSTS
         host = settings.DATABASES['migrator'].get('HOST') or ''
         if host not in _LOCAL_DB_HOSTS and not host.endswith('.localhost'):
@@ -187,10 +151,6 @@ def django_db_setup(django_test_environment, django_db_blocker):
 
 @pytest.fixture(autouse=True)
 def _rls_hook_sense_bd(request):
-    """Els tests sense BD (vistes amb controllers mockejats) no poden executar el `set_config` del hook de RLS.
-
-    El hook té els seus propis tests (marker `rls`) i els de BD (`django_db`, `db_infra`) l'executen de debò.
-    """
     if any(request.node.get_closest_marker(m) for m in ('rls', 'django_db', 'db_infra')):
         yield
         return

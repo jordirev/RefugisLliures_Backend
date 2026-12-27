@@ -1,8 +1,3 @@
-"""
-Revisió SQL del chunk 6: carreres amb les FK diferides. Un pare (refugi, dubte o resposta) esborrat entre la lectura del
-service i l'`INSERT` no pot acabar en un 500 al `COMMIT`: el service ho converteix en 404 a l'acte (`fk_checked_now`).
-Es simula amb un pare «vell» (lectura feta abans de l'esborrat), sense necessitat de dos fils.
-"""
 from unittest.mock import patch
 
 import pytest
@@ -16,8 +11,8 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integrati
 def test_resposta_a_un_pare_esborrat_alhora_es_404_i_no_deixa_fila(services, selectors, world):
     d = make_doubt(world[0], 'u1')
     parent = make_answer(d, 'u2')
-    stale = selectors.get_answer(d, parent)                       # lectura del service...
-    sql('DELETE FROM activity.answers WHERE id = %s', [parent])   # ...i l'esborrat concurrent
+    stale = selectors.get_answer(d, parent)
+    sql('DELETE FROM activity.answers WHERE id = %s', [parent])
     with patch.object(selectors, 'get_answer', return_value=stale):
         with rls_context('u3'), pytest.raises(services.AnswerNotFound):
             services.create_answer(doubt_id=d, creator_uid='u3', message='x', parent_answer_id=parent)
@@ -45,7 +40,6 @@ def test_dubte_en_un_refugi_esborrat_alhora_es_404(services, world):
 
 
 def test_altres_violacions_d_fk_no_es_tradueixen(services, world):
-    """L'usuari creador inexistent no és un «no trobat»: l'error es propaga (500 amb `error_id` a la vista)."""
     from django.db import IntegrityError
     with rls_context('fantasma'), pytest.raises(IntegrityError):
         services.create_doubt(refuge_id=world[0].pk, creator_uid='fantasma', message='x')

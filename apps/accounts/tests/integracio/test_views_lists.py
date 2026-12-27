@@ -1,11 +1,3 @@
-"""
-Contracte HTTP de `GET/POST /users/{uid}/favorite-refuges/` i `visited-refuges/` (+ `DELETE .../{refuge_id}/`), chunk 3.
-
-Forma d'una llista (§5.2): `{count, results: [{id, name, region, places, coord: {lat, long}, images_metadata}]}` amb
-`images_metadata` = `[primera foto visible]` o `null`, `places` `null` si no hi ha dada. Ordre: `created_at` (afegit).
-Idempotencia: `INSERT ... ON CONFLICT` (els visitats conserven la data mes recent). Nomes el propi usuari
-(IsSameUser, sense bypass d'admin).
-"""
 import uuid
 from datetime import timedelta
 
@@ -32,8 +24,6 @@ def two():
     make_user('u2')
 
 
-# =================================== GET ===================================
-
 @pytest.mark.parametrize('kind', KINDS)
 def test_llista_buida(client, two, kind):
     r = api_get(client, url('u1', kind), user_claims('u1'))
@@ -58,7 +48,6 @@ def test_forma_de_cada_element(client, two, kind):
 
 @pytest.mark.parametrize('kind', KINDS)
 def test_el_tipus_del_refugi_surt_a_cada_element(client, two, kind):
-    """El client tria la imatge per defecte segons el tipus: ha de venir a la llista i al POST."""
     r = make_refuge(name='Orri', type='orri')
     d = make_refuge(name='Per defecte', lat=43)
     add_list_row(kind, 'u1', r)
@@ -70,7 +59,6 @@ def test_el_tipus_del_refugi_surt_a_cada_element(client, two, kind):
 
 @pytest.mark.parametrize('kind', KINDS)
 def test_places_i_region_nuls_es_retornen_null(client, two, kind):
-    """§12 #5: `places` pot ser `null` (abans el mapper posava `0`)."""
     r = make_refuge(name='Sense dades')
     add_list_row(kind, 'u1', r)
     item = api_get(client, url('u1', kind), user_claims('u1')).json()['results'][0]
@@ -83,7 +71,7 @@ def test_ordre_mes_recent_primer_i_desempat_per_refuge_id(client, two, kind):
     add_list_row(kind, 'u1', c, 1)
     add_list_row(kind, 'u1', a, 3)
     add_list_row(kind, 'u1', b, 2)
-    add_list_row(kind, 'u1', d, 2)                      # mateix created_at que `b`: desempat per refuge_id
+    add_list_row(kind, 'u1', d, 2)
     ids = [i['id'] for i in api_get(client, url('u1', kind), user_claims('u1')).json()['results']]
     tied = sorted([str(b.pk), str(d.pk)], reverse=True)
     assert ids == [str(a.pk), *tied, str(c.pk)]
@@ -98,7 +86,7 @@ def test_primera_imatge_visible_en_forma_media_item(client, two, kind):
     make_media(r, 'u2', key='k/second.webp', minutes=2)
     make_media(r, 'u2', key='k/first.webp', minutes=3, thumb_key='k/first_t.webp')
     imgs = api_get(client, url('u1', kind), user_claims('u1')).json()['results'][0]['images_metadata']
-    assert isinstance(imgs, list) and len(imgs) == 1                  # nomes la primera
+    assert isinstance(imgs, list) and len(imgs) == 1
     assert set(imgs[0]) == MEDIA_ITEM_KEYS
     assert imgs[0]['key'] == 'k/first.webp' and imgs[0]['creator_uid'] == 'u2'
     assert imgs[0]['url'] == 'https://r2.test/k/first.webp?sig=1'
@@ -109,7 +97,7 @@ def test_primera_imatge_visible_en_forma_media_item(client, two, kind):
 def test_nomes_imatges_ocultes_dona_null(client, two, kind):
     r = make_refuge()
     add_list_row(kind, 'u1', r)
-    make_media(r, 'u1', key='k/mine.webp', status='hidden_pending_review')       # ni el propi autor la veu aqui
+    make_media(r, 'u1', key='k/mine.webp', status='hidden_pending_review')
     assert api_get(client, url('u1', kind), user_claims('u1')).json()['results'][0]['images_metadata'] is None
 
 
@@ -145,8 +133,6 @@ def test_get_anonim_401(client, two, kind):
     assert api_get(client, url('u1', kind)).status_code == 401
 
 
-# =================================== POST ===================================
-
 @pytest.mark.parametrize('kind', KINDS)
 def test_post_afegeix_i_retorna_la_info_del_refugi(client, two, kind):
     r = make_refuge(name='Colomers', region='Pirineus', places=8)
@@ -168,7 +154,7 @@ def test_post_idempotent_no_duplica_ni_mou_la_posicio(client, two, kind):
     rows = list_rows(kind, 'u1')
     assert len(rows) == 2
     ids = [i['id'] for i in api_get(client, url('u1', kind), user_claims('u1')).json()['results']]
-    assert ids == [str(b.pk), str(a.pk)]                                  # `a` conserva la data original
+    assert ids == [str(b.pk), str(a.pk)]
 
 
 @pytest.mark.parametrize('kind', KINDS)
@@ -208,8 +194,6 @@ def test_post_anonim_401(client, two, kind):
     r = make_refuge()
     assert api_post(client, url('u1', kind), None, {'refuge_id': str(r.pk)}).status_code == 401
 
-
-# =================================== DELETE ===================================
 
 @pytest.mark.parametrize('kind', KINDS)
 def test_delete_204_i_nomes_treu_la_fila_propia(client, two, kind):
@@ -261,8 +245,6 @@ def test_esborrar_i_tornar_a_afegir_posa_la_data_nova_al_principi(client, two, k
     assert ids == [str(a.pk), str(b.pk)]
 
 
-# =================================== Data de la visita ===================================
-
 def _visit(client, refuge, **body):
     r = api_post(client, url('u1', VIS), user_claims('u1'), {'refuge_id': str(refuge.pk), **body})
     assert r.status_code == 200, r.content
@@ -276,10 +258,10 @@ def test_tornar_a_marcar_conserva_la_data_mes_recent(client, two):
     assert _visit(client, r) is None
     created = list_rows(VIS, 'u1')
     assert _visit(client, r, visited_on='2024-05-01') == '2024-05-01'
-    assert _visit(client, r, visited_on='2023-12-31') == '2024-05-01'      # una d'anterior no la fa enrere
+    assert _visit(client, r, visited_on='2023-12-31') == '2024-05-01'
     assert _visit(client, r) == _visit(client, r, visited_on=None) == '2024-05-01'
     assert _visit(client, r, visited_on='2025-01-02') == '2025-01-02'
-    assert list_rows(VIS, 'u1') == created                                 # `created_at` no es mou
+    assert list_rows(VIS, 'u1') == created
 
 
 def test_data_de_la_visita_d_avui_si_i_de_dema_no(client, two):

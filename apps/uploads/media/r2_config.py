@@ -11,7 +11,6 @@ from botocore.credentials import Credentials
 
 @lru_cache(maxsize=4)
 def _build_client(access_key_id, secret_access_key, endpoint):
-    """Client boto3 compartit pel procés (crear-ne un costa desenes de ms; és segur entre fils)."""
     return boto3.client(
         service_name='s3',
         endpoint_url=endpoint,
@@ -30,10 +29,6 @@ def _build_client(access_key_id, secret_access_key, endpoint):
 
 
 def get_r2_client():
-    """
-    Client boto3 S3 per a Cloudflare R2. Les variables es llegeixen (i es validen) a cada crida; el client només es
-    torna a crear si canvien.
-    """
     r2_access_key_id = os.getenv("R2_ACCESS_KEY_ID")
     r2_secret_access_key = os.getenv("R2_SECRET_ACCESS_KEY")
     r2_endpoint = os.getenv("R2_ENDPOINT")
@@ -56,5 +51,4 @@ def presigned_get_url(key, expiration):
 
 
 def get_r2_bucket_name():
-    """Retorna el nom del bucket R2."""
     return os.getenv("R2_BUCKET_NAME")

@@ -1,4 +1,3 @@
-"""Token d'un usuari de les seeds per provar l'API a mà: `python manage.py dev_token admin` (docs/guides/e2e.md)."""
 import requests
 from django.core.management.base import BaseCommand, CommandError
 

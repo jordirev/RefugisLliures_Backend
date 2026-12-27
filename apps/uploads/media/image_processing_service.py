@@ -1,22 +1,3 @@
-"""
-ImageProcessingService - Processament autoritatiu de mitjans al servidor.
-
-Tot fitxer pujat (presigned PUT + confirm) passa per aquí abans de
-publicar-se:
-  1. Detecció del tipus REAL pels magic bytes (no ens refiem del Content-Type declarat).
-  2. Obertura real del fitxer (Pillow / pillow-heif per a imatges, ffmpeg per a vídeos).
-  3. Imatges: orientació EXIF aplicada, recodificació a WebP (2048 px de costat llarg,
-     512 px per a avatars) + miniatura de 400 px, eliminació de TOTES les metadades
-     (EXIF/GPS/XMP/IPTC/ICC/dispositiu), extracció de DateTimeOriginal -> taken_at
-     (es desa a `refuge_media.taken_at`), blurhash i pHash per a moderació.
-  4. Vídeos: remux sense recodificar (-map_metadata -1 -c copy -movflags +faststart)
-     i pòster WebP com a miniatura.
-
-Errors: es llança MediaRejected amb reason ∈ {invalid_type, too_large, processing_error}.
-
-Es processa dins la petició: cada fitxer té un límit de feina (píxels, passades d'un JPEG, lectures de Pillow i temps
-total i mida de sortida d'ffmpeg).
-"""
 import hashlib
 import io
 import logging
@@ -38,7 +19,7 @@ from apps.uploads.media import heif_boxes
 
 logger = logging.getLogger(__name__)
 
-try:  # HEIC/HEIF
+try:
     import pillow_heif
     pillow_heif.register_heif_opener()
     HEIF_SUPPORTED = True
@@ -46,14 +27,9 @@ except Exception:  # pragma: no cover - depèn de l'entorn
     HEIF_SUPPORTED = False
     logger.warning("pillow-heif no disponible: les imatges HEIC/HEIF es rebutjaran")
 
-# Límit de píxels (bombes de descompressió). 80 MP cobreix càmeres de 48-64 MP.
 Image.MAX_IMAGE_PIXELS = 80_000_000
-# Memòria per descodificar una imatge (vegeu `_bytes_per_pixel`): la d'un PNG de 80 MP. Amb la resta del procés, el pic
-# és d'uns 400 MB. És el que limita els WebP a 20 MP i els HEIC de mòbil a 53 MP.
 IMAGE_MAX_DECODE_BYTES = 4 * Image.MAX_IMAGE_PIXELS
-# Costat màxim d'un JPEG. Un PNG pot ser més llarg, i una sola fila ja seria tota la imatge (`_resized` va per files)
 IMAGE_MAX_EDGE = 65_535
-# Píxels de cada franja en reduir
 BAND_PIXELS = 1_000_000
 # Passades d'un JPEG progressiu (el normal en són unes 10). Cada una recorre tota la imatge encara que ocupi 100 bytes:
 # a 80 MP, un fitxer de 300 kB amb 100 passades triga més d'11 s.
@@ -64,9 +40,6 @@ IMAGE_MAX_READS = 200_000
 # Cada perfil ICC d'un PNG pot descomprimir 1 MB a partir d'1 kB. El format només en permet un.
 PNG_MAX_ICC_PROFILES = 4
 
-# ---------------------------------------------------------------------------
-# Límits i llistes blanques (contracte d'API)
-# ---------------------------------------------------------------------------
 MB = 1024 * 1024
 IMAGE_MAX_BYTES = 15 * MB
 VIDEO_MAX_BYTES = 50 * MB
@@ -90,11 +63,10 @@ REASON_TOO_LARGE = 'too_large'
 REASON_INVALID_TYPE = 'invalid_type'
 REASON_PROCESSING_ERROR = 'processing_error'
 REASON_MODERATION_BLOCKED = 'moderation_blocked'
-REASON_RETRY_LATER = 'retry_later'      # no s'ha arribat a processar: l'intent segueix `pending` (mai es desa a la BD)
+REASON_RETRY_LATER = 'retry_later'
 FAILURE_REASONS = (REASON_MISSING_OBJECT, REASON_TOO_LARGE, REASON_INVALID_TYPE,
                    REASON_PROCESSING_ERROR, REASON_MODERATION_BLOCKED, REASON_RETRY_LATER)
 
-# Per vídeo: el comparteixen les tres crides (comprovació, remux i pòster)
 FFMPEG_TIMEOUT_SECONDS = 10
 # La sortida d'ffmpeg porta les metadades de qui puja el fitxer i els errors de cada paquet (poden ser centenars de MB):
 # només se'n guarda el principi
@@ -105,13 +77,11 @@ REMUX_MAX_BYTES = VIDEO_MAX_BYTES + 5 * MB
 # ffmpeg llegeix fitxers de l'usuari: no hereta l'entorn del servei, que porta els secrets. Windows vol SYSTEMROOT.
 FFMPEG_ENV_VARS = ('PATH', 'SYSTEMROOT')
 
-# Brands ISO-BMFF (caixa ftyp)
 _HEIF_BRANDS = {b'heic', b'heix', b'hevc', b'hevx', b'heim', b'heis', b'hevm', b'hevs', b'mif1', b'msf1'}
 _MP4_BRANDS = {b'isom', b'iso2', b'iso3', b'iso4', b'iso5', b'iso6', b'mp41', b'mp42', b'avc1',
                b'dash', b'M4V ', b'mmp4', b'MSNV', b'3gp4', b'3gp5', b'3g2a', b'f4v '}
 _QT_BRANDS = {b'qt  '}
 
-# Format de sortida de vídeo per format detectat: (extensió, content type)
 _VIDEO_OUTPUT = {
     'mp4': ('.mp4', 'video/mp4'),
     'quicktime': ('.mov', 'video/quicktime'),
@@ -120,8 +90,6 @@ _VIDEO_OUTPUT = {
 
 
 class MediaRejected(Exception):
-    """El fitxer no es pot publicar. `reason` és un dels FAILURE_REASONS."""
-
     def __init__(self, reason: str, message: str = ''):
         super().__init__(message or reason)
         self.reason = reason
@@ -129,16 +97,15 @@ class MediaRejected(Exception):
 
 @dataclass
 class DetectedType:
-    kind: str  # 'image' | 'video'
-    fmt: str   # 'jpeg' | 'png' | 'webp' | 'heif' | 'mp4' | 'quicktime' | 'webm'
+    kind: str
+    fmt: str
 
 
 @dataclass
 class ProcessedMedia:
-    """Resultat del processament, llest per pujar a R2."""
-    media_type: str            # 'image' | 'video'
-    content_type: str          # content type de la variant principal
-    extension: str             # '.webp' | '.mp4' | '.mov' | '.webm'
+    media_type: str
+    content_type: str
+    extension: str
     main_bytes: bytes
     thumb_bytes: Optional[bytes]
     width: int
@@ -152,10 +119,6 @@ class ProcessedMedia:
     def size(self) -> int:
         return len(self.main_bytes)
 
-
-# ---------------------------------------------------------------------------
-# Helpers de tipus
-# ---------------------------------------------------------------------------
 
 def normalize_content_type(content_type: Optional[str]) -> str:
     ct = (content_type or '').split(';')[0].strip().lower()
@@ -176,10 +139,6 @@ def max_bytes_for_kind(kind: str) -> int:
 
 
 def detect_media_type(data: bytes) -> Optional[DetectedType]:
-    """
-    Detecta el tipus real a partir dels magic bytes. Només retorna tipus de la llista
-    blanca; qualsevol altra cosa (PDF, ZIP, executables, GIF, AVIF, MKV...) -> None.
-    """
     if not data or len(data) < 12:
         return None
     head = data[:64]
@@ -200,7 +159,6 @@ def detect_media_type(data: bytes) -> Optional[DetectedType]:
             return DetectedType('video', 'quicktime')
         if major in _MP4_BRANDS:
             return DetectedType('video', 'mp4')
-        # Major brand desconegut: mirar els compatibles
         if any(b in _HEIF_BRANDS for b in compatible) and not any(b in _MP4_BRANDS for b in compatible):
             return DetectedType('image', 'heif')
         if any(b in _MP4_BRANDS for b in compatible):
@@ -210,10 +168,6 @@ def detect_media_type(data: bytes) -> Optional[DetectedType]:
         return DetectedType('video', 'webm')
     return None
 
-
-# ---------------------------------------------------------------------------
-# Imatges
-# ---------------------------------------------------------------------------
 
 _EXIF_IFD = 0x8769
 _TAG_DATETIME = 306
@@ -231,7 +185,7 @@ def _parse_exif_date(value, offset=None) -> Optional[str]:
     if not match:
         return None
     y, mo, d, h, mi, s = match.groups()
-    if not 1900 <= int(y) <= 2100:    # rellotge sense posar (als límits de `datetime` fallaria el canvi de zona)
+    if not 1900 <= int(y) <= 2100:
         return None
     if isinstance(offset, bytes):
         offset = offset.decode('ascii', errors='ignore')
@@ -243,12 +197,11 @@ def _parse_exif_date(value, offset=None) -> Optional[str]:
     try:
         taken = datetime.fromisoformat(f"{y}-{mo}-{d}T{h}:{mi}:{s}{offset}")
         return (taken if taken.tzinfo else make_madrid_aware(taken)).isoformat()
-    except ValueError:              # data o desplaçament impossibles (p. ex. 2025-02-30, +99:00): sense taken_at
+    except ValueError:
         return None
 
 
 def extract_taken_at(img: Image.Image) -> Optional[str]:
-    """Extreu DateTimeOriginal (o DateTime) de l'EXIF com a ISO 8601."""
     try:
         exif = img.getexif()
         if not exif:
@@ -256,20 +209,18 @@ def extract_taken_at(img: Image.Image) -> Optional[str]:
         exif_ifd = exif.get_ifd(_EXIF_IFD) or {}
         taken = _parse_exif_date(exif_ifd.get(_TAG_DATETIME_ORIGINAL), exif_ifd.get(_TAG_OFFSET_TIME_ORIGINAL))
         return taken or _parse_exif_date(exif.get(_TAG_DATETIME))
-    except Exception as e:  # EXIF corrupte: no és motiu de rebuig
+    except Exception as e:
         logger.info(f"No s'ha pogut llegir l'EXIF: {e}")
         return None
 
 
 def _to_rgb(img: Image.Image) -> Image.Image:
-    """RGB, o RGBA si té transparència (sense copiar si ja ho és). Abans de reduir: una paleta no es pot interpolar."""
     has_alpha = img.mode in ('RGBA', 'LA', 'PA') or (img.mode == 'P' and 'transparency' in img.info)
     mode = 'RGBA' if has_alpha else 'RGB'
     return img if img.mode == mode else img.convert(mode)
 
 
 def _strip_metadata(img: Image.Image) -> Image.Image:
-    """Retorna una imatge nova només amb els píxels (sense info/EXIF/ICC/XMP)."""
     img = _to_rgb(img)
     return Image.frombytes(img.mode, img.size, img.tobytes())
 
@@ -281,7 +232,6 @@ def _encode_webp(img: Image.Image) -> bytes:
 
 
 def _fit(size: Tuple[int, int], max_edge: int) -> Tuple[int, int]:
-    """Mida reduïda al costat llarg `max_edge` (mai amplia)."""
     scale = min(1, max_edge / max(size))
     return max(1, round(size[0] * scale)), max(1, round(size[1] * scale))
 
@@ -300,11 +250,11 @@ def _resized(img: Image.Image, max_edge: int) -> Image.Image:
     for top in range(0, height, rows):
         band = _to_rgb(img.crop((0, top, width, min(top + rows, height))))
         if band.mode == 'RGBA':
-            band = band.convert('RGBa')             # com fa `resize`, però una sola vegada per als dos eixos
+            band = band.convert('RGBa')
         band = band.resize((size[0], band.height), Image.Resampling.LANCZOS)
         narrow = narrow or Image.new(band.mode, (size[0], height))
         narrow.paste(band, (0, top))
-    narrow.info = img.info.copy()                   # l'orientació EXIF encara no s'ha aplicat
+    narrow.info = img.info.copy()
     narrow = narrow.resize(size, Image.Resampling.LANCZOS)
     return narrow.convert('RGBA') if narrow.mode == 'RGBa' else narrow
 
@@ -324,7 +274,6 @@ def compute_blurhash(img: Image.Image) -> Optional[str]:
 
 
 def compute_phash(img: Image.Image) -> str:
-    """Llança si no es pot calcular (fail-closed): sense pHash la moderació només miraria el sha256 exacte."""
     import imagehash
     return str(imagehash.phash(img.convert('RGB')))
 
@@ -335,10 +284,6 @@ _JPEG_MARKER_RE = re.compile(rb'\xff[\xc0-\xcf\xd9-\xfe]')
 
 
 def _first_scan_components(data: bytes) -> int:
-    """
-    Components de la primera passada d'un JPEG (0 si no n'hi ha). Amb més de `JPEG_MAX_SCANS` passades, `too_large`.
-    Només mira la primera imatge (pot dur-ne més al darrere).
-    """
     scans = position = first = 0
     for _ in range(IMAGE_MAX_READS):
         marker = _JPEG_MARKER_RE.search(data, position)
@@ -369,8 +314,6 @@ def _has_too_many_icc_profiles(data: bytes) -> bool:
 
 
 class _LimitedReader(io.BytesIO):
-    """Fitxer en memòria que deixa de llegir-se passades `IMAGE_MAX_READS` lectures (`too_large`)."""
-
     def __init__(self, data: bytes):
         super().__init__(data)
         self.reads = 0
@@ -383,8 +326,7 @@ class _LimitedReader(io.BytesIO):
 
 
 def _bytes_per_pixel(img: Image.Image, first_scan: int) -> float:
-    """Memòria per píxel que demana descodificar una imatge a mida original (mesurada amb cada format)."""
-    per_pixel = 4                                   # la imatge de Pillow, sigui quin sigui el mode
+    per_pixel = 4
     if img.format == 'WEBP':
         per_pixel = 16                              # dues imatges de libwebp, la còpia que en fa Pillow i la imatge
     elif img.format == 'HEIF':
@@ -401,10 +343,6 @@ def _bytes_per_pixel(img: Image.Image, first_scan: int) -> float:
 
 
 def _open_image(data: bytes, max_edge: int = MAIN_MAX_EDGE) -> Image.Image:
-    """
-    Obre i descodifica una imatge, traduint errors a MediaRejected. Un JPEG gran es descodifica ja a 1/2, 1/4 o 1/8
-    (com a mínim, 1,5 vegades la mida que tindrà).
-    """
     first_scan = _first_scan_components(data) if data[:3] == b'\xff\xd8\xff' else 0
     if data[:4] == b'\x89PNG' and _has_too_many_icc_profiles(data):
         raise MediaRejected(REASON_TOO_LARGE, "PNG amb massa perfils ICC")
@@ -437,12 +375,6 @@ def _open_image(data: bytes, max_edge: int = MAIN_MAX_EDGE) -> Image.Image:
 
 def process_image(data: bytes, max_edge: int = MAIN_MAX_EDGE,
                   thumb_edge: Optional[int] = THUMB_MAX_EDGE) -> ProcessedMedia:
-    """
-    Recodifica una imatge: orientació aplicada, sense metadades, WebP.
-
-    Raises:
-        MediaRejected
-    """
     detected = detect_media_type(data)
     if detected is None or detected.kind != 'image':
         raise MediaRejected(REASON_INVALID_TYPE, "Els magic bytes no corresponen a cap imatge permesa")
@@ -452,7 +384,6 @@ def process_image(data: bytes, max_edge: int = MAIN_MAX_EDGE,
     img = _open_image(data, max_edge)
     try:
         taken_at = extract_taken_at(img)
-        # Es redueix abans de res més: cada còpia a mida original d'una imatge de 80 MP són centenars de MB
         img = _resized(img, max_edge)
         try:
             img = ImageOps.exif_transpose(img) or img
@@ -483,11 +414,6 @@ def process_image(data: bytes, max_edge: int = MAIN_MAX_EDGE,
         raise MediaRejected(REASON_PROCESSING_ERROR, str(e))
 
 
-# ---------------------------------------------------------------------------
-# Vídeos
-# ---------------------------------------------------------------------------
-
-# Ancorades a l'inici de línia i amb longitud fitada: el text porta metadades de l'usuari (cost lineal)
 _VIDEO_STREAM_RE = re.compile(r'^ *Stream #\d{1,4}:\d{1,4}[^\n]{0,200}?: Video:', re.MULTILINE)
 _CREATION_TIME_RE = re.compile(r'^ *creation_time *: (\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})', re.MULTILINE)
 _FRAME_SIZE_RE = re.compile(r'^\[Parsed_showinfo_0 @ \w+\] n:[^\n]{0,300}? s:(\d+)x(\d+) ', re.MULTILINE)
@@ -562,12 +488,6 @@ def probe_video(ffmpeg: str, path: str, deadline: float) -> Tuple[bool, Optional
 
 
 def process_video(data: bytes) -> ProcessedMedia:
-    """
-    Remux sense recodificar eliminant metadades + pòster WebP.
-
-    Raises:
-        MediaRejected
-    """
     detected = detect_media_type(data)
     if detected is None or detected.kind != 'video':
         raise MediaRejected(REASON_INVALID_TYPE, "Els magic bytes no corresponen a cap vídeo permès")
@@ -618,7 +538,7 @@ def process_video(data: bytes) -> ProcessedMedia:
             extension=extension,
             main_bytes=main_bytes,
             thumb_bytes=_encode_webp(_resized(clean, THUMB_MAX_EDGE)),
-            width=int(frame_size.group(1)),         # la del vídeo publicat, no la del pòster
+            width=int(frame_size.group(1)),
             height=int(frame_size.group(2)),
             blurhash=compute_blurhash(clean),
             taken_at=taken_at,
@@ -630,25 +550,8 @@ def process_video(data: bytes) -> ProcessedMedia:
         raise MediaRejected(REASON_PROCESSING_ERROR, str(e))
 
 
-# ---------------------------------------------------------------------------
-# Punt d'entrada
-# ---------------------------------------------------------------------------
-
 class ImageProcessingService:
-    """Façana del processament (fàcil de mockejar als tests)."""
-
     def process(self, data: bytes, declared_content_type: Optional[str], avatar: bool = False) -> ProcessedMedia:
-        """
-        Valida mida i tipus i processa el fitxer.
-
-        Args:
-            data: bytes originals
-            declared_content_type: Content-Type declarat pel client
-            avatar: True -> només imatges, 512 px i sense miniatura
-
-        Raises:
-            MediaRejected
-        """
         declared_kind = kind_for_content_type(declared_content_type)
         detected = detect_media_type(data)
         if detected is None:

@@ -1,8 +1,3 @@
-"""
-`visited_on` als refugis visitats: dia de l'última visita coneguda, `NULL` si no se sap (docs/design/postgres-schema.md
-§2.4). Tornar a marcar un refugi hi pot posar una data més recent, i per això `app` hi pot fer `UPDATE`, només d'aquesta
-columna i de les files pròpies.
-"""
 from django.db import migrations, models
 
 from apps.core.migration_utils import PostgresRunSQL, create_policy_sql, drop_policy_sql

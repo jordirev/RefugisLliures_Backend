@@ -1,8 +1,3 @@
-"""
-Errors 500 de les vistes de propostes: `{error, error_id}`, `error_id` coincident amb el log (amb traça) i cap text
-d'excepció (CLAUDE.md gotcha 14). Les vistes criden `selectors.x(...)` / `services.x(...)` com a atributs de mòdul.
-Els errors de domini (404/409/400) no són 500 ni porten `error_id`.
-"""
 import logging
 from unittest.mock import patch
 
@@ -73,7 +68,6 @@ def test_rebutjar_amb_error(client, world, caplog, exc):
 
 
 def test_aprovar_una_proposta_amb_dades_que_la_bd_rebutja_es_500_traçat_i_continua_pendent(client, world, caplog):
-    """Una proposta que va saltar el serializer (nom de 300 car. > `varchar(255)`): 500 amb `error_id`, tot desfet."""
     pid = make_proposal(payload={'name': 'x' * 300, 'coord': {'lat': 42.0, 'long': 2.0}})
     n = len(refuge_ids())
     with caplog.at_level(logging.ERROR):

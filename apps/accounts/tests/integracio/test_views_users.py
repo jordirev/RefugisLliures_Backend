@@ -1,14 +1,8 @@
-"""
-Contracte HTTP dels endpoints d'usuari movits a PostgreSQL (chunk 3), rol `app` + RLS reals:
-`POST /users/`, `GET|PATCH|DELETE /users/{uid}/`, `DELETE /users/{uid}/avatar/`, `PATCH /users/{uid}/age-confirmation/`.
-
-Forma JSON: §5.2 (perfil propi complet; perfil d'un altre = `{uid, username, avatar_metadata}`). Els comptadors
-surten de la BD.
-"""
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from apps.accounts import services
 from apps.accounts.tests.helpers import (
     MEDIA_ITEM_KEYS, OWN_KEYS, PUBLIC_KEYS, USERS, add_list_row, admin_claims, api_delete, api_get, api_patch,
     api_post, at, avatar_rows, count_all, list_rows, make_avatar, make_media, make_refuge, make_user, profile_row,
@@ -22,8 +16,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, py
 UNDERAGE = {'error': 'underage', 'code': 'underage',
             'message': "Cal tenir 16 anys o més per utilitzar l'aplicació"}
 
-
-# =================================== POST /users/ ===================================
 
 def test_post_anonim_401(client):
     assert api_post(client, USERS, None, {'username': 'x'}).status_code == 401
@@ -39,7 +31,7 @@ def test_post_crea_usuari_i_perfil_amb_forma_del_contracte(client):
     assert data['favourite_refuges'] == [] and data['visited_refuges'] == [] and data['uploaded_photos_keys'] == []
     assert (data['num_shared_experiences'], data['num_renovated_refuges']) == (0, 0)
     assert data['avatar_metadata'] is None and data['age_confirmed'] is False
-    assert data['created_at'] and data['created_at'][-6] in '+-'          # ISO amb offset de Madrid
+    assert data['created_at'] and data['created_at'][-6] in '+-'
     assert user_row('n1')['language'] == 'es' and profile_row('n1')['username'] == 'Anna'
 
 
@@ -52,7 +44,6 @@ def test_post_no_exposa_camps_de_moderacio_ni_d_edat_interns(client):
 
 
 def test_post_idioma_per_defecte_en_i_username_buit(client):
-    """§12 #11: sense `language` el valor per defecte passa de 'ca' a 'en'."""
     r = api_post(client, USERS, user_claims('n1'), {})
     assert r.status_code == 201
     assert r.json()['language'] == 'en' and r.json()['username'] == ''
@@ -124,7 +115,6 @@ def test_post_duplicat_409_i_no_modifica_l_original(client):
 
 
 def test_post_es_atomic_si_el_perfil_no_es_pot_crear(client):
-    """Un perfil orfe preexistent fa fallar el segon INSERT: no ha de quedar la fila de `users` (una transaccio)."""
     sql('INSERT INTO users.user_public_profiles (uid, username) VALUES (%s, %s)', ['ghost', 'orfe'])
     try:
         r = api_post(client, USERS, user_claims('ghost'), {'username': 'Nou'})
@@ -138,8 +128,6 @@ def test_post_es_atomic_si_el_perfil_no_es_pot_crear(client):
             with connection.cursor() as cur:
                 cur.execute("DELETE FROM users.user_public_profiles WHERE uid = 'ghost'")
 
-
-# =================================== GET /users/{uid}/ ===================================
 
 def test_get_anonim_401(client):
     make_user('u1')
@@ -156,9 +144,9 @@ def test_get_propi_forma_completa_i_valors(client):
     add_list_row(VIS, 'u1', r3, 5)
     add_list_row(VIS, 'u1', r1, 4)
     make_media(r1, 'u1', key='k/b.webp', minutes=2)
-    make_media(r2, 'u1', key='k/a.webp', minutes=2, status='removed')           # tots els estats compten (§4)
+    make_media(r2, 'u1', key='k/a.webp', minutes=2, status='removed')
     make_media(r1, 'u1', key='k/c.webp', minutes=1)
-    make_media(r1, 'u2', key='k/other.webp', minutes=0)                         # d'un altre: no surt
+    make_media(r1, 'u2', key='k/other.webp', minutes=0)
     make_user('u2')
     for minutes in range(3):
         make_experience(r1, 'u1', minutes=minutes)
@@ -167,12 +155,12 @@ def test_get_propi_forma_completa_i_valors(client):
     data = api_get(client, url('u1'), user_claims('u1')).json()
     assert set(data) == OWN_KEYS
     assert (data['uid'], data['username'], data['language']) == ('u1', 'Anna', 'ca')
-    assert data['favourite_refuges'] == [str(r2.pk), str(r1.pk)]                 # més recent primer (created_at DESC)
+    assert data['favourite_refuges'] == [str(r2.pk), str(r1.pk)]
     assert data['visited_refuges'] == [str(r3.pk), str(r1.pk)]
-    assert data['uploaded_photos_keys'] == ['k/b.webp', 'k/a.webp', 'k/c.webp']        # (uploaded_at DESC, key DESC)
+    assert data['uploaded_photos_keys'] == ['k/b.webp', 'k/a.webp', 'k/c.webp']
     assert (data['num_shared_experiences'], data['num_renovated_refuges']) == (3, 2)
     assert data['age_confirmed'] is True
-    assert data['created_at'] == '2025-01-15T11:00:00+01:00'                      # Europe/Madrid
+    assert data['created_at'] == '2025-01-15T11:00:00+01:00'
     assert data['avatar_metadata'] is None
 
 
@@ -221,7 +209,6 @@ def test_get_altre_usuari_nomes_uid_username_i_avatar(client):
     assert (data['uid'], data['username']) == ('u2', 'Bernat')
     assert set(data['avatar_metadata']) == MEDIA_ITEM_KEYS
     body = r_.content.decode()
-    # (`uploaded_at` és de l'avatar, un MediaItem: el que no ha de sortir és `uploaded_photos_keys`)
     for leaked in ('language', 'favourite', 'visited', 'uploaded_photos', 'created_at', 'age_confirmed', 'num_'):
         assert leaked not in body
 
@@ -245,10 +232,7 @@ def test_get_usuari_inexistent_404(client):
     assert r.status_code == 404 and 'no trobat' in r.json()['error']
 
 
-# =================================== PATCH /users/{uid}/ ===================================
-
 def test_patch_username_no_reseteja_l_idioma(client):
-    """TECH_DEBT M1: el PATCH d'usuari resetejava `language` a 'ca'."""
     make_user('u1', username='Vell', language_id='fr')
     r = api_patch(client, url('u1'), user_claims('u1'), {'username': 'Nou'})
     assert r.status_code == 200
@@ -283,7 +267,6 @@ def test_patch_username_buit_es_permes(client):
 
 
 def test_patch_sense_cap_camp_400(client):
-    """M1: el «almenys un camp» mai fallava."""
     make_user('u1')
     for body in ({}, {'is_blocked': True}, {'unknown': 1}):
         r = api_patch(client, url('u1'), user_claims('u1'), body)
@@ -337,12 +320,7 @@ def test_patch_anonim_401(client):
     assert api_patch(client, url('u1'), None, {'username': 'x'}).status_code == 401
 
 
-# =================================== DELETE /users/{uid}/ ===================================
-# Els tests de l'esborrat d'usuari (D42) són a `test_user_deletion_procedure.py`. Aquí només queden els de `POST /users/`
-# relacionats amb el compte de Firebase esborrat (U7).
-
 def test_post_amb_token_d_un_compte_de_firebase_esborrat_401_i_no_crea_res(client, firebase_accounts):
-    """U7: amb el token encara vigent (fins a 1 h) no es pot recrear el mateix UID sense el bloqueig."""
     from firebase_admin import auth
     firebase_accounts.get_user.side_effect = auth.UserNotFoundError('esborrat')
     resp = api_post(client, USERS, user_claims('n1'), {'username': 'Anna'})
@@ -357,8 +335,6 @@ def test_post_si_firebase_falla_en_comprovar_el_compte_500_sense_detalls(client,
     assert resp.status_code == 500 and 'timeout' not in resp.content.decode()
     assert count_all('users.users') == 0
 
-
-# =================================== DELETE /users/{uid}/avatar/ ===================================
 
 def test_delete_avatar_204_esborra_la_fila_i_els_dos_fitxers_de_r2(client, r2):
     make_user('u1')
@@ -419,8 +395,6 @@ def test_delete_avatar_anonim_401(client):
     assert api_delete(client, url('u1', 'avatar')).status_code == 401
 
 
-# =================================== PATCH /users/{uid}/age-confirmation/ ===================================
-
 def test_age_confirmation_adult_200_i_perfil_propi(client, _mock_audit_log):
     make_user('u1')
     r = api_patch(client, url('u1', 'age-confirmation'), user_claims('u1'), {'birth_date': years_ago(30).isoformat()})
@@ -476,3 +450,19 @@ def test_age_confirmation_anonim_401(client):
     make_user('u1')
     assert api_patch(client, url('u1', 'age-confirmation'), None,
                      {'birth_date': years_ago(30).isoformat()}).status_code == 401
+
+
+@pytest.mark.parametrize('target,result,call', [
+    ('selectors.get_own_profile', {'return_value': None},
+     lambda client: api_get(client, url('u1'), user_claims('u1'))),
+    ('services.update_user', {'side_effect': services.UserNotFound},
+     lambda client: api_patch(client, url('u1'), user_claims('u1'), {'username': 'Nou'})),
+    ('services.confirm_age', {'side_effect': services.UserNotFound},
+     lambda client: api_patch(client, url('u1', 'age-confirmation'), user_claims('u1'),
+                              {'birth_date': years_ago(30).isoformat()})),
+])
+def test_compte_esborrat_a_mitja_peticio_404(client, target, result, call):
+    make_user('u1')
+    with patch(f'apps.accounts.{target}', **result):
+        r = call(client)
+    assert r.status_code == 404 and r.json() == {'error': 'Usuari amb UID u1 no trobat'}

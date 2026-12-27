@@ -1,4 +1,3 @@
-"""Pujar els bytes i confirmar-los: què es publica, què es rebutja i què queda fora del fitxer publicat."""
 import io
 import subprocess
 from datetime import datetime
@@ -32,7 +31,6 @@ def encode(image, fmt, **options):
 
 
 def make_photo(size, taken_at, offset=None, orientation=1):
-    """JPEG com el d'un mòbil: model, orientació, data i coordenades GPS."""
     exif = Image.Exif()
     exif[0x0110], exif[0x0112] = CAMERA.decode(), orientation
     exif[0x8825] = {1: 'N', 2: (41.0, 23.0, 10.0), 3: 'E', 4: (2.0, 10.0, 5.0)}
@@ -50,7 +48,6 @@ def make_mp4(folder):
 
 
 def send(client, target, files, **ids):
-    """`files`: `[(content_type, bytes o None per no pujar-lo)]`. Retorna els `upload_id` sense confirmar."""
     response = client.post(URL, {
         'target': target, 'rights_confirmed': True, **ids,
         'files': [{'content_type': name, 'size': len(data or b'x')} for name, data in files]})
@@ -71,7 +68,6 @@ def confirm(client, upload_ids):
 
 
 def stable(item):
-    """El mitjà sense les URL, que es tornen a signar a cada resposta."""
     return {name: value for name, value in item.items() if name not in ('url', 'thumb_url')}
 
 
@@ -103,13 +99,13 @@ def test_publica_cada_format_en_webp_i_sense_metadades(make_user, refuge):
         ('image/png', encode(plain.convert('RGBA'), 'PNG', pnginfo=text)),
         ('image/webp', encode(plain, 'WEBP', xmp=CAMERA)),
         ('image/heic', encode(plain, 'HEIF')),
-        ('image/jpeg', encode(plain, 'PNG')),                           # mal declarat, però és una imatge
+        ('image/jpeg', encode(plain, 'PNG')),
     ], refuge_id=refuge)
     uploaded, failed = confirm(user, ids)
     assert failed == []
     assert [(item['width'], item['height']) for item in uploaded] == [(1024, 2048), (300, 200)] + [(500, 250)] * 4
     assert [item['taken_at'] for item in uploaded] == [
-        '2024-07-15T10:20:30+02:00', '2024-01-10T08:00:00+01:00', None, None, None, None]   # sense zona: hora de Madrid
+        '2024-07-15T10:20:30+02:00', '2024-01-10T08:00:00+01:00', None, None, None, None]
 
     for item in uploaded:
         assert set(item) == ITEM_FIELDS
@@ -146,7 +142,7 @@ def test_rebuig_per_fitxer_i_la_resta_es_publica(user, refuge):
         ('image/jpeg', good[:len(good) // 2]),
         ('video/mp4', good),
         ('image/jpeg', b'\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42' + b'\x00' * 40),
-        ('image/png', encode(Image.new('1', (10_000, 8_001)), 'PNG')),                 # bomba de descompressió
+        ('image/png', encode(Image.new('1', (10_000, 8_001)), 'PNG')),
     ], refuge_id=refuge)
     reasons = ['missing_object', *['invalid_type'] * 6, 'too_large']
     uploaded, failed = confirm(user, ids)
@@ -157,7 +153,7 @@ def test_rebuig_per_fitxer_i_la_resta_es_publica(user, refuge):
     assert failed_again == failed
     assert [stable(item) for item in again] == [stable(item) for item in uploaded]
     mine = [item for item in media_of(user, refuge).values() if item['creator_uid'] == user.uid]
-    assert [item['key'] for item in mine] == [uploaded[0]['key']]                      # cap duplicat ni cap rebutjat
+    assert [item['key'] for item in mine] == [uploaded[0]['key']]
 
 
 def test_la_mida_real_mana_sobre_la_declarada(user, refuge):
@@ -230,7 +226,7 @@ def test_l_avatar_es_publica_i_el_nou_substitueix_l_anterior(make_user):
 
     broken, = send(user, 'avatar', [('image/png', b'no es cap imatge')])
     assert confirm(user, [broken])[1] == [{'upload_id': broken, 'reason': 'invalid_type'}]
-    assert user.get(f'/users/{user.uid}/').json()['avatar_metadata']['key'] == first['key']   # conserva el que tenia
+    assert user.get(f'/users/{user.uid}/').json()['avatar_metadata']['key'] == first['key']
 
     (second,), _ = confirm(user, send(user, 'avatar', [('image/webp', make_image('WEBP', (64, 64)))]))
     assert other.get(f'/users/{user.uid}/').json()['avatar_metadata']['key'] == second['key'] != first['key']
@@ -239,7 +235,7 @@ def test_l_avatar_es_publica_i_el_nou_substitueix_l_anterior(make_user):
 
 
 def test_video(user, refuge, tmp_path):
-    if FFMPEG is None:                                                                 # el servidor tampoc no en té
+    if FFMPEG is None:
         upload_id, = send(user, 'refuge', [('video/mp4', b'\x00\x00\x00\x18ftypisom' + b'\x00' * 40)], refuge_id=refuge)
         assert confirm(user, [upload_id])[1] == [{'upload_id': upload_id, 'reason': 'processing_error'}]
         return
@@ -249,7 +245,7 @@ def test_video(user, refuge, tmp_path):
     assert failed == []
     assert set(video) == ITEM_FIELDS and video['key'].endswith('.mp4')
     assert (video['media_type'], video['width'], video['height']) == ('video', 320, 240)
-    assert video['taken_at'] == '2024-05-01T12:00:00+02:00'                            # la data del vídeo és UTC
+    assert video['taken_at'] == '2024-05-01T12:00:00+02:00'
     published = download(video['url'])
     assert published.headers['Content-Type'] == 'video/mp4'
     assert CAMERA not in published.content and b'41.3851' not in published.content

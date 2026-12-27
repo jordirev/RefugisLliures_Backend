@@ -1,8 +1,3 @@
-"""
-Errors 500 de les vistes de dubtes: `{error, error_id}`, `error_id` coincident amb el log (amb traça) i cap text
-d'excepció (CLAUDE.md gotcha 14). Les vistes criden `selectors.x(...)` / `services.x(...)` com a atributs de mòdul.
-El missatge de cada punt és fix i el decideix l'implementador (només es comprova que existeix i que no filtra el secret).
-"""
 import logging
 from unittest.mock import patch
 

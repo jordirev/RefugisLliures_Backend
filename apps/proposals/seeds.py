@@ -1,4 +1,3 @@
-"""Seed de `proposals`: una proposta pendent de cada acció i una de rebutjada."""
 from django.db.models.functions import Now
 
 from apps.core.seeding import OF_SEED_REFUGE, seed_id, seed_name, seed_uid

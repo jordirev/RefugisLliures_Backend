@@ -1,13 +1,3 @@
-"""
-Revisió de seguretat del chunk 4 (visites): forats que els altres tests no cobrien.
-
-- Dates mal formades a la URL (salt de línia final, dígits no ASCII, formats laxos): mai 500 i mai s'escriu res.
-- Cos amb valors extrems (NaN, Infinity, enters gegants, tipus equivocats): 400, mai 500.
-- Guarda estàtica contra injecció SQL: cap `.raw()`, `.extra()`, `RawSQL` ni `execute()` amb SQL formatat a `apps/visits`.
-- Cap UID d'un altre participant surt a les respostes ni als logs (nivell DEBUG).
-- Un bloquejat o sense edat no arriba mai al servei: no es crea cap visita.
-- El job no deixa el context de sistema obert encara que falli.
-"""
 import ast
 import json
 import logging
@@ -36,21 +26,19 @@ def scene():
     return make_refuge()
 
 
-# ---------- Dates mal formades a la URL ----------
-
 BAD_DATES = [
-    '2030-01-01%0A',                                    # `$` de la regex accepta un salt de línia final
+    '2030-01-01%0A',
     '%0A2030-01-01',
     '%202030-01-01',
     '2030-01-01%20',
-    '%D9%A2%D9%A0%D9%A3%D9%A0-%D9%A0%D9%A1-%D9%A0%D9%A1',   # dígits aràbics: `\d` de Python els accepta
+    '%D9%A2%D9%A0%D9%A3%D9%A0-%D9%A0%D9%A1-%D9%A0%D9%A1',
     '2030-1-1',
     '2030-01-01T00:00:00',
     '20300101',
     '2030-13-01',
     '2030-02-30',
     '0000-01-01',
-    '%EF%BC%92%EF%BC%90%EF%BC%93%EF%BC%90-01-01',       # dígits d'amplada completa
+    '%EF%BC%92%EF%BC%90%EF%BC%93%EF%BC%90-01-01',
     '2030-01-01%00',
 ]
 
@@ -68,13 +56,10 @@ def test_data_mal_formada_post_400_patch_delete_404_i_no_s_escriu_res(client, sc
 
 
 def test_data_limit_superior_es_rebutja_sense_500(client, scene):
-    """9999-12-31 és una data real però és a més de 12 mesos vista (D36): 400 i no es desa res."""
     resp = api_post(client, visit_url(scene.pk, '9999-12-31'), user_claims('u1'), {'num_visitors': 1})
     assert resp.status_code == 400
     assert len(visit_rows(scene)) == 0
 
-
-# ---------- Cos amb valors extrems ----------
 
 def _raw_post(client, path, body, claims, method='post'):
     fn = {'post': api_post, 'patch': api_patch}[method]
@@ -106,8 +91,6 @@ def test_json_amb_constants_no_estandard_no_dona_500(client, scene, literal):
     assert resp.status_code == 400
 
 
-# ---------- Injecció SQL: guarda estàtica ----------
-
 def _production_sources():
     for path in APP_DIR.rglob('*.py'):
         if 'tests' in path.parts or 'migrations' in path.parts:
@@ -116,7 +99,6 @@ def _production_sources():
 
 
 def _literal_sql(node) -> bool:
-    """Un literal de text (les cadenes adjacents ja són una sola `Constant`); cap f-string, `%`, `+` ni `.format`."""
     return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
@@ -138,7 +120,6 @@ def test_cap_raw_extra_rawsql_ni_execute_amb_sql_formatat():
 
 
 def test_la_comanda_del_job_nomes_rep_la_data():
-    """L'unic argument es `--date`, que nomes arriba al SQL com a `date` i com a parametre."""
     from apps.visits.management.commands.process_yesterday_visits import Command
     parser = Command().create_parser('manage.py', 'process_yesterday_visits')
     custom = [a.dest for a in parser._actions if a.dest not in {
@@ -146,8 +127,6 @@ def test_la_comanda_del_job_nomes_rep_la_data():
         'skip_checks'}]
     assert custom == ['date']
 
-
-# ---------- Dades personals ----------
 
 def test_cap_uid_d_un_altre_participant_a_respostes_ni_logs(client, scene, caplog):
     r = scene
@@ -159,15 +138,14 @@ def test_cap_uid_d_un_altre_participant_a_respostes_ni_logs(client, scene, caplo
             api_post(client, visit_url(r.pk, day(3)), u, {'num_visitors': 1}),
             api_patch(client, visit_url(r.pk, day(3)), u, {'num_visitors': 2}),
             api_get(client, user_visits_url('u1'), u),
-            api_get(client, user_visits_url('un-altre'), u),                            # IDOR: 403
+            api_get(client, user_visits_url('un-altre'), u),
             api_delete(client, visit_url(r.pk, day(3)), u),
-            api_delete(client, visit_url(r.pk, day(3)), u),                         # ja no hi és: 400
+            api_delete(client, visit_url(r.pk, day(3)), u),
         ]
     assert [x.status_code for x in responses] == [200, 201, 200, 200, 403, 200, 400]
     for resp in responses:
         assert 'uid-secret-u2' not in resp.content.decode()
     assert 'uid-secret-u2' not in caplog.text
-    # el total sí que inclou l'altre participant (agregat), però només com a nombre
     assert responses[0].json()['result'][0]['total_visitors'] == 4 and responses[0].json()['result'][0]['num_visitors'] == 0
 
 
@@ -179,8 +157,6 @@ def test_error_500_no_porta_uid_ni_sql_a_la_resposta(client, scene):
     assert resp.status_code == 500 and set(resp.json()) == {'error', 'error_id'}
     assert 'uid-secret-u2' not in resp.content.decode() and 'INSERT' not in resp.content.decode()
 
-
-# ---------- Bloquejats / sense edat: el servei no s'executa ----------
 
 @pytest.mark.parametrize('kwargs', [{'is_blocked': True}, {'age_confirmed_at': None, 'age_threshold': None}])
 @pytest.mark.parametrize('method', ['post', 'patch'])
@@ -195,8 +171,6 @@ def test_bloquejat_o_sense_edat_no_crea_ni_la_visita(client, method, kwargs):
     assert not svc.create_visit.called and not svc.update_visit.called
     assert visit_rows(r) == []
 
-
-# ---------- Context de RLS del job ----------
 
 def _is_system():
     with connection.cursor() as cur:

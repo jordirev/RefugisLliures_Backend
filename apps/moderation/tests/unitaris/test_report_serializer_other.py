@@ -1,4 +1,3 @@
-"""Serializer de denúncia: el motiu `other` accepta `details`."""
 import pytest
 
 from apps.moderation.serializers import MediaReportCreateSerializer

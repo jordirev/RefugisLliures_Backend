@@ -1,4 +1,3 @@
-"""Seed de `doubts`: un dubte amb un fil de respostes i un sense resposta."""
 from apps.core.seeding import OF_SEED_REFUGE, seed_id, seed_uid
 from apps.doubts.models import Answer, Doubt
 

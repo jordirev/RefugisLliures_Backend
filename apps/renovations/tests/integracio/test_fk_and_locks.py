@@ -1,10 +1,3 @@
-"""
-Revisió SQL del chunk 5: carreres amb l'esborrat del pare (FK diferides → 404 i no un 500 al `COMMIT` d'`ATOMIC_REQUESTS`)
-i bloqueigs de membres (unir-se / expulsar).
-
-Les carreres es simulen de manera determinista: s'intercepta una lectura del servei i, just després, un «altre client»
-esborra el pare (SQL pla com a sistema). Sense `SET CONSTRAINTS ... IMMEDIATE` l'`IntegrityError` no sortiria del servei.
-"""
 import uuid
 from unittest.mock import patch
 
@@ -20,7 +13,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.integrati
 
 
 def _after(real, action):
-    """Embolcall que executa `real` i després `action()` (l'«altre client» actua entre la lectura i l'escriptura)."""
     def wrapper(*args, **kwargs):
         result = real(*args, **kwargs)
         action()
@@ -81,7 +73,6 @@ def test_editar_una_reforma_esborrada_entremig_es_404_no_500(world):
 
 
 def test_unir_se_i_expulsar_agafen_el_bloqueig_per_reforma_i_usuari(world):
-    """Serialitza «unir-se» i «expulsar» el mateix usuari (si no, podria quedar alhora a participants i expulsats)."""
     rid = make_renovation(world.refuge, 'u1', participants=['u3'])
     assert _advisory_locks() == 0
     with rls_context(uid='u2'):
@@ -89,7 +80,7 @@ def test_unir_se_i_expulsar_agafen_el_bloqueig_per_reforma_i_usuari(world):
     assert _advisory_locks() == 1
     with rls_context(uid='u1'):
         services.remove_participant(rid, 'u3', 'u1')
-    assert _advisory_locks() == 2                          # un altre (reforma, usuari)
+    assert _advisory_locks() == 2
     assert participants_of(rid) == ['u2'] and expelled_of(rid) == ['u3']
 
 
@@ -101,11 +92,10 @@ def test_sortir_un_mateix_no_agafa_bloqueig(world):
 
 
 def test_una_fk_diferida_no_queda_immediata_per_al_constraint_trigger(world):
-    """`SET CONSTRAINTS` només toca la FK nomenada: el *constraint trigger* de l'enllaç continua diferit."""
     with rls_context(uid='u1'):
         r = services.create_renovation('u1', refuge_id=world.refuge.pk, ini_date=day(5), fin_date=day(6),
                                        description='x', group_link=LINK)
         with connection.cursor() as cur:
             cur.execute("SELECT tgdeferrable, tginitdeferred FROM pg_trigger WHERE tgname = 'renovations_requires_link'")
-            assert cur.fetchone() == (True, True)          # definició intacta
+            assert cur.fetchone() == (True, True)
     assert uuid.UUID(str(r.pk))

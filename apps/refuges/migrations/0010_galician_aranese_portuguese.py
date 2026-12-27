@@ -1,12 +1,3 @@
-"""
-Afegeix la descripció en gallec, aranès i portuguès als refugis que ja són a la BD.
-
-La traducció només val per al text que tradueix: la rep el refugi que té exactament la descripció del catàleg. Si una
-proposta aprovada l'ha canviada, el refugi es queda com està. La resta de traduccions no es toquen.
-
-Amb la BD buida no fa res: `load_refuges` ja carrega el catàleg sencer. La reversa conserva les traduccions, que el codi
-anterior ignora.
-"""
 import json
 from pathlib import Path
 

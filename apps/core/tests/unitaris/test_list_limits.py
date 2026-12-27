@@ -1,4 +1,3 @@
-"""Les llistes de l'API miren la llargada abans de validar els elements, amb el mateix error de sempre."""
 from unittest.mock import patch
 
 import pytest

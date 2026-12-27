@@ -1,15 +1,3 @@
-"""
-Comanda `python manage.py purge_audit_logs` (chunk 9; §2.24, §8.3, D40 (2)): retenció d'`audit.audit_logs`.
-
-Contracte:
-- Comanda a `apps/audit/management/commands/purge_audit_logs.py`; delega en
-  `apps.audit.services.purge_expired(batch_size=5000) -> int` (files esborrades), amb `system_context()` propi (job: no hi
-  ha petició ni context de RLS).
-- Esborra les files amb `expire_at < now()` en lots de 5.000 fins que no en queden. Les `legal_hold` porten
-  `expire_at = created_at + 5 anys`, de manera que **mai** s'esborren abans dels 5 anys i sí quan caduquen.
-- Sortida: «Entrades d'auditoria purgades: N». Si falla: `CommandError` (codi != 0, D28), missatge fix i traça al log.
-- **No està planificada** (TECH_DEBT R18). Cap efecte sobre altres taules.
-"""
 import logging
 from io import StringIO
 from unittest import mock
@@ -56,7 +44,7 @@ def test_esborra_els_caducats_i_conserva_la_resta(world):
 
 
 def test_legal_hold_no_s_esborra_abans_dels_cinc_anys_i_si_despres(world):
-    young_hold = seed(400, 1426, hold=True, action='moderation.hash_block')          # 400 d + 1426 d = 5 anys
+    young_hold = seed(400, 1426, hold=True, action='moderation.hash_block')
     old_hold = seed(1830, -4, hold=True, action='moderation.hash_block')
     normal_expired = seed(500, -135)
     run()
@@ -85,7 +73,7 @@ def test_esborra_per_lots_de_5000(world):
         out = run()
     assert "Entrades d'auditoria purgades: 12000" in out
     deletes = [x['sql'] for x in q.captured_queries if x['sql'].lstrip().upper().startswith('DELETE')]
-    assert 3 <= len(deletes) <= 4, len(deletes)                                   # 5000 + 5000 + 2000 (+ un lot buit)
+    assert 3 <= len(deletes) <= 4, len(deletes)
     assert ids() == {keep}
 
 

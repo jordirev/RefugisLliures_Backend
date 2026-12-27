@@ -1,11 +1,3 @@
-"""
-Pressupost de consultes del chunk 9 (§5.3): cap N+1. El recompte exclou `set_config`/punts de desat (QueryCounter) i
-inclou la lectura de `users` de `HasProfile` (una per petició). L'auditoria va mockada (conftest arrel).
-
-Pressupost: `POST /media/reports/` <= 8 (independent de les denúncies que ja hi ha); llista d'admin <= 3 (perfil + una
-consulta amb `LEFT JOIN refuge_media`), constant amb N; avisos <= 2 (perfil + avisos); resoldre: constant amb el nombre de
-denúncies relacionades.
-"""
 import pytest
 
 from apps.moderation.tests.helpers import (

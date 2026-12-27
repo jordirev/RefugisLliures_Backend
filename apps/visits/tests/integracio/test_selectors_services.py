@@ -1,28 +1,3 @@
-"""
-Selectors i services de `apps/visits` (chunk 4). Substitueixen `RefugeVisitController`/`RefugeVisitDAO` de Firestore.
-
-Contracte (`apps/visits/selectors.py`):
-- `VisitSummary`: objecte lleuger (dataclass/NamedTuple) amb els atributs `date` (`datetime.date`), `refuge_id` (`UUID`),
-  `total_visitors` (`int`, de la vista `refuge_visit_totals`), `is_visitor` (`bool`) i
-  `num_visitors` (`int`, 0 si no hi participa) **respecte a l'usuari `uid`**. Mai porta participants d'altres.
-- `list_refuge_visits(refuge_id: UUID, uid) -> list[VisitSummary]`: visites amb `visit_date >= get_madrid_today()` d'un
-  refugi, ordenades per data ascendent (**1 consulta**).
-- `list_user_visits(uid) -> list[VisitSummary]`: totes les visites on participa `uid` (passades i futures), ordre
-  `(date DESC, refuge_id)` (**1 consulta**; index `(user_uid) INCLUDE …`, B5).
-
-Contracte (`apps/visits/services.py`; `visit_date` es un `datetime.date`; cap tupla, nomes excepcions de domini):
-- excepcions: `RefugeNotFound` (refugi inexistent o id que no es UUID), `VisitNotFound`, `VisitDateInPast`,
-  `AlreadyRegistered`, `NotRegistered`;
-- `get_refuge_visits(uid, refuge_id) -> list[VisitSummary]` (llanca `RefugeNotFound`) i `get_user_visits(uid)`;
-- `create_visit(uid, refuge_id, visit_date, num_visitors) -> VisitSummary`: `RefugeNotFound`, `VisitDateInPast`
-  (`visit_date < get_madrid_today()`), `AlreadyRegistered`; `INSERT … ON CONFLICT DO NOTHING` (M4);
-- `update_visit(uid, refuge_id, visit_date, num_visitors) -> VisitSummary`: `VisitNotFound` (visita o refugi
-  inexistents, **sense** comprovar la data), `NotRegistered`;
-- `remove_visitor(uid, refuge_id, visit_date) -> None`: `VisitNotFound`, `NotRegistered`; si era l'últim
-  participant, la visita desapareix (vegeu `test_visita_sense_ningu.py`);
-- `process_yesterday_visits(day=None) -> dict` i `purge_old_visits() -> int`: vegeu `test_process_yesterday_visits.py`.
-Les funcions s'executen dins el context de RLS de la peticio (`rls_context(uid=…)` als tests).
-"""
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
@@ -59,8 +34,6 @@ def scene():
     return make_refuge(name='R1'), make_refuge(name='R2', lat=43)
 
 
-# ---------- selectors ----------
-
 def test_list_refuge_visits_nomes_actuals_i_futures_ordenades(SEL, scene):
     r1, r2 = scene
     make_visit(r1, day(-1), {'u1': 1})
@@ -76,7 +49,7 @@ def test_list_user_visits_nomes_les_seves_passades_i_futures_en_ordre_descendent
     r1, r2 = scene
     make_visit(r1, day(-10), {'u1': 1})
     make_visit(r1, day(5), {'u1': 2, 'u2': 3})
-    make_visit(r2, day(2), {'u2': 7})                          # no hi participa
+    make_visit(r2, day(2), {'u2': 7})
     make_visit(r2, day(-3), {'u1': 4})
     with rls_context(uid='u1'):
         rows = SEL.list_user_visits('u1')
@@ -96,8 +69,6 @@ def test_els_selectors_no_exposen_participants_alienes(SEL, scene):
         text = repr(SEL.list_refuge_visits(r1.pk, 'u1'))
     assert 'u2' not in text
 
-
-# ---------- create_visit ----------
 
 def test_create_visit_crea_la_visita_i_el_participant(S, scene):
     r1, _ = scene
@@ -120,7 +91,7 @@ def test_create_visit_afegeix_un_segon_usuari_a_la_mateixa_visita(S, scene):
     with rls_context(uid='u2'):
         v = S.create_visit('u2', r1.pk, day(2), 2)
     assert attrs(v) == (day(2), r1.pk, 5, True, 2)
-    assert len(visit_rows(r1)) == 1                              # M4: una sola visita per (refugi, data)
+    assert len(visit_rows(r1)) == 1
     assert participant_rows(visit_rows(r1)[0]) == {'u1': 3, 'u2': 2}
 
 
@@ -167,7 +138,6 @@ def test_create_visit_ja_registrat_no_deixa_cap_visita_nova(S, scene):
 
 
 def test_create_visit_en_un_refugi_esborrat_entremig_es_refuge_not_found_i_no_un_500(S, scene):
-    """La FK es diferida: sense `fk_checked_now` l'`IntegrityError` sortiria al `COMMIT`, fora de la vista."""
     r1, _ = scene
 
     def exists_and_then_deleted(pk):
@@ -179,8 +149,6 @@ def test_create_visit_en_un_refugi_esborrat_entremig_es_refuge_not_found_i_no_un
             S.create_visit('u1', r1.pk, day(2), 1)
     assert visit_rows() == []
 
-
-# ---------- update_visit ----------
 
 def test_update_visit_canvia_nomes_la_fila_de_l_usuari(S, scene):
     r1, _ = scene
@@ -214,10 +182,8 @@ def test_update_visit_inexistent(S, scene, rid):
         with pytest.raises(S.VisitNotFound):
             S.update_visit('u1', rid, day(2), 1)
         with pytest.raises(S.VisitNotFound):
-            S.update_visit('u1', r1.pk, day(9), 1)               # el refugi existeix, la visita no
+            S.update_visit('u1', r1.pk, day(9), 1)
 
-
-# ---------- remove_visitor ----------
 
 def test_remove_visitor_treu_nomes_l_usuari(S, scene):
     r1, _ = scene
@@ -256,8 +222,6 @@ def test_remove_visitor_no_toca_les_files_dels_altres_encara_que_la_rls_no_les_v
     assert participant_rows(vid) == {'u2': 2, 'u3': 1}
 
 
-# ---------- get_refuge_visits / get_user_visits ----------
-
 def test_get_refuge_visits_refugi_inexistent(S, scene):
     with rls_context(uid='u1'):
         with pytest.raises(S.RefugeNotFound):
@@ -281,12 +245,11 @@ def test_get_user_visits_i_get_refuge_visits_retornen_visit_summary(S, scene):
 
 
 def test_avui_es_el_de_madrid_i_no_el_d_utc(S, scene):
-    """A les 00:30 de Madrid (23:30 UTC del dia abans) «avui» ja es el dia nou: ahir (UTC) es del passat."""
     from datetime import datetime, timezone as dt_tz
     from unittest import mock
     r1, _ = scene
-    instant = datetime(2026, 3, 10, 23, 30, tzinfo=dt_tz.utc)               # 11/03 00:30 a Madrid (CET)
+    instant = datetime(2026, 3, 10, 23, 30, tzinfo=dt_tz.utc)
     with mock.patch('django.utils.timezone.now', return_value=instant), rls_context(uid='u1'):
         with pytest.raises(S.VisitDateInPast):
-            S.create_visit('u1', r1.pk, instant.date(), 1)                  # 10/03: avui UTC, ahir a Madrid
+            S.create_visit('u1', r1.pk, instant.date(), 1)
         assert S.create_visit('u1', r1.pk, instant.date() + timedelta(days=1), 1).date.isoformat() == '2026-03-11'

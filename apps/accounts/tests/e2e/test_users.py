@@ -1,4 +1,3 @@
-"""Perfil d'usuari: alta, consulta, edició i confirmació de l'edat."""
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -14,7 +13,6 @@ ADULT = '1990-05-01'
 
 
 def turned_16(days_left=0):
-    """Data de naixement de qui fa 16 anys d'aquí a `days_left` dies."""
     today = get_madrid_today()
     return (today.replace(year=today.year - 16) + timedelta(days=days_left)).isoformat()
 
@@ -37,19 +35,16 @@ def assert_rejected(response, field):
 
 @pytest.fixture(scope='module')
 def me(make_user):
-    """Usuari per als casos que no deixen rastre o que tant li fa com queda el perfil."""
     return make_user()
 
 
 @pytest.fixture(scope='module')
 def newcomer(login):
-    """Compte de Firebase sense perfil: cap test que el fa servir no l'arriba a crear."""
     return login(seed_uid('e2e-nouvingut'))
 
 
 @pytest.fixture
 def new_account(login):
-    """Compte de Firebase acabat de fer, encara sense perfil."""
     return login(seed_uid(f'e2e-{secrets.token_hex(6)}'))
 
 
@@ -66,7 +61,7 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded):
         'image', 256, 256, anna.uid)
     assert avatar['thumb_url'] == avatar['url']
     assert profile(seeded('sense-edat'))['age_confirmed'] is False
-    assert profile(seeded('bloquejat'))['username'] == 'Seed bloquejat'   # un bloquejat encara veu el seu perfil
+    assert profile(seeded('bloquejat'))['username'] == 'Seed bloquejat'
 
 
 def test_d_un_altre_nomes_se_n_veu_el_nom_i_l_avatar(seeded, admin, me):
@@ -95,7 +90,7 @@ def test_alta_completa(new_account):
     response = new_account.post('/users/', {'username': 'Un altre', 'language': 'es'})
     assert response.status_code == 409
     assert response.json() == {'error': f'Usuari amb UID {new_account.uid} ja existeix'}
-    assert profile(new_account) == body                                   # el segon intent no canvia res
+    assert profile(new_account) == body
 
 
 def test_alta_sense_dades(new_account):
@@ -106,7 +101,7 @@ def test_alta_sense_dades(new_account):
 
 
 def test_tres_altes_alhora_nomes_en_creen_una(new_account):
-    profile_missing = new_account.get(f'/users/{new_account.uid}/')       # i de passada ja té el token
+    profile_missing = new_account.get(f'/users/{new_account.uid}/')
     assert profile_missing.json()['code'] == 'profile_required'
     with ThreadPoolExecutor(3) as pool:
         answers = pool.map(lambda n: new_account.post('/users/', {'username': f'Alta {n}'}), range(3))
@@ -156,7 +151,7 @@ def test_editar_un_camp_no_toca_l_altre(user):
     assert response.json() == {**before, 'language': 'fr', 'username': 'Nou Nom'}
     assert user.patch(path, {'username': 'Tots dos', 'language': 'ES'}).json() == {
         **before, 'language': 'es', 'username': 'Tots dos'}
-    assert user.patch(path, {'username': ''}).json()['username'] == ''    # es pot deixar sense nom
+    assert user.patch(path, {'username': ''}).json()['username'] == ''
     assert profile(user) == {**before, 'language': 'es', 'username': ''}
 
 
@@ -188,7 +183,7 @@ def test_ningu_edita_el_perfil_d_un_altre(me, admin, seeded):
         assert client.delete(f'/users/{biel}/').status_code == 403
         assert client.patch('/users/no-existeix/', {'username': 'Hack'}).status_code == 403
     assert me.get(f'/users/{biel}/').json()['username'] == 'Seed biel'
-    blocked = seeded('bloquejat')                                         # el bloqueig no impedeix editar el perfil
+    blocked = seeded('bloquejat')
     assert blocked.patch(f'/users/{blocked.uid}/', {}).status_code == 400
 
 
@@ -220,10 +215,10 @@ def test_confirmar_l_edat_obre_el_que_la_demana(make_user, refuge):
 
     response = user.patch(path, {'birth_date': turned_16(), 'age_threshold': 3})
     assert response.status_code == 200
-    assert response.json() == {**before, 'age_confirmed': True}           # la data de naixement no surt enlloc
+    assert response.json() == {**before, 'age_confirmed': True}
     assert user.post(visit, {'num_visitors': 1}).status_code == 201
 
-    assert user.patch(path, {'birth_date': '1900-01-01'}).status_code == 200                    # es pot repetir
+    assert user.patch(path, {'birth_date': '1900-01-01'}).status_code == 200
     assert user.patch(path, {'birth_date': day(0)}).status_code == 403
     assert profile(user)['age_confirmed'] is True
 

@@ -1,12 +1,3 @@
-"""
-Pressupost de consultes del chunk 7 (§5.3): cap N+1. El recompte exclou `set_config`/punts de desat (QueryCounter) i
-inclou la lectura de `users` de `HasProfile` (una per petició).
-
-Pressupost: `GET /experiences/?refuge_id=` <= 4 (perfil, existència del refugi, experiències, mitjans amb `Prefetch`:
-la recepta del disseny diu «2» sense comptar el perfil ni l'existència); POST <= 5; PATCH <= 5; DELETE <= 5. El que
-es verifica estrictament és que el recompte **no depèn del nombre de files** (mateix valor amb 1 i amb molts
-experiències/mitjans) i que esborrar és UN `DELETE` (la BD cascadeja els mitjans).
-"""
 import pytest
 
 from apps.experiences.tests.helpers import (
@@ -54,7 +45,6 @@ def test_llista_buida_dins_del_pressupost(client, world):
 
 
 def test_la_llista_fa_exactament_dues_consultes_de_domini(client, world):
-    """Experiències + mitjans (el recompte total inclou el perfil de `HasProfile` i l'existència del refugi)."""
     populate(world[0], 5, tag='x')
     resp, q = measure(lambda: api_get(client, list_url(world[0].pk), user_claims('u3')))
     assert resp.status_code == 200
@@ -109,6 +99,6 @@ def test_delete_constant_i_un_sol_delete(client, world):
         assert resp.status_code == 200
         sizes.append(q.count)
         deletes.append([s for s in q.queries if s.lstrip().upper().startswith('DELETE')])
-    assert sizes[0] == sizes[1] <= 6, sizes                                       # una és per a `quarantine/`
-    assert all(len(d) == 1 and 'experiences' in d[0] for d in deletes), deletes   # els mitjans cauen per la FK
+    assert sizes[0] == sizes[1] <= 6, sizes
+    assert all(len(d) == 1 and 'experiences' in d[0] for d in deletes), deletes
     assert exp_ids() == []

@@ -1,12 +1,3 @@
-"""
-Pressupost de consultes del chunk 8 (§5.3): cap N+1. El recompte exclou `set_config`/punts de desat (`QueryCounter`) i
-inclou la lectura de `users` de `HasProfile` (una per petició).
-
-Pressupost: llistes (admin i meves) <= 2 (perfil + llista, amb les fotos i els payloads com a columnes `jsonb`);
-POST create <= 5 (inclou la consulta de duplicats); POST update/delete <= 5 (perfil, refugi per a la foto, inserció...); reject <= 4. El que es verifica
-estrictament és que el recompte **no depèn del nombre de files**: llistes amb 1 i 15 propostes, aprovar un `update` amb
-1 i 10 enllaços, aprovar un `delete` amb 0 i 20 propostes pendents més i moltes dades relacionades (la BD cascadeja).
-"""
 import pytest
 
 from apps.proposals.tests.helpers import (
@@ -116,14 +107,14 @@ def test_approve_create_constant_amb_el_nombre_d_enllacos(client, world):
         resp, q = measure(lambda: api_post(client, approve_url(pid), admin_claims('adm')))
         assert resp.status_code == 200, resp.content
         out.append(q.count)
-    assert out[0] <= out[1] <= out[0] + 1 and out[1] <= 15, out         # com a molt +1 (enllaços en un sol INSERT)
+    assert out[0] <= out[1] <= out[0] + 1 and out[1] <= 15, out
 
 
 def test_approve_delete_constant_amb_les_propostes_pendents_i_les_dades_relacionades(client, world):
     from apps.proposals.tests.helpers import make_user
     rs = [make_refuge(name=f'D{i}', lat=45 + i) for i in range(2)]
     make_user('u9')
-    for i in range(20):                                                   # moltes pendents del segon refugi
+    for i in range(20):
         make_proposal('update', refuge=rs[1], minutes=i)
     for i in range(10):
         make_media(rs[1], 'u9', key=f'k/{i}.webp', minutes=i)
@@ -134,7 +125,7 @@ def test_approve_delete_constant_amb_les_propostes_pendents_i_les_dades_relacion
         resp, q = measure(lambda: api_post(client, approve_url(pid), admin_claims('adm')))
         assert resp.status_code == 200, resp.content
         deletes = [s for s in q.queries if s.upper().startswith('DELETE') and 'refuges"."refuges' in s]
-        assert len(deletes) == 1, q.queries                               # UN sol DELETE del refugi: cascada a la BD
+        assert len(deletes) == 1, q.queries
         out.append(q.count)
-    assert out[0] <= out[1] <= out[0] + 2 and out[1] <= 20, out           # +2: lectura de claus d'R2 i esborrat
+    assert out[0] <= out[1] <= out[0] + 2 and out[1] <= 20, out
     assert proposal_row(pid)['status'] == 'approved'

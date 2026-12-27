@@ -1,12 +1,3 @@
-"""
-Esquema físic de `moderation.0001` (chunk 9; docs/design/postgres-schema.md §2.20–§2.22, §3, §6.3, §7.2): taules
-`moderation.media_reports`, `moderation.moderation_notices` i `moderation.moderation_hash_blocklist` amb columnes,
-`CHECK` i `UNIQUE` amb els noms del disseny, FK reals amb el seu `ON DELETE`, índexs, RLS, grants, la funció
-`fn_hash_match` i els *triggers* `refuges_detach_legal_hold` / `users_detach_legal_hold`.
-
-Ordre de migracions (§6.2): `uploads.0001` (i `accounts`, `refuges`) -> `moderation.0001`. `media_deletion_queue` NO
-s'implementa en aquest chunk (D40).
-"""
 import re
 
 import pytest
@@ -53,8 +44,6 @@ def _fks(conn, table):
           FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = %s::regclass""", [table])}
 
 
-# ---------- migracions ----------
-
 def test_migracio_aplicada_pel_migrator(migrator_db):
     assert fetch_one(migrator_db, "SELECT count(*) FROM django_migrations WHERE app = 'moderation' "
                                   "AND name LIKE '0001%%'")[0] == 1
@@ -66,7 +55,7 @@ def test_la_migracio_depen_d_accounts_refuges_uploads_i_audit():
     node = [k for k in loader.graph.node_map if k[0] == 'moderation' and k[1].startswith('0001')]
     assert node, 'cal una migracio `moderation.0001_*`'
     apps = {app for app, _ in loader.graph.forwards_plan(node[0])}
-    assert {'accounts', 'refuges', 'uploads', 'audit'} <= apps          # el trigger d'usuari toca `audit.audit_logs`
+    assert {'accounts', 'refuges', 'uploads', 'audit'} <= apps
 
 
 def test_models_i_migracions_sincronitzats(migrator_db):
@@ -97,11 +86,8 @@ def test_taules_amb_rls_sense_force_i_propietat_del_migrator(migrator_db, table)
 
 
 def test_media_deletion_queue_no_s_implementa_en_aquest_chunk(migrator_db):
-    """D40 (1): els chunks 7 i 8 esborren a R2 de manera síncrona; la cua queda a TECH_DEBT."""
     assert fetch_one(migrator_db, "SELECT to_regclass('moderation.media_deletion_queue')") == (None,)
 
-
-# ---------- media_reports ----------
 
 def test_columnes_de_media_reports(migrator_db):
     c = _columns(migrator_db, REPORTS)
@@ -186,8 +172,8 @@ def test_unicitats_de_media_reports(migrator_db):
 
 def test_indexs_de_media_reports(migrator_db):
     cols = {c: w for _, c, w, _ in _indexes(migrator_db, REPORTS).values()}
-    assert 'status, priority, created_at, id' in cols, cols              # llista d'admin
-    assert 'reporter_uid' in cols                                         # FK/cascada
+    assert 'status, priority, created_at, id' in cols, cols
+    assert 'reporter_uid' in cols
     assert 'media_creator_uid' in cols and 'media_creator_uid IS NOT NULL' in cols['media_creator_uid']
     assert 'resolved_by' in cols and 'resolved_by IS NOT NULL' in cols['resolved_by']
 
@@ -202,8 +188,6 @@ def test_fk_de_media_reports(migrator_db):
         assert (got_del, ref) == (deltype, target), column
         assert name == f'media_reports_{column}_fk'
 
-
-# ---------- moderation_notices ----------
 
 def test_columnes_de_moderation_notices(migrator_db):
     c = _columns(migrator_db, NOTICES)
@@ -251,8 +235,6 @@ def test_indexs_dels_avisos(migrator_db):
     assert 'refuge_id' in cols and 'refuge_id IS NOT NULL' in cols['refuge_id']
 
 
-# ---------- llista de hashes ----------
-
 def test_columnes_de_la_llista_de_hashes(migrator_db):
     c = _columns(migrator_db, BLOCKLIST)
     assert set(c) == {'id', 'sha256', 'phash', 'category', 'source', 'added_at'}
@@ -297,8 +279,6 @@ def test_fn_hash_match_security_definer_amb_search_path_i_execute_nomes_per_a_ap
     assert args == 'p_sha256 text, p_phash bigint, p_max_distance integer DEFAULT 6'
 
 
-# ---------- politiques i grants ----------
-
 def test_politiques_rls_noms_i_ordres(migrator_db):
     rows = fetch_all(migrator_db, "SELECT tablename, policyname, cmd, roles::text FROM pg_policies "
                                   "WHERE schemaname = 'moderation' AND tablename IN ('media_reports', "
@@ -321,8 +301,6 @@ def test_matriu_de_grants_d_app(app_db, table, expected):
     assert got == expected
 
 
-# ---------- triggers de conservacio legal_hold (§2.1, §2.20) ----------
-
 def test_trigger_de_refugi_que_desvincula_les_denuncies_legal_hold(migrator_db):
     row = fetch_one(migrator_db, """
         SELECT t.tgname, t.tgenabled, (t.tgtype & 2) = 2 AS before_, (t.tgtype & 1) = 1 AS per_row,
@@ -344,7 +322,6 @@ def test_trigger_d_usuari_que_desvincula_denuncies_i_auditoria_legal_hold(migrat
 
 
 def test_reverse_sql_desfa_el_forward_i_es_pot_tornar_a_aplicar(migrator_db):
-    """`REVERSE_SQL` treu triggers, funcions, RLS, grants i FK; `FORWARD_SQL` es pot reaplicar (tot en un rollback)."""
     from importlib import import_module
 
     from django.db import transaction

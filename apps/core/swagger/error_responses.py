@@ -1,13 +1,6 @@
-"""
-Respostes d'error reutilitzables per a la documentació Swagger/OpenAPI
-Aquestes respostes reflecteixen el format real que retornen els endpoints en cas d'error
-"""
 from drf_yasg import openapi
 
 
-# ========== SCHEMAS REUTILITZABLES PER A ERRORS ==========
-
-# Schema bàsic d'error amb un sol camp "error"
 ERROR_SCHEMA_SIMPLE = openapi.Schema(
     type=openapi.TYPE_OBJECT,
     properties={
@@ -16,7 +9,6 @@ ERROR_SCHEMA_SIMPLE = openapi.Schema(
     required=['error']
 )
 
-# Schema d'error 401 amb error i message
 ERROR_SCHEMA_401 = openapi.Schema(
     type=openapi.TYPE_OBJECT,
     properties={
@@ -26,7 +18,6 @@ ERROR_SCHEMA_401 = openapi.Schema(
     required=['error', 'message']
 )
 
-# Schema d'error amb detalls de validació
 ERROR_SCHEMA_WITH_DETAILS = openapi.Schema(
     type=openapi.TYPE_OBJECT,
     properties={
@@ -43,7 +34,6 @@ ERROR_SCHEMA_WITH_DETAILS = openapi.Schema(
     required=['error']
 )
 
-# Schema per a error 409 amb renovation solapada
 ERROR_SCHEMA_OVERLAP = openapi.Schema(
     type=openapi.TYPE_OBJECT,
     properties={
@@ -69,8 +59,6 @@ ERROR_SCHEMA_OVERLAP = openapi.Schema(
     },
     required=['error', 'overlapping_renovation']
 )
-
-# ========== ERRORS GENERALS ==========
 
 ERROR_400_INVALID_DATA = openapi.Response(
     description="Dades invàlides",
@@ -271,13 +259,9 @@ ERROR_500_INTERNAL_ERROR = openapi.Response(
     }
 )
 
-# ========== RESPOSTES D'ÈXIT ESPECIALS ==========
-
 SUCCESS_204_NO_CONTENT = openapi.Response(
     description="Recurs eliminat correctament"
 )
-
-# ========== ERRORS ESPECÍFICS DE MITJANS ==========
 
 ERROR_404_MEDIA_NOT_FOUND = openapi.Response(
     description="Mitjà no trobat",
@@ -309,8 +293,6 @@ ERROR_403_NOT_MEDIA_OWNER = openapi.Response(
     }
 )
 
-# ========== ERRORS ESPECÍFICS PER PROPOSTES DE REFUGIS ==========
-
 ERROR_404_PROPOSAL_NOT_FOUND = openapi.Response(
     description='Proposta no trobada',
     schema=ERROR_SCHEMA_SIMPLE,
@@ -331,9 +313,6 @@ ERROR_409_PROPOSAL_ALREADY_REVIEWED = openapi.Response(
     }
 )
 
-
-# ========== ERRORS AMB CODI EXPLÍCIT (feature images) ==========
-# Format: {"error": "<codi>", "code": "<codi>", "message": "<text>"}
 
 ERROR_SCHEMA_CODED = openapi.Schema(
     type=openapi.TYPE_OBJECT,

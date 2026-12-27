@@ -1,12 +1,3 @@
-"""
-Una proposta aprovada amb `condition` **reinicia** la mitjana del refugi (§2.9, decisió del PO): `c = valor`, `n = 1`,
-`condition_reset_at = now()`; ja no és «un vot més» com feia `ConditionService.calculate_condition_average`. La interacció
-amb el *trigger* d'experiències (regla del «vot antic», D2): una experiència comptada abans del reinici
-(`condition_counted_at < condition_reset_at`) que després canvia el valor compta com a vot nou.
-
-Nota: dins un test tot passa a la mateixa transacció (`now()` constant), així que els instants antics es fixen a mà
-(`set_counted_at`), com a `apps/experiences/tests/integracio/test_condition_trigger.py`.
-"""
 import pytest
 
 from apps.core.rls import rls_context
@@ -34,7 +25,6 @@ def vote_new(uid, refuge, value):
 
 @pytest.fixture
 def voted(world):
-    """Refugi amb dues experiències antigues (valors 3 i 1 -> mitjana 2, n = 2)."""
     r = world[0]
     e1, e2 = make_experience(r, 'u1', condition=3), make_experience(r, 'u2', condition=1)
     assert refuge_state(r)[:2] == (2.0, 2)
@@ -54,12 +44,11 @@ def test_les_experiencies_antigues_compten_com_a_vot_nou_en_canviar_de_valor_des
     r, e1, e2 = voted
     approve(services, make_proposal('update', refuge=r, payload={'condition': 2}))
     assert refuge_state(r)[:2] == (2.0, 1)
-    # Nota: un PATCH que no canvia el valor no fa res (§2.9); `e1` valia 3, per això passa a 2.
-    vote_update('u1', e1, 2)                                  # vot nou: (2·1 + 2) / 2
+    vote_update('u1', e1, 2)
     assert refuge_state(r)[:2] == (2.0, 2)
-    vote_update('u2', e2, 0)                                  # vot nou: (2·2 + 0) / 3
+    vote_update('u2', e2, 0)
     assert refuge_state(r)[0] == pytest.approx(4 / 3) and refuge_state(r)[1] == 3
-    vote_update('u1', e1, 1)                                  # ja recomptada: només ajusta (2 -> 1) / 3
+    vote_update('u1', e1, 1)
     assert refuge_state(r)[0] == pytest.approx(4 / 3 - 1 / 3) and refuge_state(r)[1] == 3
 
 
@@ -84,7 +73,7 @@ def test_un_update_sense_condition_no_reinicia_i_les_experiencies_continuen_igua
     r, e1, _ = voted
     approve(services, make_proposal('update', refuge=r, payload={'places': 7}))
     assert refuge_state(r) == (2.0, 2, None)
-    vote_update('u1', e1, 2)                                  # ajust (3 -> 2) / 2
+    vote_update('u1', e1, 2)
     assert refuge_state(r)[:2] == (1.5, 2)
 
 

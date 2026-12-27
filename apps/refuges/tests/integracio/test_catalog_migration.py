@@ -1,4 +1,3 @@
-"""Migració de dades `0004_catalog_2026_12`: porta el catàleg nou a una BD que ja té refugis (rol `migrator`)."""
 import importlib
 import json
 from types import SimpleNamespace
@@ -20,7 +19,6 @@ def new(name, **fields):
 
 @pytest.fixture
 def migrate(wipe_catalog, tmp_path, monkeypatch):
-    """`migrate(abans, després, surten, moguts)`: carrega el catàleg antic, prepara la BD i aplica la migració."""
     def load(old):
         path = tmp_path / 'old.json'
         path.write_text(json.dumps(old), encoding='utf-8')
@@ -33,7 +31,7 @@ def migrate(wipe_catalog, tmp_path, monkeypatch):
         migration.forwards(None, SimpleNamespace(connection=wipe_catalog))
 
     yield SimpleNamespace(load=load, apply=apply, db=wipe_catalog)
-    execute(wipe_catalog, 'DELETE FROM proposals.refuge_proposals')         # no s'esborren amb el refugi
+    execute(wipe_catalog, 'DELETE FROM proposals.refuge_proposals')
 
 
 def ids(db):

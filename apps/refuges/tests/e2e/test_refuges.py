@@ -1,4 +1,3 @@
-"""Catàleg de refugis: mapa, cerca amb filtres, detall segons qui mira i altitud."""
 import re
 import secrets
 from types import SimpleNamespace
@@ -35,7 +34,6 @@ def results(client, **params):
 
 @pytest.fixture(scope='module')
 def catalog(make_user, admin):
-    """Tres refugis amb una paraula única al nom: `tarn` (complet), `cabana` (amb zeros) i `buit` (només nom i lloc)."""
     author, word = make_user(), secrets.token_hex(8)
     payloads = {
         'tarn': {'name': seed_name(f'Estanyol Tàrteres {word}'), 'coord': ocean(), 'altitude': 2100, 'places': 8,
@@ -59,7 +57,7 @@ def catalog(make_user, admin):
 def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(anonymous):
     llac = str(seed_id('llac'))
     refuge = anonymous.get(f'/refuges/{llac}/').json()
-    assert refuge.pop('condition') in (1, 2)                   # 2 si les seeds d'`experiences` també hi són
+    assert refuge.pop('condition') in (1, 2)
     assert refuge == {
         'id': llac, 'name': seed_name('llac'), 'coord': {'lat': 30.0, 'long': -40.0}, 'altitude': 2100, 'places': 8,
         'info_comp': info_comp(cheminee=1, eau=1), 'description': 'Refugi de prova «llac»',
@@ -211,7 +209,6 @@ def test_el_cataleg_no_s_escriu_directament_ni_sent_admin(admin, anonymous, cata
 
 
 def test_altitud_d_un_punt(seeded):
-    """La dona un tercer (Open-Elevation o, si falla, Open-Meteo): si no respon cap, la resposta ha de ser el 500 documentat."""
     response = seeded('anna').get('/refuges/elevation/', params={'lat': 42.63, 'lng': 0.65})
     if response.status_code == 200:
         assert set(response.json()) == {'elevation'}

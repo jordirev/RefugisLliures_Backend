@@ -1,4 +1,3 @@
-"""Mínim privilegi del rol `app` després de `core.0001` (§7.1-7.2): es prova de debò amb el rol de l'aplicació."""
 import pytest
 from django.db import DatabaseError, transaction
 
@@ -19,7 +18,6 @@ def _ha_de_fallar(conn, sql):
 
 
 def _public_te_execute(acl):
-    """`proacl` en text (`{a=X/b,...}`): una entrada sense rol davant (`=X/`) és PUBLIC."""
     return any(item.startswith('=') for item in acl.strip('{}').split(','))
 
 
@@ -62,7 +60,6 @@ def test_les_funcions_core_no_son_executables_per_public(app_db, sig):
 
 
 def test_funcions_core_security_definer_amb_search_path_fixat(app_db):
-    """Si mai n'hi ha, una funció SECURITY DEFINER ha de fixar `search_path` (evita segrest per objectes del cridant)."""
     rows = fetch_all(app_db, "SELECT p.oid::regprocedure::text, p.prosecdef, p.proconfig FROM pg_proc p "
                              "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'core'")
     assert rows

@@ -4,13 +4,6 @@ from django.db import migrations
 
 from apps.core.migration_utils import PostgresRunSQL
 
-# Esborrar una experiència (també en cascada, amb el compte del creador) en retira el vot (decisió del PO, 25/12/2026).
-# Respecte de `0002_condition_trigger_lock`:
-# - el primer vot (`n = 0`) desa a `condition_seed` la condició que substitueix, i en retirar l'últim vot es recupera;
-# - branca `DELETE`: no fa res si el refugi també s'esborra, si el vot és anterior a l'últim reinici (ja no compta) o si
-#   només queda el valor d'una proposta aprovada, que no és cap vot d'experiència;
-# - l'arrodoniment evita que un error de coma flotant (1,4999… en lloc d'1,5) canviï l'enter que veu el client.
-# `CREATE OR REPLACE` conserva el `REVOKE` i els altres dos triggers.
 FN_CONDITION = """
 CREATE OR REPLACE FUNCTION activity.fn_experience_condition() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, refuges AS $$

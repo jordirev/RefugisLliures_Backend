@@ -1,14 +1,3 @@
-"""
-Ajudes de test del domini propostes de refugi (chunk 8).
-
-Reutilitza les dels chunks 2-6 (`make_user` amb l'edat confirmada, `make_refuge`, `as_owner`, `sql`, `QueryCounter`,
-`api_*`...). Els models de producció (`apps.proposals`) encara no existeixen quan s'escriuen els tests: s'importen de
-manera mandrosa (`proposal_models()`) perquè cada test falli pel seu propi motiu.
-
-Les files de `proposals.refuge_proposals` dels fixtures es creen amb SQL pla (rol `app` dins `system_context()`, que
-passa la RLS i **no** salta els `CHECK`) perquè no depenguin del nom dels models ni dels services. El catàleg de
-refugis es crea com a propietari (`as_owner()`), igual que als chunks anteriors.
-"""
 import importlib
 import json
 import uuid
@@ -26,11 +15,11 @@ REFUGES = '/api/refuges/'
 PROPOSAL_KEYS = {'id', 'refuge_id', 'refuge_snapshot', 'action', 'payload', 'comment', 'status', 'creator_uid',
                  'created_at', 'reviewer_uid', 'reviewed_at', 'rejection_reason'}
 ALLOWED_REFUGE_FIELDS = ['altitude', 'condition', 'coord', 'departement', 'description', 'info_comp', 'links', 'name',
-                         'places', 'region', 'type']          # llista blanca sense `remarque` (S-6)
+                         'places', 'region', 'type']
 INFO_COMP_FIELDS = ['manque_un_mur', 'cheminee', 'poele', 'couvertures', 'latrines', 'bois', 'eau', 'matelas',
                     'couchage', 'bas_flancs', 'lits', 'mezzanine_etage']
 SNAPSHOT_KEYS = {'id', 'name', 'coord', 'altitude', 'places', 'info_comp', 'description', 'links', 'type',
-                 'modified_at', 'region', 'departement', 'condition'}      # refugi en forma d'API sense visitors/mitjans
+                 'modified_at', 'region', 'departement', 'condition'}
 DELETED_REASON = 'refuge has been deleted'
 UNKNOWN = 'unknown'
 
@@ -46,8 +35,6 @@ def approve_url(proposal_id):
 def reject_url(proposal_id):
     return f'{PROPOSALS}{proposal_id}/reject/'
 
-
-# ---------- Cossos de petició ----------
 
 def new_payload(**over):
     payload = {'name': 'Refugi Nou', 'coord': {'long': 1.234, 'lat': 42.567}, 'altitude': 1800, 'places': 15,
@@ -69,10 +56,7 @@ def delete_body(refuge, comment='Destruït per una allau'):
     return {'action': 'delete', 'refuge_id': str(getattr(refuge, 'pk', refuge)), 'comment': comment}
 
 
-# ---------- Dades de prova (SQL pla) ----------
-
 def snapshot_of(refuge, **over):
-    """Còpia mínima d'un refugi en forma d'API (la foto històrica que desa una proposta `update`/`delete`)."""
     data = {'id': str(refuge.pk), 'name': refuge.name, 'coord': {'lat': 42.5, 'long': 1.5}, 'altitude': None,
             'places': None, 'info_comp': {f: 0 for f in INFO_COMP_FIELDS}, 'description': '', 'links': [],
             'type': 'non gardé', 'modified_at': None, 'region': None, 'departement': None, 'condition': None}
@@ -90,12 +74,6 @@ _UNSET = object()
 def make_proposal(action='create', *, creator='u1', refuge=None, payload=_UNSET, snapshot=_UNSET, comment=None,
                   status='pending', reviewer=None, reviewed_at=None, rejection_reason=None, minutes=0,
                   created_at=None):
-    """Insereix una proposta i en retorna l'`id` (`str`). `created_at` = `T0 + minutes` si no s'indica.
-
-    Per defecte `create` porta un payload mínim vàlid, `update` el canvi `{'places': 20}` i `delete` cap payload;
-    `update`/`delete` exigeixen `refuge` i en desen una foto (`snapshot_of`). Una proposta `approved`/`rejected`
-    rep per defecte `reviewer='adm'` i `reviewed_at = created_at + 1 min` (el `CHECK` de revisió ho exigeix).
-    """
     if payload is _UNSET:
         payload = {'create': new_payload(), 'update': {'places': 20}, 'delete': None}[action]
     if snapshot is _UNSET:
@@ -119,7 +97,6 @@ PROPOSAL_COLS = ('id', 'refuge_id', 'action', 'status', 'payload', 'refuge_snaps
 
 
 def proposal_row(proposal_id):
-    """Fila de `proposals.refuge_proposals` com a diccionari (`id`/`refuge_id` com a `str`) o `None`."""
     rows = sql(f'SELECT {", ".join(PROPOSAL_COLS)} FROM proposals.refuge_proposals WHERE id = %s', [proposal_id])
     if not rows:
         return None
@@ -146,7 +123,6 @@ def refuge_ids():
 
 
 def refuge_state(refuge_id):
-    """Estat complet d'un refugi (columnes, serveis `amenities` i enllaços per `position`) o `None`."""
     rows = sql('SELECT name, surname, type, ST_X(coord::geometry), ST_Y(coord::geometry), altitude, places, '
                'description, region, departement, modified_at, condition, num_contributed_conditions, '
                'condition_reset_at FROM refuges.refuges WHERE id = %s', [refuge_id])
@@ -170,7 +146,6 @@ def utc(*args):
 
 
 def new_refuge_id(proposal_id):
-    """`refuge_id` que l'aprovació d'una proposta `create` ha desat a la proposta."""
     return proposal_row(proposal_id)['refuge_id']
 
 

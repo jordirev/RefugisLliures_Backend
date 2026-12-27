@@ -1,13 +1,3 @@
-"""
-RLS amb el rol `app` (§2.18, §2.5-2.7, §7.5): anònim, propi, aliè, admin i sistema.
-
-- `proposals.refuge_proposals`: `SELECT` propi/admin/sistema; `INSERT` només `creator_uid = {U}` i `pending` (o sistema);
-  `UPDATE` només admin/sistema (aprovar, rebutjar, rebuig automàtic); cap `DELETE` (ni grant): l'historial no s'esborra.
-- Catàleg (`refuges`, `refuge_amenities`, `refuge_links`): escriptura només admin/sistema; un usuari normal no hi escriu
-  (tampoc `condition`/`num_contributed_conditions`, que només toca el *trigger* d'experiències i l'aprovació).
-
-Un `INSERT` denegat per la RLS llança error; un `UPDATE`/`DELETE` denegat afecta 0 files; sense grant, error.
-"""
 import pytest
 from django.db import DatabaseError, connection, transaction
 
@@ -47,8 +37,6 @@ def _denied(fn):
             fn()
 
 
-# =================================== proposals: SELECT ===================================
-
 @pytest.mark.parametrize('ctx,sees', [('anon', 0), ('own', 1), ('other', 0), ('admin', 1), ('system', 1)])
 def test_select_de_la_proposta_d_u1(world, ctx, sees):
     make_proposal(creator='u1')
@@ -75,8 +63,6 @@ def test_sense_context_no_es_veu_res_fail_closed(world):
         cur.execute('SELECT count(*) FROM proposals.refuge_proposals')
         assert cur.fetchone() == (0,)
 
-
-# =================================== proposals: INSERT ===================================
 
 INSERT = ("INSERT INTO proposals.refuge_proposals (action, status, payload, creator_uid) "
           "VALUES ('create', %s, %s::jsonb, %s)")
@@ -110,8 +96,6 @@ def test_insert_amb_returning_sota_rls(world):
     assert len(rows) == 1 and rows[0][0] is not None
 
 
-# =================================== proposals: UPDATE / DELETE ===================================
-
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_update_nomes_admin_o_sistema(world, ctx):
     pid = make_proposal(creator='u1')
@@ -135,8 +119,6 @@ def test_cap_delete_ni_per_a_admin_ni_sistema(world, ctx):
     _denied(lambda: _run(ctx, 'DELETE FROM proposals.refuge_proposals WHERE id = %s', [pid]))
     assert proposal_row(pid) is not None
 
-
-# =================================== catàleg: escriptura ===================================
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_insert_de_refugi_nomes_admin_o_sistema(world, ctx):

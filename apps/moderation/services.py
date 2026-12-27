@@ -1,19 +1,3 @@
-"""
-Escriptures de `moderation` (docs/design/postgres-schema.md §2.20–§2.22, §8.3; D40, D41): denunciar, resoldre i purgar.
-
-- **Denunciar** (`create_report`): un únic bloc `system_context()` acotat (la RLS només deixa veure les denúncies pròpies,
-  però cal comptar denunciants diferents, ocultar el mitjà i avisar-ne l'autor). El mitjà es llegeix amb `FOR UPDATE`:
-  serialitza el recompte i l'ocultació (tres denunciants alhora = un sol avís). El 409 és la restricció `UNIQUE`
-  (`media_reports_unique_reporter_uq`), traduïda per `constraint_name`.
-- **Resoldre** (`resolve_report`): una transacció (`atomic`) que resol totes les denúncies pendents del mateix mitjà amb una
-  sola decisió, un avís per decisió i un sol *strike*. Es bloquegen el mitjà i després les seves denúncies pendents per
-  `id`, el mateix ordre que en denunciar (cap interbloqueig). CSAM: primer es **copien** tots els fitxers a
-  `moderation-hold/`, després s'esborren la fila i els originals; si R2 falla, tot es desfà (l'evidència no es pot perdre).
-- **Textos** (`create_text_report`, `resolve_text_report`): experiències, dubtes i respostes, amb les mateixes
-  decisions, *strikes* i avisos. No tenen estat: una denúncia no els oculta mai, i retirar-los és esborrar-los (la
-  denúncia en conserva el text).
-- **Purgar** (`purge_expired`): retenció de §8.3 (denúncies i avisos 24 mesos després de resoldre; `legal_hold` 5 anys).
-"""
 import logging
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
@@ -54,60 +38,54 @@ HOLD_PREFIX = r2_media_service.MODERATION_HOLD_PREFIX + '/'
 HIDDEN_NOTICE_STATEMENT = ("El teu contingut s'ha ocultat de manera cautelar perquè ha rebut una denúncia que "
                            "requereix revisió. Un moderador el revisarà.")
 
-# Retenció (§8.3): mesos naturals aproximats en dies, com els 24 mesos de la decisió 9; `legal_hold`, com l'auditoria.
 RETENTION_DAYS = 730
 
 
 class RefugeNotFound(Exception):
-    """El refugi no existeix (o l'ID no és un UUID)."""
+    pass
 
 
 class MediaNotFound(Exception):
-    """El mitjà no existeix en aquest refugi, està retirat o és evidència retinguda."""
+    pass
 
 
 class OwnMedia(Exception):
-    """L'autor no pot denunciar el seu propi mitjà."""
+    pass
 
 
 class TextNotFound(Exception):
-    """L'experiència, el dubte o la resposta no existeix."""
+    pass
 
 
 class OwnText(Exception):
-    """L'autor no pot denunciar el seu propi text."""
+    pass
 
 
 class AlreadyReported(Exception):
-    """El denunciant ja havia denunciat aquest contingut."""
+    pass
 
 
 class MediaReviewPending(Exception):
-    """Una foto de l'experiència té una denúncia CSAM pendent: s'ha de resoldre abans d'esborrar l'experiència."""
+    pass
 
 
 class ReportNotFound(Exception):
-    """La denúncia no existeix (o l'ID no és un UUID)."""
+    pass
 
 
 class AlreadyResolved(Exception):
-    """La denúncia ja està resolta."""
+    pass
 
 
 class EvidenceHoldError(Exception):
-    """No s'ha pogut copiar l'evidència a `moderation-hold/` (R2): la resolució es desfà."""
+    pass
 
 
 def _opt_str(value) -> Optional[str]:
     return str(value) if value else None
 
 
-# =============================================================================
-# Denúncia
-# =============================================================================
-
 def _insert_report(*, reason: str, **fields) -> MediaReport:
-    """Desa la denúncia amb la prioritat del motiu; `AlreadyReported` si el denunciant ja la tenia."""
     try:
         with transaction.atomic():
             return MediaReport.objects.create(
@@ -121,20 +99,14 @@ def _insert_report(*, reason: str, **fields) -> MediaReport:
 
 def create_report(*, reporter_uid: str, refuge_id, media_key: str, reason: str,
                   details: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Crea la denúncia i, si toca, oculta el mitjà i en avisa l'autor. Retorna el diccionari de la resposta de l'API.
-
-    Raises: `RefugeNotFound`, `MediaNotFound`, `OwnMedia`, `AlreadyReported`.
-    """
     refuge_pk = parse_uuid(refuge_id)
     if refuge_pk is None or not refuge_selectors.refuge_exists(refuge_pk):
         raise RefugeNotFound()
-    if media_key.startswith(HOLD_PREFIX):            # evidència retinguda: no és pública
+    if media_key.startswith(HOLD_PREFIX):
         raise MediaNotFound()
     details = (details or '').strip() or None
 
     with system_context():
-        # `FOR UPDATE`: serialitza el recompte de denunciants i l'ocultació d'aquest mitjà (concurrència).
         found = list(RefugeMedia.objects.select_for_update()
                      .filter(key=media_key, refuge_id=refuge_pk).values_list('creator_id', 'status')[:1])
         if not found or found[0][1] == MediaStatus.REMOVED:
@@ -174,7 +146,6 @@ def create_report(*, reporter_uid: str, refuge_id, media_key: str, reason: str,
     }
 
 
-# Si el refugi o l'autor s'esborren alhora, el text també ha desaparegut: 404.
 _TEXT_FK_CHECKS = {
     'moderation.media_reports_refuge_id_fk': TextNotFound,
     'moderation.media_reports_media_creator_uid_fk': TextNotFound,
@@ -182,10 +153,6 @@ _TEXT_FK_CHECKS = {
 
 
 def _lock_text(content_type: str, content_id) -> None:
-    """
-    Serialitza denunciar i resoldre un mateix text fins al `COMMIT`: una denúncia en curs entra a la decisió o ja no
-    troba el text. No es bloqueja la fila perquè `app` no té `UPDATE` sobre els dubtes ni les respostes.
-    """
     with connection.cursor() as cur:
         cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
                     [f'text-report:{content_type}:{content_id}'])
@@ -193,13 +160,6 @@ def _lock_text(content_type: str, content_id) -> None:
 
 def create_text_report(*, reporter_uid: str, content_type: str, content_id, reason: str,
                        details: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Crea la denúncia d'un text (`content_type` de `TEXT_TYPES`) i en guarda una còpia. No l'oculta. Retorna el
-    diccionari de la resposta de l'API. Si ja se n'ha resolt una del mateix denunciant, només se n'accepta una altra
-    quan l'autor ha canviat el text.
-
-    Raises: `TextNotFound`, `OwnText`, `AlreadyReported`.
-    """
     text_pk = parse_uuid(content_id)
     if text_pk is None:
         raise TextNotFound()
@@ -226,13 +186,8 @@ def create_text_report(*, reporter_uid: str, content_type: str, content_id, reas
     }
 
 
-# =============================================================================
-# Resolució
-# =============================================================================
-
 def _notify(creator_uid: Optional[str], notice_type: str, statement: str, report: MediaReport, action: str,
             strikes: Optional[int] = None) -> None:
-    """Un avís de decisió per a l'autor del contingut (cap si l'autor ja no existeix)."""
     if not creator_uid:
         return
     ModerationNotice.objects.create(
@@ -242,10 +197,6 @@ def _notify(creator_uid: Optional[str], notice_type: str, statement: str, report
 
 
 def _lock_related(report: MediaReport) -> Tuple[MediaReport, List[MediaReport]]:
-    """
-    Bloqueja les denúncies pendents del mateix contingut, per `id` (ordre determinista). Retorna `report` rellegida
-    (l'autor pot haver esborrat el compte mentrestant) i totes. `AlreadyResolved` si ja l'ha resolta un altre admin.
-    """
     same = ({'media_key': report.media_key, 'refuge_id': report.refuge_id}
             if report.content_type == ContentType.MEDIA
             else {'content_type': report.content_type, 'content_id': report.content_id})
@@ -257,7 +208,6 @@ def _lock_related(report: MediaReport) -> Tuple[MediaReport, List[MediaReport]]:
 
 
 def _open_report(report_id, content_types) -> MediaReport:
-    """La denúncia pendent. Raises: `ReportNotFound` (també si és d'un altre tipus de contingut), `AlreadyResolved`."""
     pk = parse_uuid(report_id)
     report = MediaReport.objects.filter(pk=pk, content_type__in=content_types).first() if pk else None
     if report is None:
@@ -269,10 +219,6 @@ def _open_report(report_id, content_types) -> MediaReport:
 
 def _sanction(report: MediaReport, *, action: str, statement: str, is_csam: bool,
               admin_uid: str) -> Tuple[Optional[int], bool]:
-    """
-    Conseqüències d'una retirada per a l'autor: l'*strike*, l'avís i, si toca, el bloqueig. Retorna
-    `(strikes, user_blocked)`; no fa res si l'autor ja no existeix.
-    """
     creator_uid = report.media_creator_id
     if not creator_uid:
         return None, False
@@ -297,15 +243,14 @@ def _sanction(report: MediaReport, *, action: str, statement: str, is_csam: bool
 
 def _close_reports(report: MediaReport, related: List[MediaReport], *, action: str, statement: str, is_csam: bool,
                    admin_uid: str, removed_text: Optional[str] = None) -> MediaReport:
-    """Tanca totes les denúncies `related` amb la mateixa decisió, ho audita i retorna `report` rellegida."""
     changes = dict(status=ReportStatus.RESOLVED, resolved_at=Now(), resolved_by_id=admin_uid, action=action,
                    statement=statement)
     if action != ReportAction.DISMISS:
         changes['removed_text'] = removed_text
-        if is_csam:                                     # descartada: les germanes corrents no es retenen 5 anys
+        if is_csam:
             changes['legal_hold'] = True
     elif report.content_type != ContentType.MEDIA and not report.media_creator_id:
-        changes['content_text'] = ''                    # l'autor ha esborrat el compte: com fa el *trigger*
+        changes['content_text'] = ''
     MediaReport.objects.filter(pk__in=[r.pk for r in related]).update(**changes)
     audit.audit_log_service.log(admin_uid, audit.ACTION_MODERATION_RESOLVE, report.content_type,
                                 report.media_key or str(report.content_id),
@@ -315,12 +260,6 @@ def _close_reports(report: MediaReport, related: List[MediaReport], *, action: s
 
 
 def _hold_media(media_key: str, thumb_key: Optional[str]) -> List[str]:
-    """
-    Retenció CSAM: copia el fitxer i la miniatura a `moderation-hold/`. Retorna les claus originals, que s'esborren d'R2
-    (`_delete_originals`) a l'ÚLTIM pas de la transacció: si la BD falla després, els originals encara hi són.
-    Si una còpia falla, `EvidenceHoldError`, tret que ja hi sigui d'un intent anterior que es va desfer després
-    d'esborrar l'original (les claus són úniques i els fitxers no canvien mai).
-    """
     keys = [k for k in (media_key, thumb_key) if k]
     service = r2_media_service.get_refugi_media_service()
     for key in keys:
@@ -344,22 +283,9 @@ def _delete_originals(keys: List[str]) -> None:
 
 
 def resolve_report(*, report_id, action: str, statement: str, admin_uid: str) -> Dict[str, Any]:
-    """
-    Resol la denúncia i TOTES les pendents del mateix mitjà (una decisió per mitjà). Es fa dins d'una transacció pròpia:
-    qualsevol error la desfà sencera.
-
-    - dismiss: el mitjà ocult torna a ser visible (avís `content_restored`); si no estava ocult, no canvia res.
-    - remove: `removed` (es conserva per a recursos; només el veuen l'autor i els admins) · remove_and_strike: + 1 strike;
-      a 3, bloqueig `strikes` (si l'usuari ja estava bloquejat, el motiu es conserva i no es torna a avisar).
-    - CSAM (alguna denúncia del mitjà amb `child_sexual_abuse`) amb remove/remove_and_strike: el fitxer passa a
-      `moderation-hold/`, la fila s'esborra, l'usuari es bloqueja (`csam_confirmed`) i les denúncies passen a `legal_hold`.
-
-    Raises: `ReportNotFound`, `AlreadyResolved`, `EvidenceHoldError`.
-    """
     report = _open_report(report_id, [ContentType.MEDIA])
 
     with transaction.atomic():
-        # Primer el mitjà: una denúncia en curs acaba (i es resol amb les altres) o espera (i el troba resolt).
         media_row = RefugeMedia.objects.filter(key=report.media_key, refuge_id=report.refuge_id)
         media = media_row.select_for_update().values('thumb_key').first()
         report, related = _lock_related(report)
@@ -398,11 +324,6 @@ def resolve_report(*, report_id, action: str, statement: str, admin_uid: str) ->
 
 
 def _lock_photos(report: MediaReport) -> List[Tuple[str, Optional[str]]]:
-    """
-    Bloqueja l'experiència i les seves fotos, i en retorna `(key, thumb_key)`. Va abans que les denúncies i l'usuari,
-    el mateix ordre que `resolve_report` (cap interbloqueig), i fins al `COMMIT` no s'hi pot afegir ni denunciar cap
-    foto: la que caigués amb l'experiència sense còpia seria evidència perduda.
-    """
     if report.content_type != ContentType.EXPERIENCE:
         return []
     list(Experience.objects.select_for_update().filter(pk=report.content_id).values_list('pk'))
@@ -411,10 +332,6 @@ def _lock_photos(report: MediaReport) -> List[Tuple[str, Optional[str]]]:
 
 
 def _remove_text(report: MediaReport, *, admin_uid: str) -> bool:
-    """
-    Esborra el text denunciat; `False` si ja no existia. Amb un dubte o una resposta en cauen també les respostes, i amb
-    una experiència, les fotos.
-    """
     if report.content_type != ContentType.EXPERIENCE:
         model = Doubt if report.content_type == ContentType.DOUBT else Answer
         return bool(model.objects.filter(pk=report.content_id).delete()[0])
@@ -426,15 +343,6 @@ def _remove_text(report: MediaReport, *, admin_uid: str) -> bool:
 
 
 def resolve_text_report(*, report_id, action: str, statement: str, admin_uid: str) -> Dict[str, Any]:
-    """
-    Com `resolve_report`, per a la denúncia d'un text i TOTES les pendents del mateix text. `dismiss` no canvia res ni
-    avisa l'autor (el text no s'havia ocultat); `remove` i `remove_and_strike` l'esborren, i les denúncies en conserven
-    la versió retirada (`removed_text`). Si alguna denúncia és `child_sexual_abuse`, l'usuari es bloqueja, les denúncies
-    passen a `legal_hold` i les fotos de l'experiència es copien abans a `moderation-hold/`.
-
-    Raises: `ReportNotFound`, `AlreadyResolved`, `MediaReviewPending`, `EvidenceHoldError`,
-    `experiences.services.MediaStorageError`.
-    """
     report = _open_report(report_id, TEXT_TYPES)
     remove = action != ReportAction.DISMISS
     with transaction.atomic():
@@ -442,7 +350,6 @@ def resolve_text_report(*, report_id, action: str, statement: str, admin_uid: st
         photos = _lock_photos(report) if remove else []
         report, related = _lock_related(report)
         is_csam = any(r.reason == CSAM_REASON for r in related)
-        # Sense la foto, qui l'ha de revisar ja no la podria veure.
         if photos and MediaReport.objects.filter(reason=CSAM_REASON, status=ReportStatus.PENDING,
                                                  media_key__in=[key for key, _ in photos]).exists():
             raise MediaReviewPending()
@@ -453,7 +360,7 @@ def resolve_text_report(*, report_id, action: str, statement: str, admin_uid: st
                                               admin_uid=admin_uid)
         resolved = _close_reports(report, related, action=action, statement=statement, is_csam=is_csam,
                                   admin_uid=admin_uid, removed_text=text.text if text else None)
-        if remove:                                      # l'últim: esborra fitxers d'R2, que no es poden desfer
+        if remove:
             if is_csam:
                 for key, thumb_key in photos:
                     _hold_media(key, thumb_key)
@@ -467,24 +374,14 @@ def resolve_text_report(*, report_id, action: str, statement: str, admin_uid: st
     }
 
 
-# =============================================================================
-# Pujada bloquejada per la llista de hashes
-# =============================================================================
-
 UPLOAD_BLOCKED_STATEMENT = ("Un fitxer que has intentat pujar coincideix amb una llista de contingut il·legal conegut. "
                             "No s'ha publicat i el compte s'ha bloquejat.")
 
 
 def register_upload_block(*, uid: str, refuge_id, hold_key: str, upload_id: str, provider: str, match_type: str,
                           category: str) -> uuid.UUID:
-    """
-    Registra una pujada bloquejada per coincidència de hash: denúncia automàtica `child_sexual_abuse` (alta prioritat,
-    `legal_hold`, `reporter_uid` NULL; `refuge_id` NULL per a un avatar), avís `account_blocked`/`upload_blocked` lligat
-    a la denúncia i auditoria `legal_hold` (`hash_block` i `user_blocked`, actor sistema, sense l'UID a les metadades).
-    El bloqueig de l'usuari i el moviment de l'evidència els fa qui crida. Retorna l'`id` de la denúncia.
-    """
     refuge_pk = parse_uuid(refuge_id) if refuge_id else None
-    with system_context():            # escriptura creuada: denúncia automàtica i avís per a un altre usuari (§2.20)
+    with system_context():
         report = MediaReport.objects.create(
             refuge_id=refuge_pk, media_key=hold_key, reason=CSAM_REASON, priority=ReportPriority.HIGH,
             source=ReportSource.AUTOMATIC, legal_hold=True, media_creator_id=uid,
@@ -499,18 +396,11 @@ def register_upload_block(*, uid: str, refuge_id, hold_key: str, upload_id: str,
     return report.pk
 
 
-# =============================================================================
-# Purga (job; retenció §8.3)
-# =============================================================================
-
-# Denúncies caducades: no `legal_hold` 24 mesos després de resoldre's (les pendents no caduquen); `legal_hold` 5 anys
-# després de resoldre's o, si no, de crear-se. (La data base és sempre «ara» de la BD: res al SQL depèn del dia.)
 _SELECT_REPORTS_SQL = """
 SELECT id FROM moderation.media_reports
  WHERE (NOT legal_hold AND status = 'resolved' AND resolved_at < now() - make_interval(days => %s))
     OR (legal_hold AND coalesce(resolved_at, created_at) < now() - make_interval(days => %s))
  ORDER BY id LIMIT %s"""
-# Avisos: 24 mesos, tret dels lligats a una denúncia `legal_hold` encara vigent (cauen amb ella als 5 anys).
 _SELECT_NOTICES_SQL = """
 SELECT n.id FROM moderation.moderation_notices n
  WHERE (n.created_at < now() - make_interval(days => %s) AND NOT EXISTS (
@@ -522,11 +412,6 @@ SELECT n.id FROM moderation.moderation_notices n
 
 
 def purge_expired(batch_size: int = 5000) -> Dict[str, int]:
-    """
-    Esborra denúncies i avisos caducats en lots de `batch_size`. Primer els avisos (cauen pel seu termini; els lligats a
-    una denúncia `legal_hold` esperen que aquesta caduqui) i després les denúncies (els avisos que queden apuntant-hi
-    passen a `report_id` NULL per la FK i cauen pel termini de 24 mesos).
-    """
     days = [RETENTION_DAYS, audit.LEGAL_HOLD_RETENTION_DAYS]
     notices = purge_in_batches('moderation.moderation_notices', _SELECT_NOTICES_SQL, days, batch_size)
     reports = purge_in_batches('moderation.media_reports', _SELECT_REPORTS_SQL, days, batch_size)

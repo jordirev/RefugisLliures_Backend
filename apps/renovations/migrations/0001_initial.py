@@ -1,9 +1,3 @@
-"""
-Reformes (chunk 5): taules de l'schema `activity`, FK reals, funcions i *triggers*, RLS i grants
-(docs/design/postgres-schema.md §2.12, §2.12.1, §2.13, §2.14, §6.3, §7.2).
-
-Requereix l'extensió `btree_gist` (bootstrap del propietari de la BD, `core.0001`) per a l'`EXCLUDE` de solapaments.
-"""
 import django.contrib.postgres.constraints
 import django.contrib.postgres.fields.ranges
 import django.db.models.deletion
@@ -18,8 +12,6 @@ from apps.core.rls import create_policy_sql
 REN, LNK, PAR, EXP = ('activity.renovations', 'activity.renovation_group_links', 'activity.renovation_participants',
                       'activity.renovation_expelled')
 
-# ---------- Funcions i triggers (SECURITY DEFINER: llegeixen/esborren saltant la RLS, com a propietari) ----------
-
 FN_ANONYMIZE = """
 CREATE FUNCTION activity.fn_renovation_anonymize() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, activity AS $$
@@ -30,8 +22,6 @@ BEGIN
   RETURN NULL;
 END $$"""
 
-# D33: es torna a llegir la fila actual perquè una reforma creada i després esborrada o anonimitzada a la mateixa
-# transacció no faci fallar el COMMIT.
 FN_REQUIRES_LINK = """
 CREATE FUNCTION activity.fn_renovation_requires_link() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, activity AS $$
@@ -69,12 +59,9 @@ BEGIN
   RETURN NEW;
 END $$"""
 
-# ---------- FK reals (ON DELETE del DDL, §6.3) ----------
-
 FOREIGN_KEYS = [
-    # (taula, columna, destí, columna destí, ON DELETE)
     (REN, 'refuge_id', 'refuges.refuges', 'id', 'CASCADE'),
-    (REN, 'creator_uid', 'users.users', 'uid', 'SET NULL'),          # reformes passades anònimes
+    (REN, 'creator_uid', 'users.users', 'uid', 'SET NULL'),
     (LNK, 'renovation_id', REN, 'id', 'CASCADE'),
     (PAR, 'renovation_id', REN, 'id', 'CASCADE'),
     (PAR, 'user_uid', 'users.users', 'uid', 'CASCADE'),
@@ -86,8 +73,6 @@ FOREIGN_KEYS = [
 def _fk_name(table, column):
     return f"{table.split('.')[1]}_{column}_fk"
 
-
-# ---------- Polítiques de RLS (§2.12–§2.14); les columnes es qualifiquen per no confondre-les amb les del subquery ----------
 
 def _creator_of(table):
     return ('EXISTS (SELECT 1 FROM activity.renovations r '
@@ -115,7 +100,6 @@ POLICIES = [
 
     create_policy_sql('rparts_select', PAR, 'SELECT', using='{U} IS NOT NULL OR {SYS}'),
     create_policy_sql('rparts_insert', PAR, 'INSERT', with_check='user_uid = {U} OR {SYS}'),
-    # sortir un mateix o expulsar (el creador)
     create_policy_sql('rparts_delete', PAR, 'DELETE', using='user_uid = {U} OR {SYS} OR ' + PAR_OWNER),
 
     create_policy_sql('rexp_select', EXP, 'SELECT', using='user_uid = {U} OR {ADM} OR {SYS} OR ' + EXP_OWNER),
@@ -130,7 +114,6 @@ GRANTS = [(REN, 'SELECT, INSERT, UPDATE, DELETE'), (LNK, 'SELECT, INSERT, UPDATE
           (PAR, 'SELECT, INSERT, DELETE'), (EXP, 'SELECT, INSERT')]
 
 FORWARD_SQL = [
-    # PK amb el nom del disseny (Django crea `<taula>_pkey`)
     f'ALTER TABLE {PAR} RENAME CONSTRAINT renovation_participants_pkey TO renovation_participants_pk',
     f'ALTER TABLE {EXP} RENAME CONSTRAINT renovation_expelled_pkey TO renovation_expelled_pk',
     *[f'ALTER TABLE {t} ADD CONSTRAINT {_fk_name(t, c)} FOREIGN KEY ({c}) REFERENCES {rt} ({rc}) '

@@ -1,4 +1,3 @@
-"""Fixtures del domini visites (chunk 4)."""
 import pytest
 
 from apps.visits.tests.helpers import visit_models
@@ -6,13 +5,11 @@ from apps.visits.tests.helpers import visit_models
 
 @pytest.fixture
 def VM():
-    """Mòdul `apps.visits.models`."""
     return visit_models()
 
 
 @pytest.fixture
 def world():
-    """Dos usuaris amb perfil (`u1`, `u2`) i dos refugis (`R1`, `R2`)."""
     from apps.visits.tests.helpers import make_refuge, make_user
     make_user('u1', username='Anna')
     make_user('u2', username='Bernat')
@@ -21,11 +18,6 @@ def world():
 
 @pytest.fixture
 def commit_world(migrator_db):
-    """Dades **comesses de debò** (connexió `migrator`, que salta la RLS) per als tests amb diversos fils/connexions.
-
-    `pytest-django` no pot aïllar-les (cada fil té la seva connexió): s'esborren abans i després amb el propietari
-    (`DELETE` de `users.users` i `refuges.refuges` cascadeja la resta). Retorna `(refuge_id, [uids])` via `seed(n)`.
-    """
     def wipe():
         with migrator_db.cursor() as cur:
             cur.execute('DELETE FROM users.users')
