@@ -204,3 +204,36 @@ def test_si_r2_falla_el_mitja_retirat_es_conserva_i_la_comanda_falla(world):
                     return_value={'deleted': [], 'failed': ['caducat']}), pytest.raises(CommandError):
         run()
     assert media_keys() == {'caducat'}
+
+
+def held(r2store, key, months):
+    r2store.store[f'moderation-hold/{key}'] = b'x'
+    r2store.stored_at[f'moderation-hold/{key}'] = ago(months)
+
+
+def test_les_proves_s_esborren_amb_la_denuncia_i_no_en_queden_d_orfes(world, r2store):
+    old = resolved(world, 'vella', 62, hold=True, reason='child_sexual_abuse')
+    recent = resolved(world, 'recent', 50, hold=True, reason='child_sexual_abuse')
+    late = make_report(world[0], 'moderation-hold/pujada', None, 'child_sexual_abuse', source='automatic',
+                       creator='u1', status='resolved', created_at=ago(70), resolved_at=ago(40), legal_hold=True)
+    for key, months in (('vella', 62), ('vella-mini', 62), ('foto-d-experiencia', 62), ('orfe', 80),
+                        ('recent', 50), ('recent-mini', 50), ('pujada', 70)):
+        held(r2store, key, months)
+    r2store.store['refugis-lliures/altra'] = b'x'
+    r2store.stored_at['refugis-lliures/altra'] = ago(90)
+    out = run()
+    assert 'Proves purgades: 4' in out and 'Denúncies purgades: 1' in out
+    assert r2store.keys() == ['moderation-hold/pujada', 'moderation-hold/recent', 'moderation-hold/recent-mini',
+                              'refugis-lliures/altra']
+    assert report_row(old) is None and report_row(recent) is not None and report_row(late) is not None
+
+
+@pytest.mark.parametrize('operation', ['delete_objects', 'get_paginator'])
+def test_si_r2_falla_la_denuncia_i_la_prova_es_queden(world, r2store, operation):
+    from botocore.exceptions import ClientError
+    rid = resolved(world, 'vella', 62, hold=True, reason='child_sexual_abuse')
+    held(r2store, 'vella', 62)
+    getattr(r2store.client, operation).side_effect = ClientError({'Error': {'Code': '500'}}, operation)
+    with pytest.raises(CommandError):
+        run()
+    assert report_row(rid) is not None and r2store.keys() == ['moderation-hold/vella']

@@ -1,6 +1,7 @@
 import uuid
 import logging
-from typing import List, Optional, Dict
+from datetime import datetime
+from typing import Dict, Iterator, List, Optional, Tuple
 from botocore.exceptions import BotoCoreError, ClientError
 from .r2_config import get_r2_client, get_r2_bucket_name, presigned_get_url
 
@@ -64,6 +65,11 @@ class R2MediaService:
         if extension and not extension.startswith('.'):
             extension = f".{extension}"
         return f"{self.base_path}/{entity_id}/{media_id}{suffix}{extension}"
+
+    def list_files(self, prefix: str) -> Iterator[Tuple[str, datetime]]:
+        for page in self.client.get_paginator('list_objects_v2').paginate(Bucket=self.bucket_name, Prefix=prefix):
+            for item in page.get('Contents', []):
+                yield item['Key'], item['LastModified']
 
     def generate_presigned_put_url(self, key: str, content_type: str, content_length: int,
                                    expiration: int = 600) -> str:

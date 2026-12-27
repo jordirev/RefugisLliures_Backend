@@ -82,7 +82,7 @@ class EvidenceHoldError(Exception):
     pass
 
 
-class RemovedMediaPurgeError(Exception):
+class MediaPurgeError(Exception):
     pass
 
 
@@ -438,10 +438,39 @@ def purge_removed_media(batch_size: int = 500) -> int:
             RefugeMedia.objects.filter(pk__in=[key for key, _ in rows]).delete()
             keys = [key for row in rows for key in row if key]
             if keys and r2_media_service.get_refugi_media_service().delete_files(keys)['failed']:
-                raise RemovedMediaPurgeError("R2 no ha esborrat tots els fitxers retirats del lot")
+                raise MediaPurgeError("R2 no ha esborrat tots els fitxers retirats del lot")
         total += len(rows)
         if len(rows) < batch_size:
             return total
+
+
+_SELECT_EXPIRED_EVIDENCE_SQL = """
+SELECT f.key FROM unnest(%(keys)s::text[], %(stored_at)s::timestamptz[]) AS f(key, stored_at)
+ WHERE f.stored_at < now() - make_interval(days => %(days)s)
+   AND NOT EXISTS (SELECT 1 FROM moderation.media_reports r
+                    WHERE r.legal_hold AND f.key IN (r.media_key, %(prefix)s || r.media_key)
+                      AND coalesce(r.resolved_at, r.created_at) >= now() - make_interval(days => %(days)s))"""
+
+
+def purge_expired_evidence() -> int:
+    """
+    Es tria per la data del fitxer i no des de la denúncia: la BD no apunta la miniatura ni les fotos d'una experiència.
+    S'ha de cridar abans de `purge_expired`: si R2 falla, la denúncia s'ha de quedar.
+    """
+    service = r2_media_service.get_refugi_media_service()
+    held = list(service.list_files(HOLD_PREFIX))
+    if not held:
+        return 0
+    keys, stored_at = zip(*held)
+    with system_context():
+        with connection.cursor() as cur:
+            cur.execute(_SELECT_EXPIRED_EVIDENCE_SQL, {
+                'keys': list(keys), 'stored_at': list(stored_at), 'prefix': HOLD_PREFIX,
+                'days': audit.LEGAL_HOLD_RETENTION_DAYS})
+            expired = [row[0] for row in cur.fetchall()]
+    if expired and service.delete_files(expired)['failed']:
+        raise MediaPurgeError("R2 no ha esborrat totes les proves caducades")
+    return len(expired)
 
 
 def purge_expired(batch_size: int = 5000) -> Dict[str, int]:
