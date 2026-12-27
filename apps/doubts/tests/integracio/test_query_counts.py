@@ -1,12 +1,3 @@
-"""
-Pressupost de consultes del chunk 6 (§5.3): cap N+1. El recompte exclou `set_config`/punts de desat (QueryCounter) i
-inclou la lectura de `users` de `HasProfile` (una per petició).
-
-Pressupost: GET llista <= 4 (perfil, existència del refugi, dubtes amb `answers_count`, respostes); POST dubte <= 4;
-POST resposta <= 5; DELETE dubte <= 4; DELETE resposta <= 4. El que es verifica estrictament és que el recompte
-**no depèn del nombre de files** (mateix valor amb 1 i amb 15 dubtes, o amb un arbre petit i un de gran), i que
-cada esborrat és UN `DELETE` (la BD cascadeja).
-"""
 import pytest
 
 from apps.doubts.tests.helpers import (
@@ -83,7 +74,7 @@ def test_delete_dubte_un_sol_delete_independentment_de_les_respostes(client, wor
         d = make_doubt(r1, 'u1', minutes=n)
         prev = None
         for i in range(n):
-            prev = make_answer(d, 'u2', f'a{i}', parent=prev, minutes=n + i)      # cadena profunda
+            prev = make_answer(d, 'u2', f'a{i}', parent=prev, minutes=n + i)
         resp, q = measure(lambda: api_delete(client, doubt_url(d), user_claims('u1')))
         assert resp.status_code == 204
         deletes = [s for s in q.queries if s.upper().startswith('DELETE')]

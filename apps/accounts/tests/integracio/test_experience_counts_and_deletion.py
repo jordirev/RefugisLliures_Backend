@@ -1,14 +1,3 @@
-"""
-Experiències dins `accounts` (chunk 7): `num_shared_experiences` del perfil propi (D19 superat, §4) i esborrat d'usuari
-(`DELETE /users/{uid}/`, §8.4, D21). Rol `app` + RLS reals.
-
-Contracte:
-- `num_shared_experiences` = `count(*)` d'`activity.experiences` amb `creator_uid = uid` (SQL).
-- El pressupost de consultes del perfil propi no creix respecte d'abans: el comptador d'experiències no afegeix cap
-  consulta nova (es calcula amb el de reformes / a la consulta del perfil).
-- L'esborrat d'usuari no toca Firestore (la cascada de la FK `experiences.creator_uid -> users.users` i
-  `refuge_media.experience_id` ho fa; D42).
-"""
 import pytest
 
 from apps.accounts.tests.helpers import QueryCounter, api_delete, api_get, make_refuge, sql, url, user_claims
@@ -39,7 +28,7 @@ def test_zero_sense_experiencies(client, world):
 def test_compta_totes_les_experiencies_de_l_usuari_inclosos_diversos_refugis_i_repetits(client, world):
     r1, r2, _ = world
     make_experience(r1, 'u1')
-    make_experience(r1, 'u1', minutes=1)                      # mateix refugi: compta igualment
+    make_experience(r1, 'u1', minutes=1)
     make_experience(r2, 'u1', minutes=2)
     make_experience(r1, 'u2', minutes=3)
     assert own_profile(client, 'u1')['num_shared_experiences'] == 3
@@ -77,7 +66,7 @@ def test_uploaded_photos_keys_inclou_els_mitjans_d_experiencia_propis(client, wo
     e = make_experience(r, 'u1')
     make_media(r, 'u1', key='k/foto.webp', minutes=1)
     make_exp_media(r, 'u1', e, key='k/exp.webp', minutes=2)
-    make_exp_media(r, 'u2', e, key='k/altre.webp', minutes=3)                 # d'un altre usuari: no surt
+    make_exp_media(r, 'u2', e, key='k/altre.webp', minutes=3)
     assert own_profile(client, 'u1')['uploaded_photos_keys'] == ['k/exp.webp', 'k/foto.webp']
 
 
@@ -98,7 +87,6 @@ def test_selector_get_profile_counts_directe(world):
 
 
 def test_el_pressupost_de_consultes_del_perfil_no_creix_amb_les_experiencies(client, world):
-    """Mateix nombre de consultes amb 0 i amb 25 experiències (cap N+1 ni consulta de més per tenir-ne)."""
     sizes = []
     for n in (0, 25):
         for i in range(n):
@@ -111,16 +99,12 @@ def test_el_pressupost_de_consultes_del_perfil_no_creix_amb_les_experiencies(cli
 
 
 def test_el_comptador_no_afegeix_cap_consulta_respecte_d_un_perfil_sense_comptador_d_experiencies(client, world):
-    """Només hi ha una consulta que mira `activity.experiences` i és la mateixa que ja calculava els comptadors
-    (no una `SELECT count(*)` addicional per al comptador d'experiències)."""
     make_experience(world[0], 'u1')
     with QueryCounter() as q:
         own_profile(client, 'u1')
     exp_queries = [s for s in q.queries if 'experiences' in s]
     assert len(exp_queries) <= 1, exp_queries
 
-
-# =============================================== esborrat d'usuari ===============================================
 
 def test_delete_esborra_les_experiencies_pel_cascade_i_conserva_les_dels_altres(client, world):
     make_experience(world[0], 'u1')

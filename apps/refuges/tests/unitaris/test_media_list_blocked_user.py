@@ -1,4 +1,3 @@
-"""Un usuari bloquejat pot seguir llistant els mitjans d'un refugi."""
 from unittest.mock import MagicMock, patch
 
 import pytest

@@ -1,8 +1,3 @@
-"""
-Retenció de la moderació (§8.3): esborra les denúncies i els avisos caducats en lots de 5.000 (denúncies no `legal_hold`:
-24 mesos després de resoldre's; `legal_hold`: 5 anys; avisos: 24 mesos, tret dels lligats a una denúncia `legal_hold`
-vigent). Surt amb codi != 0 (`CommandError`) si falla (com D28). **No està planificada** (TECH_DEBT R18).
-"""
 import logging
 
 from django.core.management.base import BaseCommand, CommandError

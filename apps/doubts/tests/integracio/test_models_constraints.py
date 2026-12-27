@@ -1,13 +1,3 @@
-"""
-Models `Doubt` / `Answer` (chunk 6, §2.16-2.17) i les seves restriccions, amb el rol `app`.
-
-Contracte de models (`apps/doubts/models.py`):
-- `Doubt`: `id` (UUID, `db_default=uuidv7()`), `refuge` (FK a `refuges.Refuge`, `db_column='refuge_id'`), `creator` (FK a
-  `accounts.UserAccount`, `db_column='creator_uid'`), `message`, `created_at`; `db_table = 'activity"."doubts'`.
-- `Answer`: `id`, `doubt` (FK a `Doubt`, `related_name='answers'`), `creator`, `parent_answer` (FK a `self`, nullable,
-  `related_name='replies'`, `db_constraint=False`), `message`, `created_at`; `db_table = 'activity"."answers'`.
-- Totes les FK son `DO_NOTHING` + `db_constraint=False` (§6.3): les cascades son del DDL.
-"""
 import uuid
 
 import pytest
@@ -44,8 +34,6 @@ def _defer_fks():
         cur.execute('SET CONSTRAINTS ALL DEFERRED')
 
 
-# ---------- metadades ----------
-
 def test_db_table_i_pk_uuid_amb_default_de_la_bd(DM):
     assert DM.Doubt._meta.db_table == 'activity"."doubts'
     assert DM.Answer._meta.db_table == 'activity"."answers'
@@ -56,7 +44,6 @@ def test_db_table_i_pk_uuid_amb_default_de_la_bd(DM):
 
 
 def test_les_fk_son_do_nothing_sense_constraint_de_django(DM):
-    """§6.3: les cascades son del DDL, no de Django."""
     fields = [(DM.Doubt, 'refuge'), (DM.Doubt, 'creator'), (DM.Answer, 'doubt'), (DM.Answer, 'creator'),
               (DM.Answer, 'parent_answer')]
     for model, name in fields:
@@ -76,10 +63,8 @@ def test_related_names(DM):
 
 
 def test_no_hi_ha_cap_camp_answers_count_desat(DM):
-    assert 'answers_count' not in {f.name for f in DM.Doubt._meta.get_fields()}      # §4: es calcula
+    assert 'answers_count' not in {f.name for f in DM.Doubt._meta.get_fields()}
 
-
-# ---------- defaults de la BD ----------
 
 def test_crear_un_dubte_usa_uuidv7_i_created_at_de_la_bd(DM, base):
     with system_context():
@@ -100,8 +85,6 @@ def test_els_ids_son_monotons(DM, base):
     assert ids == sorted(ids)
 
 
-# ---------- CHECK del missatge ----------
-
 @pytest.mark.parametrize('message', ['', ' ', '   \n\t ', ' '.replace(' ', ' ')])
 def test_doubt_rebutja_missatge_buit_o_nomes_espais(base, message):
     _fails(lambda: make_doubt(base, 'u1', message=message))
@@ -115,7 +98,7 @@ def test_doubt_missatge_de_2000_caracters_val_i_2001_no(base):
 
 
 def test_el_limit_compta_caracters_no_bytes(base):
-    make_doubt(base, 'u1', message='\U0001F600' * 2000)             # 8000 bytes UTF-8
+    make_doubt(base, 'u1', message='\U0001F600' * 2000)
     _fails(lambda: make_doubt(base, 'u1', message='\U0001F600' * 2001))
 
 
@@ -131,8 +114,6 @@ def test_answer_missatge_de_2000_val(base):
     make_answer(d, 'u2', message='y' * 2000)
     assert len(answer_ids()) == 1
 
-
-# ---------- arbre de respostes ----------
 
 def test_la_resposta_pot_ser_filla_d_una_del_mateix_dubte(base):
     make_user('u3')
@@ -175,7 +156,7 @@ def test_una_resposta_no_pot_ser_pare_de_si_mateixa(base):
 def test_la_pk_de_les_respostes_rebutja_duplicats(base):
     d = make_doubt(base, 'u1')
     aid = make_answer(d, 'u2')
-    _fails(lambda: make_answer(d, 'u2', answer_id=aid))             # PK duplicada
+    _fails(lambda: make_answer(d, 'u2', answer_id=aid))
     assert answer_ids(d) == [aid]
 
 
@@ -183,20 +164,18 @@ def test_fk_inexistents_fallen_en_comprovar_les_fk(base):
     _defer_fks()
 
     def go():
-        make_doubt(uuid.uuid4(), 'u1')                                # refugi inexistent
+        make_doubt(uuid.uuid4(), 'u1')
         _check_fks()
     _fails(go)
     _defer_fks()
 
     def go2():
-        make_doubt(base, 'fantasma')                                  # usuari inexistent
+        make_doubt(base, 'fantasma')
         _check_fks()
     _fails(go2)
     _defer_fks()
     sql('DELETE FROM activity.doubts')
 
-
-# ---------- cascades del DDL amb el rol app (sense que la RLS les talli) ----------
 
 def test_esborrar_un_dubte_cascadeja_totes_les_respostes_amb_un_sol_delete(DM, base):
     make_user('u3')
@@ -217,7 +196,7 @@ def test_esborrar_una_resposta_cascadeja_el_subarbre_i_respecta_la_resta(DM, bas
         with QueryCounter() as q:
             DM.Answer.objects.filter(pk=a['a1']).delete()
         assert len([s for s in q.queries if s.upper().startswith('DELETE')]) == 1
-    assert answer_ids(d) == [a['a2']]                           # a1, a1r, a1rr i a1s desapareixen
+    assert answer_ids(d) == [a['a2']]
 
 
 def test_esborrar_una_fulla_no_toca_res_mes(DM, base):

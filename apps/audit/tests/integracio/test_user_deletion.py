@@ -1,12 +1,3 @@
-"""
-Esborrat d'usuari i `audit.audit_logs` (chunk 9; §2.1, §2.24, §8.5): `DELETE /api/users/{uid}/` (Firebase i R2 mockats).
-
-- Files on l'usuari és `actor_uid` o `subject_uid`: s'esborren (cascada), **excepte** les `legal_hold`, que el *trigger*
-  `users_detach_legal_hold` desvincula (`actor_uid`/`subject_uid` := NULL) i es conserven amb la resta de columnes
-  intactes (`metadata` sense UID, `expire_at` a 5 anys).
-- Les files d'altres usuaris no es toquen. Si Firebase falla (després del commit, D42), les dades ja són fora.
-- El trigger funciona amb el rol `app` encara que no tingui `UPDATE` sobre la taula (`SECURITY DEFINER`).
-"""
 import pytest
 
 from apps.moderation.tests.helpers import (
@@ -58,9 +49,9 @@ def test_les_files_legal_hold_es_desvinculen_i_es_conserven_senceres(client, wor
     system_about_u2 = seed(None, 'u2', 'moderation.user_blocked', legal_hold=True, metadata=meta)
     before = {a: row(a) for a in (as_subject, as_actor, both, system_about_u2)}
     assert delete_user(client, 'u2').status_code == 204
-    assert ids() == set(before)                                                   # cap fila perduda
+    assert ids() == set(before)
     a = row(as_subject)
-    assert (a[0], a[1]) == ('adm', None) and a[2:] == before[as_subject][2:]       # només el subjecte desvinculat
+    assert (a[0], a[1]) == ('adm', None) and a[2:] == before[as_subject][2:]
     b = row(as_actor)
     assert (b[0], b[1]) == (None, None) and b[2:] == before[as_actor][2:]
     c = row(both)
@@ -93,7 +84,6 @@ def test_les_files_d_altres_usuaris_no_es_toquen(client, world):
 
 
 def test_si_firebase_falla_la_desvinculacio_i_l_esborrat_ja_son_ferms(client, world, firebase_accounts):
-    """D42: Firebase va després del commit; les dades ja estan esborrades/desvinculades."""
     hold = seed('u2', None, 'media.report', legal_hold=True)
     normal = seed('u2')
     firebase_accounts.delete_user.side_effect = RuntimeError('firebase caigut')
@@ -102,7 +92,6 @@ def test_si_firebase_falla_la_desvinculacio_i_l_esborrat_ja_son_ferms(client, wo
 
 
 def test_el_trigger_no_necessita_update_per_a_app(client, world):
-    """`app` no té `UPDATE` sobre `audit_logs`; el trigger (propietari) sí que pot desvincular."""
     hold = seed('u2', None, 'media.report', legal_hold=True)
     assert delete_user(client, 'u2').status_code == 204
     assert row(hold)[0] is None

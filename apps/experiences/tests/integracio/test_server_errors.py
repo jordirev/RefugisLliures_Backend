@@ -1,9 +1,3 @@
-"""
-Errors 500 de les vistes d'experiències: `{error, error_id}`, `error_id` coincident amb el log (amb traça) i cap text
-d'excepció (CLAUDE.md gotcha 14). Les vistes criden `selectors.x(...)` / `services.x(...)` com a atributs de mòdul
-(`apps.experiences.selectors.list_experiences`, `services.create_experience`, `services.update_experience`,
-`services.delete_experience`). Avui els 500 eren `{error: 'Error obtenint les experiències'}` o `str(e)`.
-"""
 import logging
 from unittest.mock import patch
 
@@ -69,7 +63,6 @@ def test_esborrar_amb_error(client, world, caplog):
 
 
 def test_esborrar_amb_r2_caigut_es_500_i_l_experiencia_i_els_mitjans_es_conserven(client, world, r2, caplog):
-    """Mateix criteri que `delete_media`: si R2 no esborra el fitxer, es desfà l'esborrat de la fila (reintentable)."""
     e = make_experience(world[0], 'u1')
     make_exp_media(world[0], 'u1', e, key='k/a.webp', thumb_key='k/a_thumb.webp')
     fail_r2(r2)

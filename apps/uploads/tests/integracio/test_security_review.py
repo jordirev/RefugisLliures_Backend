@@ -1,14 +1,3 @@
-"""
-Revisió de seguretat del chunk 7 (pujades): forats que els altres tests no cobrien.
-
-- Guarda estàtica contra injecció SQL a `apps/uploads` (cap `.raw()`, `.extra()`, `RawSQL` ni `execute()` amb SQL no literal).
-- La comanda de purga no rep cap entrada de l'usuari.
-- IDOR: confirmar l'intent d'un altre és indistinguible d'un intent inexistent; una `experience_id` o `refuge_id`
-  falsificada no permet penjar mitjans a l'experiència d'un altre ni a un altre refugi.
-- Identificadors estranys (claus, NUL, claus UUID escrites de maneres diferents): mai 500, mai un mitjà duplicat.
-- Dues confirmacions concurrents del mateix intent es serialitzen (`SELECT ... FOR UPDATE`).
-- La resposta i el log no porten UIDs d'altres usuaris.
-"""
 import ast
 import logging
 import pathlib
@@ -56,7 +45,6 @@ def test_cap_raw_extra_rawsql_ni_execute_amb_sql_no_literal():
                     offenders.append(f'{path.name}:{node.lineno} .{node.func.attr}()')
                 if node.func.attr in ('execute', 'executemany') and node.args:
                     arg = node.args[0]
-                    # literal, o una constant de mòdul que és un literal (p. ex. PURGE_SQL)
                     if not (_literal(arg) or (isinstance(arg, ast.Name) and arg.id in constants)):
                         offenders.append(f'{path.name}:{node.lineno} execute() amb SQL no literal')
     assert not offenders, offenders
@@ -80,8 +68,6 @@ def _confirm(client, ids, claims=None):
     return api_post(client, CONFIRM, claims or user_claims('u1'), {'upload_ids': ids})
 
 
-# ---------- IDOR ----------
-
 def test_confirmar_l_intent_d_un_altre_es_missing_object_i_no_toca_res(client, scene, r2store):
     r = scene[0]
     iid = make_intent('u2', 'refuge', r)
@@ -92,7 +78,7 @@ def test_confirmar_l_intent_d_un_altre_es_missing_object_i_no_toca_res(client, s
     assert [f['reason'] for f in resp.json()['failed']] == ['missing_object', 'missing_object']
     assert resp.json()['uploaded'] == []
     assert intent_row(iid) == before and refuge_media_rows(r) == []
-    assert f'quarantine/{iid}' in r2store.store                      # no s'esborra la quarantena d'un altre
+    assert f'quarantine/{iid}' in r2store.store
     assert 'u2' not in resp.content.decode()
 
 
@@ -110,7 +96,6 @@ def test_experience_id_falsificada_no_crea_intents_ni_mitjans(client, scene):
     resp = api_post(client, INTENTS, user_claims('u1'), intent_body('experience', experience_id=exp))
     assert resp.status_code == 403 and resp.json()['code'] == 'not_owner'
     assert sql('SELECT count(*) FROM moderation.upload_intents')[0][0] == 0
-    # refuge_id que no és el de l'experiència pròpia: 400
     own = make_experience(r1, 'u1')
     resp = api_post(client, INTENTS, user_claims('u1'), intent_body('experience', refuge=r2_, experience_id=own))
     assert resp.status_code == 400
@@ -135,8 +120,6 @@ def test_la_url_put_no_porta_uids_i_la_quarantena_no_la_tria_el_client(client, s
         assert 'u1' not in up['put_url'].split('?')[0]
         assert intent_row(up['upload_id'])['quarantine_key'] == f"quarantine/{up['upload_id']}"
 
-
-# ---------- Identificadors estranys ----------
 
 @pytest.mark.parametrize('bad', [
     'a\x00b', '../../etc/passwd', 'quarantine/x', '%00', '١٢٣', '‮', 'x' * 128, ' ',
@@ -167,10 +150,7 @@ def test_el_mateix_upload_id_escrit_de_maneres_diferents_es_processa_una_sola_ve
     assert len(refuge_media_rows(r)) == 1
 
 
-# ---------- Concurrència ----------
-
 def test_la_confirmacio_bloqueja_la_fila_de_l_intent(client, scene, r2store):
-    """`SELECT ... FOR UPDATE`: dues confirmacions simultànies del mateix intent no publiquen dos mitjans."""
     iid = make_intent('u1', 'refuge', scene[0])
     r2store.put_quarantine(iid, make_jpeg_with_gps((800, 600), orientation=1))
     with CaptureQueriesContext(connection) as ctx:
@@ -179,8 +159,6 @@ def test_la_confirmacio_bloqueja_la_fila_de_l_intent(client, scene, r2store):
                and q['sql'].lstrip().upper().startswith('SELECT')]
     assert selects and 'FOR UPDATE' in selects[0]
 
-
-# ---------- RLS (rol app): mitjans a experiències alienes ----------
 
 class _Rollback(Exception):
     pass
@@ -204,8 +182,6 @@ def test_rls_mitjans_a_l_experiencia_d_un_altre(scene, ctx, allowed):
         ok = False
     assert ok is allowed
 
-
-# ---------- Logs ----------
 
 def test_cap_uid_d_un_altre_als_logs_en_confirmar(client, scene, r2store, caplog):
     iid = make_intent('u2', 'refuge', scene[0])

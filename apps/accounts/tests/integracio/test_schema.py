@@ -1,7 +1,3 @@
-"""
-Esquema fisic de `accounts.0002` (chunk 3; docs/design/postgres-schema.md §2.3, §2.4, §6.3, §7.2):
-taules de preferits i visitats, PK composta, indexs, FK reals amb ON DELETE CASCADE, RLS i grants.
-"""
 import re
 
 import pytest
@@ -25,7 +21,6 @@ def _columns(conn, table):
 
 
 def _index_columns(conn, table):
-    """`{nom: (unique, 'cols amb ordre')}` a partir de `pg_get_indexdef` (p. ex. `user_uid, created_at DESC, refuge_id`)."""
     rows = fetch_all(conn, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'users' AND tablename = %s",
                      [table.split('.')[1]])
     out = {}
@@ -41,7 +36,6 @@ def test_migracio_0002_aplicada_pel_migrator(migrator_db):
 
 
 def test_la_migracio_0002_depen_de_refuges():
-    """Les FK cap a `refuges.refuges` exigeixen que la taula existeixi (`refuges.0001`)."""
     from django.db.migrations.loader import MigrationLoader
     loader = MigrationLoader(None, ignore_no_migrations=True)
     node = [k for k in loader.graph.node_map if k[0] == 'accounts' and k[1].startswith('0002')]
@@ -72,7 +66,7 @@ def test_taula_amb_rls_sense_force_i_propietat_del_migrator(migrator_db, table):
 def test_columnes(migrator_db, table):
     c = _columns(migrator_db, table)
     visited = 'visited' in table
-    assert set(c) == {'user_uid', 'refuge_id', 'created_at'} | ({'visited_on'} if visited else set())     # sense `id`
+    assert set(c) == {'user_uid', 'refuge_id', 'created_at'} | ({'visited_on'} if visited else set())
     if visited:
         assert (c['visited_on'][1], c['visited_on'][2], c['visited_on'][3]) == ('date', 'YES', None)
     assert (c['user_uid'][1], c['user_uid'][2], c['user_uid'][4]) == ('varchar', 'NO', 128)
@@ -94,16 +88,16 @@ def test_pk_composta_user_uid_refuge_id(migrator_db, table, pk):
 def test_index_keyset_i_index_de_refugi_de_preferits(migrator_db):
     idx = _index_columns(migrator_db, 'users.user_favourite_refuges')
     cols = {c for _, c in idx.values()}
-    assert 'user_uid, created_at DESC, refuge_id' in cols, idx            # llista paginada per cursor
-    assert 'refuge_id' in cols, idx                                       # FK/cascada en esborrar un refugi
-    assert 'user_uid, refuge_id' in cols                                  # la PK
+    assert 'user_uid, created_at DESC, refuge_id' in cols, idx
+    assert 'refuge_id' in cols, idx
+    assert 'user_uid, refuge_id' in cols
 
 
 def test_index_keyset_i_index_de_visitors_de_visitats(migrator_db):
     idx = _index_columns(migrator_db, 'users.user_visited_refuges')
     cols = {c for _, c in idx.values()}
     assert 'user_uid, created_at DESC, refuge_id' in cols, idx
-    assert 'refuge_id, user_uid' in cols, idx                             # llista `visitors` del refugi
+    assert 'refuge_id, user_uid' in cols, idx
     assert 'user_uid, refuge_id' in cols
 
 
@@ -131,7 +125,7 @@ def test_politiques_rls_noms_i_ordres(migrator_db, table):
     schema, name = table.split('.')
     rows = fetch_all(migrator_db, "SELECT cmd, roles::text FROM pg_policies WHERE schemaname = %s AND tablename = %s",
                      [schema, name])
-    update = ['UPDATE'] if 'visited' in table else []                      # només per a `visited_on`
+    update = ['UPDATE'] if 'visited' in table else []
     assert sorted(r[0] for r in rows) == ['DELETE', 'INSERT', 'SELECT', *update]
     assert all('app' in r[1] for r in rows)
 
@@ -152,7 +146,6 @@ def test_app_nomes_pot_actualitzar_la_data_dels_visitats(app_db):
 
 
 def test_la_migracio_0002_es_reversible(migrator_db):
-    """Cada `RunSQL` ha de dur `reverse_sql` (el graf de migracions es pot desfer)."""
     from django.db.migrations.loader import MigrationLoader
     loader = MigrationLoader(None, ignore_no_migrations=True)
     key = next(k for k in loader.graph.node_map if k[0] == 'accounts' and k[1].startswith('0002'))

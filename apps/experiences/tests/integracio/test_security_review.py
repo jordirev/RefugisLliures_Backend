@@ -1,13 +1,3 @@
-"""
-Revisió de seguretat del chunk 7 (experiències): forats que els altres tests no cobrien.
-
-- Guarda estàtica contra injecció SQL a `apps/experiences` (cap `.raw()`, `.extra()`, `RawSQL` ni `execute()` no literal).
-- Permisos de cada mètode (POST/PATCH amb bloqueig i edat; GET i DELETE només perfil) i propietat (`not_owner`).
-- Identificadors estranys a la URL i al cos (NUL, `../`, Unicode, SQL): 400/404, mai 500.
-- Assignació massiva: el cos no pot canviar `creator_uid`, `refuge_id`, `id` ni `modified_at`.
-- Dades personals: mitjans amagats d'altres (clau, URL prefirmada) no surten a la llista ni als logs; el context de
-  sistema de l'esborrat es tanca sempre, també si R2 falla.
-"""
 import ast
 import logging
 import pathlib
@@ -71,8 +61,6 @@ def scene(world):
     return world
 
 
-# ---------- Autenticació i bloqueig ----------
-
 def test_anonim_no_pot_res(client, scene):
     exp = make_experience(scene[0], 'u1')
     for resp in (client.get(list_url(scene[0].pk)), client.post('/api/experiences/', {}),
@@ -91,8 +79,6 @@ def test_bloquejat_pot_esborrar_la_seva_pero_no_crear_ni_editar(client, scene):
     assert exp_row(mine)['comment'] == 'meva'
     assert api_delete(client, exp_url(mine), b).status_code == 200
 
-
-# ---------- Propietat ----------
 
 def test_editar_o_esborrar_l_experiencia_d_un_altre_es_403_not_owner_i_no_canvia_res(client, scene):
     exp = make_experience(scene[0], 'u2', comment='original')
@@ -124,8 +110,6 @@ def test_cos_no_pot_canviar_creador_refugi_id_ni_data(client, scene):
     created = api_post(client, '/api/experiences/', user_claims('u1'), {**new_body(r1), 'creator_uid': 'u2'})
     assert created.status_code == 201 and created.json()['experience']['creator_uid'] == 'u1'
 
-
-# ---------- Identificadors estranys ----------
 
 WEIRD = ['a%00b', '..%2F..%2Fetc%2Fpasswd', "1'%20OR%20'1'='1", '%D9%A1%D9%A2%D9%A3', '%E2%80%AE', 'x' * 300,
          '%20', '{' + ZERO_UUID + '}', 'null']
@@ -174,8 +158,6 @@ def test_comentari_amb_html_i_sql_es_desa_literal(client, scene):
     assert exp_row(resp.json()['experience']['id'])['comment'] == text
 
 
-# ---------- Dades personals / mitjans amagats ----------
-
 def test_mitjans_amagats_d_un_altre_no_surten_a_la_llista_ni_es_prefirmen(client, scene, r2):
     r = scene[0]
     exp = make_experience(r, 'u2')
@@ -186,7 +168,6 @@ def test_mitjans_amagats_d_un_altre_no_surten_a_la_llista_ni_es_prefirmen(client
     body = resp.content.decode()
     assert 'secret-hidden' not in body
     assert [m['key'] for m in resp.json()['experiences'][0]['images_metadata']] == ['k/visible.webp']
-    # l'admin sí que el veu; l'autor també
     assert 'secret-hidden' in api_get(client, list_url(r.pk), admin_claims('adm')).content.decode()
     assert 'secret-hidden' in api_get(client, list_url(r.pk), user_claims('u2')).content.decode()
 
@@ -212,8 +193,6 @@ def test_els_logs_d_un_error_no_porten_claus_ni_uids_d_altres(client, scene, r2,
     assert exp_ids() == [exp] and media_keys_of(exp) == ['k/uid-secret-key.webp']
 
 
-# ---------- Context de RLS ----------
-
 def _is_system():
     with connection.cursor() as cur:
         cur.execute('SELECT core.is_system()')
@@ -236,7 +215,6 @@ def test_l_esborrat_tanca_el_context_de_sistema_encara_que_r2_falli(scene, r2, f
 
 
 def test_l_esborrat_bloqueja_l_experiencia_abans_de_llegir_les_claus(scene, r2):
-    """Un mitjà confirmat concurrentment no pot quedar orfe a R2: `SELECT ... FOR UPDATE` de l'experiència."""
     from django.test.utils import CaptureQueriesContext
     exp = make_experience(scene[0], 'u1')
     with CaptureQueriesContext(connection) as ctx, rls_context(uid='u1'):

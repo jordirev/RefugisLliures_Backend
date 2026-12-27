@@ -1,7 +1,3 @@
-"""
-Serializers del domini refugi (contracte JSON actual, sense BD): arrodoniment half-to-even de `condition`,
-forma de `coord`/`info_comp`, camps ocults per a anònims i filtres de cerca (la condició passa a 0-3).
-"""
 import pytest
 
 from apps.refuges.serializers import RefugiSearchFiltersSerializer, RefugiSerializer
@@ -58,8 +54,6 @@ def test_autenticat_veu_images_metadata():
     assert 'images_metadata' in ser(refuge_dict(), authenticated=True)
 
 
-# ---------- Filtres ----------
-
 def validate(**params):
     s = RefugiSearchFiltersSerializer(data=params)
     return s.is_valid(), s
@@ -80,7 +74,6 @@ def test_filtre_condition_rebutja_fora_de_0_3(value):
 @pytest.mark.db_infra
 @pytest.mark.django_db
 def test_filtre_type_llista_i_validacio():
-    """Els tipus vàlids són els del catàleg `refuges.refuge_types` (BD), no una llista del codi."""
     ok, s = validate(type='orri, fermée')
     assert ok and s.validated_data['type'] == ['orri', 'fermée']
     ok, s = validate(type='orri,piscina')

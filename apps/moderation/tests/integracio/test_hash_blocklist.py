@@ -1,20 +1,3 @@
-"""
-Llista de hashes prohibits (chunk 9; §2.22; decisió del PO 28/10): `fn_hash_match`, el selector i
-la comanda `load_hash_blocklist`.
-
-Contracte:
-- `moderation.fn_hash_match(p_sha256 text, p_phash bigint, p_max_distance int DEFAULT 6)` -> `(entry_id uuid, category
-  text, match_type text)`, com a màxim una fila: `sha256` exacte o `bit_count((phash # p_phash)::bit(64)) <= distància`.
-- `apps.moderation.hashing.phash_hex_to_signed(hex) -> int`: 64 bits en hexadecimal -> enter amb signe (`n - 2**64` si
-  `n >= 2**63`); `ValueError` si no és hexadecimal o supera els 64 bits.
-- `apps.moderation.selectors.hash_match(sha256=None, phash_hex=None) -> HashMatch | None` (`entry_id: str`, `category`,
-  `match_type`), només via `fn_hash_match` (cap SELECT a la taula). Un `phash_hex` invàlid no coincideix (no llança).
-- Comanda `python manage.py load_hash_blocklist <fitxer.csv> [--database migrator]`: CSV amb capçalera
-  `sha256,phash,category,source`; `sha256` (64 hex) i/o `phash` (1–16 hex; es desa amb signe), `category` `csam`|`other`
-  (buida = `csam`), `source` obligatori (≤ 100). Tot o res: qualsevol fila invàlida -> `CommandError` amb el número de
-  línia i no s'escriu res. Idempotent (no duplica). Sortida: «Entrades afegides: N» i «Ja existents: M»;
-  un `sha256` que ja hi era sense `phash` es completa si ara en porta («Completades amb phash: K», només si K > 0).
-"""
 import pytest
 from django.core.management import call_command, get_commands
 from django.core.management.base import CommandError
@@ -45,8 +28,6 @@ def match(sha=None, phash=None, dist=None):
     return sql('SELECT category, match_type FROM moderation.fn_hash_match(%s, %s, %s)', [sha, phash, dist])
 
 
-# =================================== conversió hex -> bigint amb signe ===================================
-
 @pytest.mark.parametrize('hex_value,expected', [
     ('0', 0), ('0000000000000000', 0), ('ff', 255), ('7fffffffffffffff', 2 ** 63 - 1),
     ('8000000000000000', -2 ** 63), ('ffffffffffffffff', -1), ('FFFFFFFFFFFFFFFE', -2),
@@ -61,8 +42,6 @@ def test_conversio_rebutja_el_que_no_es_hex_de_64_bits(bad):
     with pytest.raises((ValueError, TypeError)):
         hashing.phash_hex_to_signed(bad)
 
-
-# =================================== fn_hash_match ===================================
 
 @pytest.mark.django_db
 def test_sha256_exacte(world):
@@ -83,26 +62,25 @@ def test_phash_amb_distancia_de_hamming_fins_a_6(world):
     base = 0x0F0F0F0F0F0F0F0F
     make_hash(phash=signed(base))
     assert match(None, signed(base)) == [('csam', 'phash')]
-    assert match(None, signed(flip(base, range(0, 6)))) == [('csam', 'phash')]            # distància 6: coincideix
-    assert match(None, signed(flip(base, range(0, 7)))) == []                              # distància 7: no
-    assert match(None, signed(flip(base, [63, 31, 0]))) == [('csam', 'phash')]            # bits alts i baixos
+    assert match(None, signed(flip(base, range(0, 6)))) == [('csam', 'phash')]
+    assert match(None, signed(flip(base, range(0, 7)))) == []
+    assert match(None, signed(flip(base, [63, 31, 0]))) == [('csam', 'phash')]
 
 
 @pytest.mark.django_db
 def test_phash_amb_valors_negatius_i_pas_pel_bit_de_signe(world):
-    make_hash(phash=signed(0xFFFFFFFFFFFFFFFF))                     # -1
+    make_hash(phash=signed(0xFFFFFFFFFFFFFFFF))
     assert match(None, signed(0xFFFFFFFFFFFFFFFF ^ 0b111)) == [('csam', 'phash')]
-    assert match(None, signed(0x7FFFFFFFFFFFFFFF)) == [('csam', 'phash')]        # 1 bit de diferència (el de signe)
-    assert match(None, 0) == []                                                  # 64 bits de diferència
+    assert match(None, signed(0x7FFFFFFFFFFFFFFF)) == [('csam', 'phash')]
+    assert match(None, 0) == []
 
 
 @pytest.mark.django_db
 def test_phash_extrems_del_bigint_min_i_max(world):
-    """`-2**63` (només el bit de signe) i `2**63-1` (tots menys el de signe) difereixen en 64 bits; cap error d'overflow."""
     make_hash(phash=-2 ** 63)
     assert match(None, -2 ** 63) == [('csam', 'phash')]
-    assert match(None, 0) == [('csam', 'phash')]                     # 1 bit de diferència
-    assert match(None, 2 ** 63 - 1) == []                            # 64 bits de diferència
+    assert match(None, 0) == [('csam', 'phash')]
+    assert match(None, 2 ** 63 - 1) == []
     assert match(None, 2 ** 63 - 1, 64) == [('csam', 'phash')]
 
 
@@ -110,7 +88,7 @@ def test_phash_extrems_del_bigint_min_i_max(world):
 def test_distancia_maxima_parametritzable(world):
     base = 0x00000000000000FF
     make_hash(phash=signed(base))
-    probe = signed(flip(base, range(0, 8)))                          # 8 bits de diferència
+    probe = signed(flip(base, range(0, 8)))
     assert match(None, probe) == []
     assert match(None, probe, 8) == [('csam', 'phash')]
     assert match(None, probe, 0) == []
@@ -118,10 +96,10 @@ def test_distancia_maxima_parametritzable(world):
 
 @pytest.mark.django_db
 def test_phash_nul_no_coincideix_amb_cap_entrada_i_les_entrades_sense_phash_no_coincideixen(world):
-    make_hash(sha256=SHA)                                            # sense phash
+    make_hash(sha256=SHA)
     make_hash(phash=5)
     assert match(None, None) == []
-    assert match('00' * 32, 6) == [('csam', 'phash')]                # 5 vs 6 = 2 bits de diferència
+    assert match('00' * 32, 6) == [('csam', 'phash')]
 
 
 @pytest.mark.django_db
@@ -131,8 +109,6 @@ def test_retorna_la_categoria_de_l_entrada_i_com_a_molt_una_fila(world):
     rows = match(SHA, 3)
     assert len(rows) == 1 and rows[0][0] == 'other' and rows[0][1] in ('sha256', 'phash')
 
-
-# =================================== selector ===================================
 
 @pytest.mark.django_db
 def test_selector_sha256_i_phash(world, selectors):
@@ -164,8 +140,6 @@ def test_el_selector_no_llegeix_mai_la_taula(world, selectors):
     assert len(sqls) == 1 and 'fn_hash_match' in sqls[0]
     assert 'FROM "moderation"."moderation_hash_blocklist"' not in sqls[0]
 
-
-# =================================== comanda load_hash_blocklist ===================================
 
 @pytest.fixture
 def blocklist(migrator_db):
@@ -219,7 +193,6 @@ def test_la_categoria_buida_es_csam_i_els_hex_es_normalitzen_a_minuscules(blockl
 
 
 def test_es_idempotent(blocklist, tmp_path):
-    # (el tercer sha256 és diferent: `sha256` és UNIQUE, §2.22; amb el mateix sha256 la fila seria una entrada ja existent)
     path = csv_file(tmp_path, [f'{SHA},,csam,NCMEC', ',0000000000000007,csam,NCMEC', f'{"ef" * 32},0000000000000009,csam,NCMEC'])
     assert 'Entrades afegides: 3' in load(path)
     out = load(path)
@@ -239,10 +212,10 @@ def test_un_sha256_ja_carregat_sense_phash_es_completa(blocklist, tmp_path):
     out = load(enriched)
     assert 'Entrades afegides: 0' in out and 'Ja existents: 0' in out and 'Completades amb phash: 1' in out
     assert entries(blocklist) == [(SHA, 0xff, 'csam', 'NCMEC')]
-    out = load(enriched)                                             # tornar-lo a carregar no canvia res
+    out = load(enriched)
     assert 'Ja existents: 1' in out and 'Completades' not in out
     load(csv_file(tmp_path, [f'{SHA},0000000000000001,csam,NCMEC', f'{SHA},,csam,NCMEC']))
-    assert entries(blocklist) == [(SHA, 0xff, 'csam', 'NCMEC')]      # un phash ja desat no es trepitja ni es perd
+    assert entries(blocklist) == [(SHA, 0xff, 'csam', 'NCMEC')]
 
 
 def test_es_completa_tambe_dins_del_mateix_fitxer(blocklist, tmp_path):
@@ -259,15 +232,15 @@ def test_un_hash_carregat_es_detecta_amb_fn_hash_match_amb_el_rol_app(blocklist,
 
 
 @pytest.mark.parametrize('row', [
-    ',,csam,font',                              # cap hash
-    f'{SHA[:-1]},,csam,font',                   # sha256 de 63 caràcters
-    f'{"zz" * 32},,csam,font',                  # no és hexadecimal
-    ',12345678901234567,csam,font',             # phash de 17 dígits
+    ',,csam,font',
+    f'{SHA[:-1]},,csam,font',
+    f'{"zz" * 32},,csam,font',
+    ',12345678901234567,csam,font',
     ',nothex,csam,font',
-    f'{SHA},,terror,font',                      # categoria desconeguda
-    f'{SHA},,csam,',                            # sense origen
-    f'{SHA},,csam,{"x" * 101}',                 # origen massa llarg
-    f'{SHA},,csam,fo\x00nt',                    # caràcter de control a l'origen
+    f'{SHA},,terror,font',
+    f'{SHA},,csam,',
+    f'{SHA},,csam,{"x" * 101}',
+    f'{SHA},,csam,fo\x00nt',
 ])
 def test_una_fila_invalida_es_commandError_i_no_s_escriu_res(blocklist, tmp_path, row):
     path = csv_file(tmp_path, [f'{"11" * 32},,csam,ok', row])

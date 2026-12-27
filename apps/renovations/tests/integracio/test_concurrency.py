@@ -1,7 +1,3 @@
-"""
-Solapaments simultanis: qui fixa dates agafa abans el bloqueig del calendari del refugi, de manera que el perdedor rep
-`OverlappingRenovation` (409) i mai un interbloqueig a la comprovació de l'`EXCLUDE` (500). Dades compromeses de debò.
-"""
 import pytest
 from django.db import connection
 
@@ -38,7 +34,7 @@ def test_qui_arriba_segon_espera_i_rep_la_reforma_en_conflicte(commit_world, dja
                                                description='x', group_link=LINK)
             locktype, finish = start_blocked(connection, second)
         kind, error = finish()
-        assert locktype == 'advisory'                 # espera el calendari, no la fila d'un `INSERT` ja fet (deadlock)
+        assert locktype == 'advisory'
         assert kind == 'err' and isinstance(error, services.OverlappingRenovation), error
         assert error.renovation.pk == first.pk
 

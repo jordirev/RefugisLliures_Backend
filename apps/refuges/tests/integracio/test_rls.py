@@ -1,9 +1,3 @@
-"""
-RLS del chunk 2 (§2.1, §2.2, §2.5-2.8, §7.5) provada amb el rol `app`: anònim, propi, aliè, admin i sistema.
-
-Un `INSERT` denegat per la RLS llança error (`new row violates row-level security policy`); un `UPDATE`/`DELETE`
-denegat afecta 0 files (la fila és invisible o no passa la política).
-"""
 import pytest
 from django.contrib.gis.geos import Point
 from django.db import DatabaseError, connection, transaction
@@ -19,7 +13,7 @@ OTHER = {'uid': 'u2'}
 ADMIN = {'uid': 'adm', 'is_admin': True}
 SYSTEM = {'system': True}
 ALL_CTX = {'anon': ANON, 'own': OWN, 'other': OTHER, 'admin': ADMIN, 'system': SYSTEM}
-MODERATORS = {'admin', 'system'}       # {ADM} OR {SYS} (canvi d'estat dels mitjans)
+MODERATORS = {'admin', 'system'}
 
 
 def _denied(fn):
@@ -35,8 +29,6 @@ def world(RM):
     r = make_refuge(name='R1', links=['https://a.org'])
     return r
 
-
-# ---------- refuges / amenities / links: lectura pública; escriptura només admin/sistema (chunk 8) ----------
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_lectura_publica_de_refugis_amenities_i_links(RM, world, ctx):
@@ -55,7 +47,6 @@ def test_sense_context_la_lectura_publica_funciona(RM, world):
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_nomes_admin_i_sistema_poden_inserir_refugis_amenities_i_links(RM, world, ctx):
-    """§7.2 / chunk 8: `app` hi té `INSERT`, però la RLS ho limita a `{ADM} OR {SYS}`."""
     other = make_refuge(name='N', lat=43)
     for n, go in enumerate((lambda: RM.Refuge.objects.create(name='N2', coord=Point(1, 42, srid=4326)),
                             lambda: RM.RefugeLink.objects.create(refuge=other, position=1, url='https://x.org'))):
@@ -70,7 +61,6 @@ def test_nomes_admin_i_sistema_poden_inserir_refugis_amenities_i_links(RM, world
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_nomes_admin_i_sistema_poden_modificar_i_esborrar_el_cataleg(RM, world, ctx):
-    """Un usuari normal (o anònim) no escriu el catàleg, tampoc `condition`/`n`: la RLS fa que afecti 0 files."""
     with rls_context(**ALL_CTX[ctx]):
         changed = (RM.Refuge.objects.filter(pk=world.pk).update(altitude=1234, condition=3, num_contributed_conditions=9),
                    RM.RefugeAmenities.objects.update(eau=True),
@@ -98,8 +88,6 @@ def test_els_punts_del_mapa_es_llegeixen_sense_context_i_mostren_tots_els_refugi
     assert (pts[1]['lat'], pts[1]['lng']) == pytest.approx((43, 2))
 
 
-# ---------- refuge_media ----------
-
 STATUSES = ['visible', 'hidden_pending_review', 'removed']
 
 
@@ -122,9 +110,9 @@ def test_insert_de_media_propi_visible_es_permet(RM, world):
 
 
 @pytest.mark.parametrize('ctx,creator,status,allowed', [
-    ('own', 'u1', 'hidden_pending_review', False),      # un usuari no es pot auto-ocultar/retirar
+    ('own', 'u1', 'hidden_pending_review', False),
     ('own', 'u1', 'removed', False),
-    ('own', 'u2', 'visible', False),                     # no es pot pujar en nom d'un altre
+    ('own', 'u2', 'visible', False),
     ('anon', 'u1', 'visible', False),
     ('other', 'u1', 'visible', False),
     ('admin', 'u2', 'visible', True),
@@ -145,7 +133,6 @@ def test_insert_de_media_segons_context(RM, world, ctx, creator, status, allowed
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_update_de_media_nomes_moderacio(RM, world, ctx):
-    """El canvi d'estat és de moderació (admin/sistema); ni l'autor pot reactivar o ocultar el seu mitjà."""
     make_media(world, 'u1', key='k/m.webp')
     with rls_context(**ALL_CTX[ctx]):
         n = RM.RefugeMedia.objects.filter(pk='k/m.webp').update(status='hidden_pending_review')
@@ -169,11 +156,8 @@ def test_l_autor_pot_esborrar_el_seu_mitja_ocult_pero_un_altre_no(RM, world):
         assert RM.RefugeMedia.objects.filter(pk='k/h.webp').delete()[0] == 1
 
 
-# ---------- users / user_public_profiles ----------
-
 @pytest.mark.parametrize('ctx,sees', [('anon', 0), ('own', 1), ('other', 1), ('admin', 2), ('system', 2)])
 def test_select_de_users_nomes_el_propi_admin_o_sistema(world, ctx, sees):
-    """`own` és u1, que només veu la seva fila; `other` és u2, que també veu només la seva."""
     am = account_models()
     with rls_context(**ALL_CTX[ctx]):
         n = am.UserAccount.objects.count()
@@ -223,7 +207,6 @@ def _create_as(am, uid, **kw):
 
 
 def test_un_usuari_no_pot_bloquejar_ni_donar_strikes_a_si_mateix(world):
-    """`users_guard` (§2.1): les columnes de moderació només les canvia admin/sistema."""
     am = account_models()
     with rls_context(uid='u1'):
         _denied(lambda: am.UserAccount.objects.filter(pk='u1').update(is_blocked=True, blocked_reason='strikes'))
@@ -242,7 +225,6 @@ def test_un_usuari_no_pot_modificar_ni_esborrar_un_altre(world):
 
 
 def test_admin_no_pot_esborrar_un_usuari_pero_el_sistema_si(world):
-    """`users_delete`: IsSameUser sense bypass d'admin, com ara."""
     am = account_models()
     with rls_context(uid='adm', is_admin=True):
         assert am.UserAccount.objects.filter(pk='u1').delete()[0] == 0
@@ -267,8 +249,6 @@ def test_perfil_public_no_te_delete_per_a_app(world):
     with rls_context(system=True):
         _denied(lambda: am.UserPublicProfile.objects.filter(pk='u1').delete())
 
-
-# ---------- user_avatars (§2.2.1): lectura oberta; inserir el propi; esborrar propi/admin; sense UPDATE ----------
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_avatars_es_llegeixen_per_tothom(world, ctx):

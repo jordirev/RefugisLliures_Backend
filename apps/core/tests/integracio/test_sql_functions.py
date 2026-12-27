@@ -1,4 +1,3 @@
-"""Funcions SQL de `core` (docs/design/postgres-schema.md §2.0) provades amb el rol `app`."""
 import pytest
 from django.db import transaction, connections
 from django.db.utils import ProgrammingError
@@ -15,10 +14,8 @@ def test_les_proves_corren_com_a_rol_app(app_db):
     assert fetch_one(app_db, 'SELECT current_user, session_user') == ('app', 'app')
 
 
-# ---------- norm_name / immutable_unaccent ----------
-
 @pytest.mark.parametrize('entrada,esperat', [
-    ('Refugi d’Àrreu', "refugi d'arreu"),      # unaccent també normalitza l'apòstrof tipogràfic (U+2019) a '
+    ('Refugi d’Àrreu', "refugi d'arreu"),
     ('ÉLÈVE', 'eleve'),
     ('Çà Ñandú Öl', 'ca nandu ol'),
     ('Cabane de l’Ôrri', "cabane de l'orri"),
@@ -52,7 +49,6 @@ def test_volatilitat_de_les_funcions(app_db, func, volatilitat):
 
 
 def test_norm_name_es_pot_usar_a_un_index_d_expressio(app_db):
-    """Si no fos IMMUTABLE, Postgres rebutjaria l'índex (cas real: GIN trgm del nom del refugi)."""
     with pytest.raises(Exception) as exc:
         with transaction.atomic():
             with app_db.cursor() as cur:
@@ -62,8 +58,6 @@ def test_norm_name_es_pot_usar_a_un_index_d_expressio(app_db):
                 raise RuntimeError('rollback voluntari')
     assert isinstance(exc.value, RuntimeError), f"CREATE INDEX hauria d'anar bé: {exc.value!r}"
 
-
-# ---------- round_half_even ----------
 
 @pytest.mark.parametrize('x,esperat', [
     (0.5, 0), (1.5, 2), (2.5, 2), (3.5, 4), (2.6, 3), (2.1, 2), (0.0, 0), (3.0, 3), (0.4999, 0),
@@ -82,8 +76,6 @@ def test_round_half_even_null(app_db):
 def test_round_half_even_retorna_integer(app_db):
     assert fetch_one(app_db, 'SELECT pg_typeof(core.round_half_even(1.5::double precision))::text')[0] == 'integer'
 
-
-# ---------- funcions de context sense context (fail-closed) ----------
 
 def test_funcions_de_context_sense_context(app_db):
     assert fetch_one(app_db, 'SELECT core.uid(), core.is_admin(), core.is_system()') == (None, False, False)
@@ -107,8 +99,6 @@ def test_is_admin_nomes_accepta_true_exacte(app_db, valor, esperat):
             assert cur.fetchone() == (esperat, esperat)
 
 
-# ---------- propietat i privilegis ----------
-
 @pytest.mark.parametrize('sig', CORE_FUNCS)
 def test_app_pot_executar_les_funcions_core(app_db, sig):
     assert fetch_one(app_db, "SELECT has_function_privilege('app', %s, 'EXECUTE')", [f'core.{sig}'])[0] is True
@@ -126,7 +116,6 @@ def test_funcions_core_son_del_migrator_i_no_de_public(app_db, sig):
 
 
 def test_funcio_nova_del_migrator_no_es_executable_per_public_ni_app(migrator_db):
-    """`ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` (§7.1)."""
     class Rollback(Exception):
         pass
     try:
@@ -143,8 +132,6 @@ def test_funcio_nova_del_migrator_no_es_executable_per_public_ni_app(migrator_db
     except Rollback:
         pass
 
-
-# ---------- schemas ----------
 
 SCHEMES = ['core', 'refuges', 'users', 'activity', 'proposals', 'moderation', 'audit']
 
@@ -185,8 +172,6 @@ def test_app_no_pot_crear_schemas_ni_extensions(app_db):
                 cur.execute('CREATE EXTENSION IF NOT EXISTS pgcrypto')
 
 
-# ---------- rols ----------
-
 def test_app_no_es_superusuari_ni_bypassrls(app_db):
     row = fetch_one(app_db, "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication, rolcanlogin "
                             "FROM pg_roles WHERE rolname = 'app'")
@@ -220,8 +205,6 @@ def test_app_no_es_propietari_de_cap_objecte_de_domini(app_db):
                              "WHERE n.nspname = ANY(%s) AND p.proowner = (SELECT oid FROM pg_roles WHERE rolname='app')",
                      [SCHEMES])[0] == 0
 
-
-# ---------- migracions ----------
 
 def test_migracions_aplicades_pel_migrator(migrator_db):
     assert fetch_one(migrator_db, "SELECT tableowner FROM pg_tables WHERE tablename = 'django_migrations'")[0] == 'migrator'

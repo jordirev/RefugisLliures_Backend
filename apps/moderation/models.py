@@ -1,18 +1,3 @@
-"""
-Models de `moderation` (schema `moderation`), docs/design/postgres-schema.md §2.20–§2.22, §3, §6.3.
-
-- `MediaReport` (`media_reports`): denúncia d'un mitjà o d'un text (DSA art. 16). L'`id` és un UUID v7 opac; la unicitat
-  «una denúncia per (contingut, denunciant)» és una restricció (`UNIQUE`), no un id determinista. El contingut és
-  `media_key` si `content_type` és `media`; si és un text (experiència, dubte o resposta), `content_id` i
-  `content_text`, el text tal com era en denunciar-lo, i `removed_text`, tal com era en retirar-lo: l'autor el pot
-  editar i, si es retira, s'esborra de la taula.
-- `ModerationNotice` (`moderation_notices`): declaració de motius adreçada a un usuari (DSA art. 17). Immutable.
-- `HashBlocklistEntry` (`moderation_hash_blocklist`): hashes prohibits (CSAM). **L'aplicació no la llegeix ni l'escriu**
-  (el rol `app` no hi té cap privilegi): només `moderation.fn_hash_match`; s'alimenta amb `load_hash_blocklist`.
-
-Les FK són `DO_NOTHING` + `db_constraint=False`: les restriccions reals (`ON DELETE`), la RLS, els grants, la funció i els
-*triggers* són a la migració per `RunSQL`. Les enumeracions són `CHECK` amb el seu `TextChoices`.
-"""
 from django.db import models
 from django.db.models import F, Q, Value
 from django.db.models.lookups import Exact, GreaterThanOrEqual, LessThanOrEqual
@@ -26,31 +11,28 @@ from .fields import FixedCharField
 REPORT_DETAILS_MAX_LENGTH = 1000
 REPORT_STATEMENT_MAX_LENGTH = 2000
 
-# Nombre de denunciants diferents a partir del qual s'oculta el mitjà per als motius no greus.
 AUTO_HIDE_DISTINCT_REPORTERS = 3
 
 
 class ReportReason(models.TextChoices):
-    """Motius (contracte d'API). Ordre = ordre de presentació a l'app."""
-    CHILD_SEXUAL_ABUSE = 'child_sexual_abuse'            # Abús o explotació sexual de menors
-    CHILD_ENDANGERMENT = 'child_endangerment'            # Menors en situació de risc
-    SEXUAL_NONCONSENSUAL = 'sexual_nonconsensual'        # Nuesa o contingut sexual no consentit
-    VIOLENCE_GORE = 'violence_gore'                      # Violència explícita o contingut sagnant
-    TERRORISM_EXTREMISM = 'terrorism_extremism'          # Terrorisme o extremisme violent
-    HATE_SPEECH = 'hate_speech'                          # Odi o discriminació
-    HARASSMENT_BULLYING = 'harassment_bullying'          # Assetjament o intimidació
-    ANIMAL_CRUELTY = 'animal_cruelty'                    # Maltractament animal
-    SELF_HARM = 'self_harm'                              # Suïcidi o autolesions
-    ILLEGAL_GOODS = 'illegal_goods'                      # Drogues, armes o activitats il·legals
-    MY_IMAGE = 'my_image'                                # Hi surto jo sense el meu consentiment
-    PRIVACY_PERSONAL_DATA = 'privacy_personal_data'      # Dades personals d'altres
-    INTELLECTUAL_PROPERTY = 'intellectual_property'      # Drets d'autor o marca
-    FRAUD_SCAM_SPAM = 'fraud_scam_spam'                  # Frau, estafa, spam o publicitat
-    MISLEADING_IRRELEVANT = 'misleading_irrelevant'      # Falsa o no correspon a aquest refugi
-    OTHER = 'other'                                      # Altres (cal descripció)
+    CHILD_SEXUAL_ABUSE = 'child_sexual_abuse'
+    CHILD_ENDANGERMENT = 'child_endangerment'
+    SEXUAL_NONCONSENSUAL = 'sexual_nonconsensual'
+    VIOLENCE_GORE = 'violence_gore'
+    TERRORISM_EXTREMISM = 'terrorism_extremism'
+    HATE_SPEECH = 'hate_speech'
+    HARASSMENT_BULLYING = 'harassment_bullying'
+    ANIMAL_CRUELTY = 'animal_cruelty'
+    SELF_HARM = 'self_harm'
+    ILLEGAL_GOODS = 'illegal_goods'
+    MY_IMAGE = 'my_image'
+    PRIVACY_PERSONAL_DATA = 'privacy_personal_data'
+    INTELLECTUAL_PROPERTY = 'intellectual_property'
+    FRAUD_SCAM_SPAM = 'fraud_scam_spam'
+    MISLEADING_IRRELEVANT = 'misleading_irrelevant'
+    OTHER = 'other'
 
 
-# Motius que oculten el mitjà immediatament i tenen prioritat alta.
 AUTO_HIDE_REASONS = frozenset({
     ReportReason.CHILD_SEXUAL_ABUSE.value, ReportReason.CHILD_ENDANGERMENT.value,
     ReportReason.SEXUAL_NONCONSENSUAL.value, ReportReason.TERRORISM_EXTREMISM.value, ReportReason.MY_IMAGE.value})
@@ -111,25 +93,20 @@ class HashCategory(models.TextChoices):
 
 
 class MediaReport(models.Model):
-    """`moderation.media_reports`: privada (denunciant + admin, RLS)."""
-
     id = models.UUIDField(primary_key=True, db_default=UUIDV7, editable=False)
-    # `NULL` quan una denúncia `legal_hold` sobreviu a l'esborrat del refugi (trigger `refuges_detach_legal_hold`).
     refuge = models.ForeignKey(
         Refuge, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='refuge_id', related_name='+')
     content_type = models.CharField(max_length=10, choices=ContentType.choices, db_default=ContentType.MEDIA)
-    media_key = models.CharField(max_length=500, null=True, blank=True)     # sense FK: pot ser `moderation-hold/...`
-    content_id = models.UUIDField(null=True, blank=True)                    # sense FK: el text pot ja no existir
+    media_key = models.CharField(max_length=500, null=True, blank=True)
+    content_id = models.UUIDField(null=True, blank=True)
     content_text = models.TextField(null=True, blank=True)
     removed_text = models.TextField(null=True, blank=True)
-    # `NULL` ⇔ automàtica o `legal_hold` anonimitzada en esborrar el denunciant (`anonymized_at`).
     reporter = models.ForeignKey(
         UserAccount, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='reporter_uid', related_name='+')
     reason = models.CharField(max_length=32, choices=ReportReason.choices)
     details = models.TextField(null=True, blank=True)
-    # Autor del contingut (també el d'un text)
     media_creator = models.ForeignKey(
         UserAccount, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='media_creator_uid', related_name='+')
@@ -188,16 +165,12 @@ class MediaReport(models.Model):
             models.CheckConstraint(
                 condition=Q(reporter__isnull=True) | Q(media_creator__isnull=True) | ~Q(reporter=F('media_creator')),
                 name='media_reports_not_own_ck'),
-            # Una denúncia per (refugi, mitjà, denunciant); el 409 `already_reported` surt d'aquesta restricció.
             models.UniqueConstraint(fields=['refuge', 'media_key', 'reporter'], condition=Q(reporter__isnull=False),
                                     name='media_reports_unique_reporter_uq'),
-            # Als textos, una de pendent: si l'autor el canvia després de la decisió, es pot tornar a denunciar.
             models.UniqueConstraint(fields=['content_type', 'content_id', 'reporter'],
                                     condition=Q(content_id__isnull=False, reporter__isnull=False,
                                                 status=ReportStatus.PENDING),
                                     name='media_reports_unique_text_uq'),
-            # Una automàtica pendent per mitjà (també amb `refuge_id` NULL: avatars). Una de resolta no compta: el
-            # mitjà pot tornar a la cua.
             models.UniqueConstraint(
                 fields=['refuge', 'media_key'], condition=Q(source=ReportSource.AUTOMATIC, status=ReportStatus.PENDING),
                 nulls_distinct=False, name='media_reports_unique_auto_uq'),
@@ -216,8 +189,6 @@ class MediaReport(models.Model):
 
 
 class ModerationNotice(models.Model):
-    """`moderation.moderation_notices`: privada (l'afectat + admin). `redress` de l'API és un text constant."""
-
     id = models.UUIDField(primary_key=True, db_default=UUIDV7, editable=False)
     user = models.ForeignKey(
         UserAccount, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='user_uid',
@@ -265,11 +236,9 @@ class ModerationNotice(models.Model):
 
 
 class HashBlocklistEntry(models.Model):
-    """`moderation.moderation_hash_blocklist`: il·legible per a `app` (només `moderation.fn_hash_match`)."""
-
     id = models.UUIDField(primary_key=True, db_default=UUIDV7, editable=False)
     sha256 = FixedCharField(max_length=64, null=True, blank=True)
-    phash = models.BigIntegerField(null=True, blank=True)             # pHash de 64 bits com a enter amb signe
+    phash = models.BigIntegerField(null=True, blank=True)
     category = models.CharField(max_length=16, choices=HashCategory.choices, db_default=HashCategory.CSAM)
     source = models.CharField(max_length=100)
     added_at = models.DateTimeField(db_default=TransactionNow())

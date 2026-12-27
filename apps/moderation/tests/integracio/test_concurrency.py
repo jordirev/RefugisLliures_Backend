@@ -1,16 +1,3 @@
-"""
-Concurrència de la moderació (chunk 9, revisió SQL):
-
-- Dos admins resolen alhora la mateixa denúncia (o dues denúncies del mateix mitjà): **exactament un guanya** (l'altre rep
-  `AlreadyResolved`), un sol strike i un sol avís.
-- Tres denunciants diferents denuncien alhora un mitjà visible: el mitjà queda ocult i l'autor rep **un** sol avís
-  (el recompte de denunciants i l'ocultació es serialitzen amb un bloqueig de la fila del mitjà).
-- Resoldre bloqueja el mateix mitjà abans de llegir les denúncies: una denúncia en curs entra a la decisió.
-- Els textos igual, i una foto i el text de la mateixa experiència es resolen alhora sense interbloqueig.
-
-Cada fil té la seva connexió `app` (`rls_context` de l'usuari); les dades es comprometen de debò amb `migrator`
-(fixture `commit_world`, que les esborra abans i després). Marcats `slow`.
-"""
 import threading
 import time
 
@@ -70,7 +57,6 @@ def commit_world(migrator_db):
 
 
 def run_parallel(django_db_blocker, jobs):
-    """Executa cada `job()` en un fil (barrera d'inici); retorna `[('ok', valor) | ('err', excepcio)]` en ordre."""
     barrier = threading.Barrier(len(jobs))
     results = [None] * len(jobs)
 
@@ -165,7 +151,7 @@ def test_una_denuncia_en_curs_no_queda_pendent_sobre_un_mitja_ja_resolt(
         with rls_context(uid='rep2'):
             services.create_report(reporter_uid='rep2', refuge_id=commit_world.refuge, media_key=KEY, reason='my_image')
             reported.set()
-            deadline = time.monotonic() + 10                      # no es compromet fins que l'admin espera el mitjà
+            deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 with connection.cursor() as cur:
                     cur.execute('SELECT count(*) FROM pg_locks '
@@ -185,11 +171,8 @@ def test_una_denuncia_en_curs_no_queda_pendent_sobre_un_mitja_ja_resolt(
     assert commit_world.one("SELECT count(*) FROM moderation.media_reports WHERE status = 'pending'") == (0,)
 
 
-# =================================== textos ===================================
-
 @pytest.fixture
 def experience(commit_world, r2store):
-    """Una experiència de `author` amb la foto `KEY`; en retorna l'id."""
     [experience] = commit_world.one("INSERT INTO activity.experiences (refuge_id, creator_uid, comment, condition) "
                                     "VALUES (%s, 'author', 'Text', 2) RETURNING id::text", [commit_world.refuge])
     commit_world.one('UPDATE refuges.refuge_media SET experience_id = %s WHERE key = %s RETURNING key',
@@ -214,7 +197,6 @@ def text_resolve_job(services, report_id, admin):
 
 
 def wait_until_blocking(who):
-    """Espera que una altra connexió esperi un bloqueig d'aquesta."""
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         with connection.cursor() as cur:
@@ -227,7 +209,6 @@ def wait_until_blocking(who):
 
 
 def test_la_foto_i_el_text_d_una_experiencia_es_resolen_alhora(commit_world, experience, django_db_blocker, services):
-    """El de la foto ja la té bloquejada quan arriba el del text: si aquest tingués l'usuari, s'interbloquejarien."""
     photo, text = commit_world.report('rep1'), text_report(commit_world, experience)
     holding = threading.Event()
 
@@ -293,7 +274,6 @@ def test_denunciar_un_text_que_s_esta_retirant_es_404(commit_world, experience, 
 @pytest.mark.parametrize('first', ['descartar', 'esborrar'])
 def test_descartar_mentre_l_autor_esborra_el_compte_no_deixa_el_text(
         commit_world, experience, django_db_blocker, services, first):
-    """Una denúncia CSAM descartada sobreviu a l'autor sense el text, acabi abans qui acabi."""
     report_id = text_report(commit_world, experience, reason='child_sexual_abuse')
     started = threading.Event()
 

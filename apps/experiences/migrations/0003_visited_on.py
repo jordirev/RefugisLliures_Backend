@@ -1,4 +1,3 @@
-"""`visited_on`: dia de la visita que explica l'experiència, opcional (docs/design/postgres-schema.md §2.15)."""
 from django.db import migrations, models
 
 

@@ -1,4 +1,3 @@
-"""HEIC fabricats que diuen una mida petita i n'obliguen a descodificar una de gran."""
 import io
 import struct
 
@@ -35,7 +34,6 @@ ALPHA = box(b'auxC', bytes(4), b'urn:mpeg:hevc:2015:auxid:1\0')
 
 
 def hevc(size, mode='RGB'):
-    """(caixa `hvcC`, flux HEVC) d'una imatge."""
     buf = io.BytesIO()
     Image.new(mode, size, 100 if mode == 'L' else (90, 120, 30)).save(buf, 'HEIF', quality=40)
     data = buf.getvalue()
@@ -44,7 +42,6 @@ def hevc(size, mode='RGB'):
 
 
 def heif(items, references=(), extra=b''):
-    """`items`: (tipus, dades, propietats), numerats des de l'1 (la principal). `references`: (tipus, de, [a])."""
     properties = [prop for item in items for prop in item[2]]
     numbers = iter(range(1, len(properties) + 1))
     ipma = b''.join(struct.pack('>HB', n, len(item[2])) + bytes(next(numbers) for _ in item[2])
@@ -91,7 +88,7 @@ HIDDEN = {
 def test_una_imatge_gran_amagada_compta_per_al_limit(monkeypatch, kind):
     data = HIDDEN[kind]()
     assert heif_boxes.decoded_pixels(data) == BIG_PIXELS
-    assert ips._open_image(data).size == SMALL                      # el que en diu la capçalera
+    assert ips._open_image(data).size == SMALL
     monkeypatch.setattr(ips, 'IMAGE_MAX_DECODE_BYTES', 6 * BIG_PIXELS - 1)
     assert reason(data) == 'too_large'
 
@@ -122,12 +119,11 @@ def test_la_mida_amb_flags_o_amb_longitud_de_64_bits_tambe_es_llegeix():
 
 
 def test_amb_dues_capcaleres_es_rebutja():
-    """libheif fa servir l'última."""
     data = heif([coded(SMALL)])
     start = data.index(b'meta') - 4
     meta = data[start:data.index(b'mdat') - 4]
     assert reason(data + meta) == 'invalid_type'
-    assert ips._open_image(data + b'SEFH' * 10).size == SMALL       # alguns mòbils hi afegeixen dades al final
+    assert ips._open_image(data + b'SEFH' * 10).size == SMALL
 
 
 def test_una_capcalera_malmesa_no_dona_cap_altre_error():

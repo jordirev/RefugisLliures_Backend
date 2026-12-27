@@ -1,14 +1,3 @@
-"""
-Permisos i seguretat de les vistes de visites (chunk 4; CLAUDE.md gotcha 15; GOTCHAS #2).
-
-- `permission_classes` com avui, amb `HasProfile` darrere d'`IsAuthenticated`:
-  `RefugeVisitsAPIView` i `RefugeVisitDetailAPIView` = `[IsAuthenticated, HasProfile]`;
-  `UserVisitsAPIView` = `[IsAuthenticated, HasProfile, IsSameUser]`. Noms de ruta: `refuge_visits`,
-  `refuge_visit_detail`, `user_visits` (les vistes son a `apps.visits.views`; les rutes a `apps/visits/urls.py`).
-- Les rutes de `/api/refuges/` son excloses del middleware per prefix: l'anonim ha de rebre 401 per `permission_classes`.
-- Sense perfil -> 403 `profile_required`; `/users/{uid}/visits/` d'un altre -> 403 (tambe per a un admin).
-- Un UID/id/data amb byte NUL no ha de provocar un 500 (psycopg el rebutja).
-"""
 import uuid
 
 import pytest
@@ -150,7 +139,7 @@ def test_el_uid_de_l_escriptura_surt_del_token_mai_de_la_url_ni_del_cos(client):
     vid = make_visit(r, day(3), {'u2': 5})
     api_patch(client, visit_url(r.pk, DATE), user_claims('u1'), {'num_visitors': 1, 'uid': 'u2'})
     api_delete(client, visit_url(r.pk, DATE), user_claims('u1'))
-    assert participant_rows(vid) == {'u2': 5}                          # cap acció sobre la fila d'un altre
+    assert participant_rows(vid) == {'u2': 5}
 
 
 @pytest.mark.parametrize('path', ['/api/users/u%00x/visits/', '/api/refuges/%00/visits/',

@@ -1,4 +1,3 @@
-"""Errors 500 de les vistes de refugis: missatge específic, `error_id` coincident amb el log i cap text d'excepció."""
 import logging
 from unittest.mock import patch
 

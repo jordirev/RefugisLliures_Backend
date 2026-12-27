@@ -1,14 +1,3 @@
-"""
-Desbloqueja un usuari (fals positiu de la llista de hashes, recurs acceptat, o ús automatitzat que no ho era): cap
-endpoint ho fa.
-
-    python manage.py unblock_user <uid> [--reset-strikes]
-    python manage.py unblock_user --list          # qui està bloquejat ara per ús automatitzat, i fins quan
-
-Treu tant el bloqueig de la moderació com l'automàtic del límit de peticions. Els *strikes* es conserven si no s'indica
-`--reset-strikes`: amb 3 o més, el pròxim el torna a bloquejar. No resol cap denúncia ni crea cap avís. Queda registrat
-a l'auditoria. El bloqueig automàtic és a Upstash: cal el mateix `SECRET_KEY` i les mateixes `UPSTASH_*` que l'API.
-"""
 from datetime import datetime, timedelta, timezone
 
 from django.core.management.base import BaseCommand, CommandError

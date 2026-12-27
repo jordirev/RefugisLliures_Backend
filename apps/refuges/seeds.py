@@ -1,4 +1,3 @@
-"""Seed de `refuges`: enllaços i mitjans en els tres estats (visible, ocult pendent de revisió, retirat)."""
 from django.db.models.functions import Now
 
 from apps.core.seeding import OF_SEED_REFUGE, seed_id, seed_uid

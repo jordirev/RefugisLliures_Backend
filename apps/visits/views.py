@@ -1,9 +1,3 @@
-"""
-Vistes de `visits` (PostgreSQL): validen l'entrada, criden `selectors`/`services` i mapen les excepcions de domini.
-
-Tots els endpoints són autenticats amb `HasProfile` just després d'`IsAuthenticated`. El UID surt sempre del token.
-Errors 500: `server_error(...)` amb un missatge fix per punt (mai `str(e)`).
-"""
 import logging
 
 from drf_yasg import openapi
@@ -49,7 +43,6 @@ def _error(message, http_status):
 
 
 class RefugeVisitsAPIView(APIView):
-    """GET: visites actuals i futures d'un refugi."""
     permission_classes = [IsAuthenticated, HasProfile]
 
     @swagger_auto_schema(
@@ -68,7 +61,6 @@ class RefugeVisitsAPIView(APIView):
 
 
 class UserVisitsAPIView(APIView):
-    """GET: totes les visites de l'usuari."""
     permission_classes = [IsAuthenticated, HasProfile, IsSameUser]
 
     @swagger_auto_schema(
@@ -85,7 +77,6 @@ class UserVisitsAPIView(APIView):
 
 
 class RefugeVisitDetailAPIView(ContentWritePermissionsMixin, APIView):
-    """POST/PATCH/DELETE d'una visita `(refugi, data)`; la data és `YYYY-MM-DD`."""
     permission_classes = [IsAuthenticated, HasProfile]
 
     @swagger_auto_schema(

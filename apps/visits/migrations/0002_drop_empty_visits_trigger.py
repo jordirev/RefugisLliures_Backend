@@ -1,18 +1,3 @@
-"""
-Una visita sense participants s'esborra sola (decisió del PO): trigger `AFTER DELETE` de
-`activity.refuge_visit_participants` + bloqueig assessor per `(refugi, data)` (docs/design/postgres-schema.md §2.10, §4.1).
-
-- `activity.fn_visit_lock(refugi, data)`: `pg_advisory_xact_lock` sobre la clau de la visita. El criden `create_visit` i
-  `remove_visitor` (rol `app`, per això porta `GRANT EXECUTE`) i el trigger. Serialitza «algú s'apunta» amb «se'n va l'últim»
-  sense dependre de la fila de la visita (que pot no existir encara o ser esborrada entre mig) ni de privilegis de `app`
-  (no té `UPDATE`, i `FOR SHARE/UPDATE` el demana). Compatible amb PgBouncer en mode transacció.
-- `activity.fn_visit_drop_if_empty()`: `SECURITY DEFINER` (propietari `migrator`, salta la RLS: `app` només pot esborrar
-  visites com a sistema) amb `search_path` fixat; **per sentència** (taula de transició `old_rows`): una sola execució per
-  `DELETE`, també a la cascada `users.users` -> participants, amb els bloqueigs agafats en ordre `(refugi, data)` perquè
-  dos esborrats concurrents amb visites en comú no es facin deadlock. Només mira les visites que encara existeixen: a
-  la cascada visita -> participants (purga de 12 mesos, esborrat de refugi) no troba res i no fa res.
-- Neteja única: les visites buides que ja hi ha (abans esborrades pel job diari) s'esborren ara.
-"""
 from django.db import migrations
 
 from apps.core.migration_utils import PostgresRunSQL
@@ -47,7 +32,6 @@ FORWARD_SQL = [
     'REVOKE ALL ON FUNCTION activity.fn_visit_drop_if_empty() FROM PUBLIC',
     'CREATE TRIGGER participants_drop_empty_visit AFTER DELETE ON activity.refuge_visit_participants '
     'REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION activity.fn_visit_drop_if_empty()',
-    # Neteja única de les visites que ja són buides (el job diari deixa de fer-ho).
     'DELETE FROM activity.refuge_visits v WHERE NOT EXISTS '
     '(SELECT 1 FROM activity.refuge_visit_participants p WHERE p.visit_id = v.id)',
 ]

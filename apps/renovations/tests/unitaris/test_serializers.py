@@ -1,20 +1,3 @@
-"""
-Serializers de reformes (chunk 5; `apps/renovations/serializers.py`), sense accés a la BD.
-
-Contracte:
-- `RenovationCreateSerializer(data=...)`: `refuge_id` (cadena, qualsevol; que sigui un UUID existent ho decideix el
-  servei → 404), `ini_date`, `fin_date` (`YYYY-MM-DD`), `description` (no buida), `group_link` (URL http/https de com a
-  molt 2048 caràcters), `materials_needed` (opcional, pot ser buit o `null`). Regles de dates: `ini_date <= fin_date`
-  (**reformes d'un dia vàlides**: tanca A1 i la regla del model; GOTCHAS #5) i `ini_date >= avui de Madrid`
-  (`get_madrid_today`). Camps desconeguts (`creator_uid`, `participants_uids`, `expelled_uids`...) s'ignoren.
-- `RenovationUpdateSerializer(data=...)`: tots els camps opcionals (`{}` és vàlid; **cap `default=`**, GOTCHAS #6).
-  Cada data per separat és vàlida: la comparació amb la data desada la fa el servei (M2). `group_link` no pot ser
-  `null` (la fila d'enllaç és NOT NULL; pregunta 3 de l'informe).
-- `RenovationSerializer(instance).data`: surt d'una instància de `Renovation` anotada amb `participants_uids` (llista)
-  i `group_link` (cadena o `None`). Claus: `id` (cadena), `creator_uid` (`'unknown'` si el creador és `NULL`),
-  `refuge_id`, `ini_date`, `fin_date` (`YYYY-MM-DD`), `description`, `materials_needed`, `participants_uids`, i
-  `group_link` **només si no és `None`** (RLS: creador, participants, admin). **Mai** `expelled_uids`.
-"""
 import uuid
 from datetime import date
 
@@ -43,8 +26,6 @@ def create(SZ, **over):
     return s, s.is_valid()
 
 
-# =============================================== creació ===============================================
-
 def test_create_valid_i_dades_validades(SZ):
     s, ok = create(SZ, materials_needed='Pintura')
     assert ok, s.errors
@@ -55,7 +36,6 @@ def test_create_valid_i_dades_validades(SZ):
 
 
 def test_create_reforma_d_un_dia_es_valida(SZ):
-    """Decisió del PO #1 (tanca A1): `ini_date == fin_date`."""
     s, ok = create(SZ, ini_date=day(3).isoformat(), fin_date=day(3).isoformat())
     assert ok, s.errors
 
@@ -92,7 +72,6 @@ def test_create_descripcio_buida_o_nul_la(SZ, description):
 @pytest.mark.parametrize('link', ['', 'no-es-una-url', 'chat.whatsapp.com/abc', 'ftp://servidor/grup',
                                   'javascript:alert(1)', 'https://' + 'a' * 2050 + '.org'])
 def test_create_group_link_ha_de_ser_http_o_https_de_fins_a_2048(SZ, link):
-    """Alineat amb el `CHECK group_link ~* '^https?://' AND char_length <= 2048`: ha de ser 400, mai 500."""
     s, ok = create(SZ, group_link=link)
     assert not ok and 'group_link' in s.errors
 
@@ -114,7 +93,6 @@ def test_create_sense_materials(SZ):
 
 
 def test_create_refuge_id_es_una_cadena_qualsevol(SZ):
-    """Un ID antic de Firestore o no UUID no és un 400 del serializer: el servei respon 404."""
     assert create(SZ, refuge_id='abc123')[1]
 
 
@@ -123,8 +101,6 @@ def test_create_ignora_camps_que_no_toquen(SZ):
     assert ok
     assert not {'creator_uid', 'participants_uids', 'expelled_uids', 'id'} & set(s.validated_data)
 
-
-# =============================================== actualització ===============================================
 
 def test_update_buit_es_valid(SZ):
     s = SZ.RenovationUpdateSerializer(data={})
@@ -138,7 +114,6 @@ def test_update_no_afegeix_defaults(SZ):
 
 @pytest.mark.parametrize('field', ['ini_date', 'fin_date'])
 def test_update_una_sola_data_es_valida(SZ, field):
-    """M2: el serializer no exigeix les dues; la comparació amb la data desada és del servei."""
     s = SZ.RenovationUpdateSerializer(data={field: day(6).isoformat()})
     assert s.is_valid(), s.errors
     assert s.validated_data == {field: day(6)}
@@ -160,7 +135,6 @@ def test_update_ini_en_el_passat(SZ):
 
 
 def test_update_fin_date_en_el_passat_no_es_valida_al_serializer(SZ):
-    """Només `ini_date` té la regla «no passat»; `fin_date` passat sol vol dir `fin < ini` (ho veu el servei)."""
     s = SZ.RenovationUpdateSerializer(data={'fin_date': day(-1).isoformat()})
     assert s.is_valid(), s.errors
 
@@ -184,8 +158,6 @@ def test_update_materials_acceptats(SZ, materials):
     assert s.is_valid(), s.errors
     assert s.validated_data == {'materials_needed': materials}
 
-
-# =============================================== sortida ===============================================
 
 def _instance(RN, participants=(), group_link=None, **over):
     fields = dict(id=uuid.uuid4(), refuge_id=uuid.uuid4(), creator_id='u1', ini_date=date(2026, 11, 3),

@@ -1,11 +1,3 @@
-"""
-Serializers d'`uploads`: intents de pujada directa i confirmació (contracte JSON idèntic a l'anterior).
-
-- Entrada: `UploadIntentCreateSerializer` (`target`, `refuge_id`/`experience_id` segons el `target`, `rights_confirmed`,
-  fins a 10 `files {content_type, size, taken_at?}`) i `UploadConfirmSerializer` (`upload_ids`).
-- Sortida: només documenten la resposta (Swagger); els `MediaItem` els emet `apps.refuges.serializers.media_to_dict`.
-- `MediaItemSerializer`: forma pública d'un mitjà (contracte), reutilitzada per refugis, experiències i perfil.
-"""
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -21,16 +13,10 @@ from apps.uploads.media.image_processing_service import (
 from .models import UploadTarget
 
 MAX_FILES_PER_INTENT = 10
-# Webs d'on un admin pot importar fotos. L'app obre l'enllaç: no s'accepta cap altre lloc.
 SOURCE_HOSTS = ('www.pyrenees-refuges.com',)
 
 
 class MediaItemSerializer(serializers.Serializer):
-    """
-    Forma pública d'un mitjà (contracte d'API):
-    {key, url, thumb_url, media_type, width, height, blurhash, creator_uid, uploaded_at, taken_at, experience_id,
-    external_source_url}
-    """
     key = serializers.CharField()
     url = serializers.CharField()
     thumb_url = serializers.CharField(required=False, allow_null=True)
@@ -46,8 +32,6 @@ class MediaItemSerializer(serializers.Serializer):
 
 
 class UploadFileListSerializer(serializers.ListSerializer):
-    """Mira la llargada abans de validar els elements. El de DRF també ho fa, però amb una altra forma d'error."""
-
     def to_internal_value(self, data):
         if isinstance(data, list) and len(data) > MAX_FILES_PER_INTENT:
             raise serializers.ValidationError(f"Com a màxim {MAX_FILES_PER_INTENT} fitxers per petició")
@@ -55,11 +39,6 @@ class UploadFileListSerializer(serializers.ListSerializer):
 
 
 class TakenAtField(serializers.DateTimeField):
-    """
-    Quan es va fer la foto (ISO 8601; sense desplaçament, hora de Madrid). Com amb l'EXIF, una data impossible, futura o
-    anterior al 1900 (el rellotge de la càmera anava malament) és `None` i no fa rebutjar la foto.
-    """
-
     def to_internal_value(self, value):
         try:
             taken = datetime.fromisoformat(value)
@@ -100,7 +79,6 @@ class UploadFileSpecSerializer(serializers.Serializer):
 
 
 class UploadIntentCreateSerializer(serializers.Serializer):
-    """POST /api/media/upload-intents/"""
     target = serializers.ChoiceField(choices=list(UploadTarget.values))
     refuge_id = serializers.CharField(required=False, allow_blank=False, max_length=100)
     experience_id = serializers.CharField(required=False, allow_blank=False, max_length=100)
@@ -148,7 +126,6 @@ class UploadIntentResponseSerializer(serializers.Serializer):
 
 
 class UploadConfirmSerializer(serializers.Serializer):
-    """POST /api/media/upload-intents/confirm/"""
     upload_ids = BoundedListField(
         child=serializers.CharField(max_length=128), allow_empty=False, max_length=MAX_FILES_PER_INTENT
     )

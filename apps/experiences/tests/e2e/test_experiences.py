@@ -1,4 +1,3 @@
-"""Experiències: crear, llistar, editar i esborrar, i el vot de cadascuna a la condició del refugi."""
 import secrets
 from datetime import datetime
 
@@ -33,7 +32,6 @@ def edit(client, experience, **fields):
 
 @pytest.fixture(scope='module')
 def shared(make_user, make_refuge):
-    """Autora, refugi i experiència per als casos que no arriben a escriure res."""
     author, refuge = make_user(), make_refuge()
     return author, refuge, share(author, refuge)
 
@@ -49,7 +47,7 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded, anonymous):
     assert photo['key'] == f"refugis-lliures/{llac}/{seed_id('foto-experiencia')}.webp"
     assert photo['experience_id'] == str(seed_id('experiencia-anna'))
     assert listed[str(seed_id('experiencia-biel'))]['images_metadata'] == []
-    assert anonymous.get(f'/refuges/{llac}/').json()['condition'] == 2                     # la mitjana de 3 i 1
+    assert anonymous.get(f'/refuges/{llac}/').json()['condition'] == 2
 
 
 def test_cicle_complet_de_dues_persones(make_user, admin, refuge):
@@ -60,15 +58,15 @@ def test_cicle_complet_de_dues_persones(make_user, admin, refuge):
     assert first == {'id': first['id'], 'refuge_id': refuge, 'creator_uid': one.uid, 'comment': 'Molt net',
                      'modified_at': first['modified_at'], 'condition': 3, 'visited_on': None,
                      'images_metadata': []}
-    assert datetime.fromisoformat(first['modified_at']).utcoffset().total_seconds() in (3600, 7200)      # Madrid
+    assert datetime.fromisoformat(first['modified_at']).utcoffset().total_seconds() in (3600, 7200)
     second = share(two, refuge, 1)
-    assert experiences_of(one, refuge) == experiences_of(two, refuge) == [second, first]    # la més recent primer
+    assert experiences_of(one, refuge) == experiences_of(two, refuge) == [second, first]
 
     edited = edit(one, first, comment='Ara hi ha goteres', condition=0)
     assert edited == {**first, 'comment': 'Ara hi ha goteres', 'condition': 0, 'modified_at': edited['modified_at']}
     assert datetime.fromisoformat(edited['modified_at']) > datetime.fromisoformat(second['modified_at'])
-    assert experiences_of(two, refuge) == [edited, second]                             # editada, torna a ser la primera
-    touched = edit(two, second)                                                             # sense canvis també compta
+    assert experiences_of(two, refuge) == [edited, second]
+    touched = edit(two, second)
     assert touched == {**second, 'modified_at': touched['modified_at']}
     assert experiences_of(one, refuge) == [touched, edited]
 
@@ -89,7 +87,7 @@ def test_nomes_l_autor_o_un_admin_poden_tocar_una_experiencia(shared, user, seed
     responses = [user.patch(url_of(experience), {'comment': 'No és meva', 'condition': 0}),
                  user.delete(url_of(experience)), seeded('bloquejat').delete(url_of(experience)),
                  seeded('sense-edat').delete(url_of(experience))]
-    for response in responses:                                       # bloqueig i edat no compten per esborrar
+    for response in responses:
         assert response.status_code == 403
         assert (response.json()['error'], response.json()['code']) == ('not_owner', 'not_owner')
     assert experience in experiences_of(author, refuge)
@@ -105,20 +103,20 @@ def test_la_condicio_del_refugi_es_la_mitjana_dels_vots(make_user, anonymous, re
     first = share(one, refuge, 3)
     assert condition() == 3
     second = share(two, refuge, 2)
-    assert condition() == 2                                          # 2,5: els mitjos van al parell
+    assert condition() == 2
     edit(two, second, comment='Només el text')
     edit(two, second, condition=2)
     assert condition() == 2
     edit(two, second, condition=3)
     assert condition() == 3
     edit(one, first, condition=0)
-    assert condition() == 2                                          # 1,5
+    assert condition() == 2
     assert one.delete(url_of(first)).status_code == 200
-    assert condition() == 3                                          # esborrar retira el vot: només queda l'altre
-    share(two, refuge, 0)                                            # una persona pot votar més d'una vegada
-    assert condition() == 2                                          # 1,5
+    assert condition() == 3
+    share(two, refuge, 0)
+    assert condition() == 2
     assert two.delete(f'/users/{two.uid}/').status_code == 204
-    assert experiences_of(one, refuge) == []                         # amb el compte se'n van les experiències i els vots
+    assert experiences_of(one, refuge) == []
     assert condition() is None
 
 
@@ -129,17 +127,17 @@ def test_una_proposta_amb_condicio_reinicia_la_mitjana(user, admin, make_refuge)
         return user.get(f'/refuges/{refuge}/').json()['condition']
 
     experience = share(user, refuge, 3)
-    assert condition() == 2                                          # 2,5: la condició de la proposta és el primer vot
+    assert condition() == 2
     proposal = user.post('/refuges-proposals/', {
         'refuge_id': refuge, 'action': 'update', 'payload': {'condition': 0}}).json()
     assert admin.post(f"/refuges-proposals/{proposal['id']}/approve/").status_code == 200
     assert condition() == 0
     edit(user, experience, condition=2)
-    assert condition() == 1                                          # el vot era d'abans: compta com un de nou
+    assert condition() == 1
     edit(user, experience, condition=0)
-    assert condition() == 0                                          # i ara ja només s'ajusta
+    assert condition() == 0
     share(user, refuge, 3)
-    assert condition() == 1                                          # (0 · 2 + 3) / 3: no queda res del vot d'abans
+    assert condition() == 1
 
 
 def test_efectes_al_perfil_i_a_la_cerca(user, make_refuge):
@@ -150,13 +148,13 @@ def test_efectes_al_perfil_i_a_la_cerca(user, make_refuge):
         results = user.get('/refuges/', params={'name': name, 'condition': condition}).json()['results']
         return refuge in [result['id'] for result in results]
 
-    assert not found('0,1,2,3')                                      # sense cap vot no té condició
+    assert not found('0,1,2,3')
     experience = share(user, refuge, 1)
     share(user, refuge, 1)
     assert found('1') and not found('0,2,3')
     profile = user.get(f'/users/{user.uid}/').json()
     assert profile['num_shared_experiences'] == 2
-    assert profile['visited_refuges'] == []                          # valorar un refugi no el marca com a visitat
+    assert profile['visited_refuges'] == []
     user.delete(url_of(experience))
     assert user.get(f'/users/{user.uid}/').json()['num_shared_experiences'] == 1
 
@@ -203,7 +201,7 @@ def test_valors_invalids(shared, field, value):
     author, refuge, experience = shared
     body = {'refuge_id': refuge, 'comment': 'Hola', 'condition': 1, field: value}
     for response in (author.post('/experiences/', body), author.patch(url_of(experience), {field: value}),
-                     author.patch(f'/experiences/{UNKNOWN}/', {field: value})):             # 400 abans que 404
+                     author.patch(f'/experiences/{UNKNOWN}/', {field: value})):
         assert response.status_code == 400
         assert response.json()['error'] == 'Dades invàlides'
         assert list(response.json()['details']) == [field]
@@ -220,7 +218,7 @@ def test_cossos_incomplets_o_que_no_son_json(shared):
     for method, url in (('POST', '/experiences/'), ('PATCH', url_of(experience))):
         for kwargs in ({'json': []}, {'json': 'text'}, {'data': b'{"comment": ', **json_header}):
             assert author.request(method, url, **kwargs).status_code == 400, kwargs
-        assert author.request(method, url, data=body).status_code == 415                    # formulari
+        assert author.request(method, url, data=body).status_code == 415
         assert author.request(method, url, files={'foto': b'x'}, data=body).status_code == 415
     assert experience in experiences_of(author, refuge)
 
@@ -248,11 +246,10 @@ def test_refugis_i_experiencies_inexistents(shared):
     for bad in (UNKNOWN, 'no-es-uuid'):
         for response in (author.patch(f'/experiences/{bad}/', {'condition': 1}), author.delete(f'/experiences/{bad}/')):
             assert (response.status_code, response.json()) == (404, {'error': 'Experience not found'})
-    assert experiences_of(author, refuge.upper()) == experiences_of(author, refuge)         # el mateix UUID
+    assert experiences_of(author, refuge.upper()) == experiences_of(author, refuge)
 
 
 def endpoints(refuge, experience):
-    """Tots els endpoints: `(mètode, URL, cos, és una escriptura de contingut)`."""
     return [('GET', f'/experiences/?refuge_id={refuge}', None, False),
             ('POST', '/experiences/', {'refuge_id': refuge, 'comment': 'Hola', 'condition': 0}, True),
             ('PATCH', url_of(experience), {'condition': 0}, True),
@@ -274,7 +271,7 @@ def test_qui_no_pot_escriure_si_que_pot_llegir(shared, seeded, who, error):
     _, refuge, experience = shared
     for method, url, body, writes in endpoints(refuge, experience):
         if writes:
-            for sent in (body, {'condition': 9}):                                  # el permís, abans que el cos
+            for sent in (body, {'condition': 9}):
                 response = seeded(who).request(method, url, json=sent)
                 assert (response.status_code, response.json()['code']) == (403, error), (method, url)
     assert experience in experiences_of(seeded(who), refuge)

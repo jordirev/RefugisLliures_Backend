@@ -1,11 +1,3 @@
-"""
-Pressupost de consultes del chunk 5 (§5.3): cap N+1. El recompte exclou `set_config`/punts de desat (`QueryCounter`) i
-inclou la lectura de `users` de `HasProfile` (una sola per petició).
-
-Pressupost del disseny: `GET /renovations/` i `GET /refuges/{id}/renovations/` = 1 consulta de dades (el segon necessita
-una més per distingir «refugi sense reformes» de «refugi inexistent»); el detall, 1. Aquí s'exigeix, a més, que el
-recompte **no depengui del nombre de files** (mateix valor amb 2 i amb 25 reformes de 3 participants).
-"""
 import pytest
 
 from apps.renovations.tests.helpers import (
@@ -50,13 +42,13 @@ def counts_for(sizes, call):
 def test_llista_global_constant(client):
     c = counts_for([2, 25], lambda r, ids: api_get(client, RENOVATIONS, user_claims('u2')))
     assert c[0] == c[1], c
-    assert c[0] <= 2, c                                   # dades + HasProfile
+    assert c[0] <= 2, c
 
 
 def test_llista_de_refugi_constant(client):
     c = counts_for([2, 25], lambda r, ids: api_get(client, refuge_reno_url(r.pk), user_claims('u2')))
     assert c[0] == c[1], c
-    assert c[0] <= 3, c                                   # dades + existència del refugi + HasProfile
+    assert c[0] <= 3, c
 
 
 def test_llista_de_refugi_amb_active_only_constant(client):

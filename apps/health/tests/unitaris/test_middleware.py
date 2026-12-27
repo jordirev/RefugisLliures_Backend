@@ -1,4 +1,3 @@
-"""Middleware del health check: un error de BD a `/api/health/` es converteix en 503."""
 from unittest.mock import patch
 
 import pytest

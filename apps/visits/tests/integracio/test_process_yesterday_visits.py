@@ -1,26 +1,3 @@
-"""
-Job diari `python manage.py process_yesterday_visits` (chunk 4; recepta 9 i §8.3 del disseny; guia daily-visits-process).
-
-Contracte:
-- Comanda a `apps/visits/management/commands/process_yesterday_visits.py` (la de `api/management/commands` desapareix);
-  delega en `apps.visits.services`:
-    `process_yesterday_visits(day=None) -> dict` amb `processed_visits`, `updated_refuges`,
-    `total_visitors_added` (mateixes claus que avui) i `purge_old_visits() -> int` (visites purgades).
-  Tots dos s'executen amb `system_context()` propi: es poden cridar sense cap context de RLS (no hi ha usuari).
-- «Ahir» es la data de Madrid (`get_madrid_today() - 1 dia`), mai la d'UTC ni `CURRENT_DATE`.
-- Per a cada participant de les visites d'ahir: `INSERT INTO users.user_visited_refuges … ON CONFLICT DO UPDATE`
-  (idempotent: conserva el `created_at` original; equivalent a `apps.accounts.services.add_visited`). No toca Firestore.
-- `--date YYYY-MM-DD` processa un altre dia passat (recuperar un dia que va fallar); avui i el futur es rebutgen.
-- El job no esborra les visites que processa (decisio 13).
-- Purga (§8.3, decisio 13): visites amb `visit_date < avui − 12 mesos`, comptades per visita i no per
-  participant; la data exactament de fa 12 mesos es conserva. `user_visited_refuges` no es purga mai. La fa la
-  mateixa comanda diaria.
-- Sortida de la comanda (mateixes linies que avui, mes la purga):
-      Visites d'ahir processades correctament
-      Visites processades: N / Refugis actualitzats: N / Total visitants afegits: N
-      Visites antigues purgades: N
-  `processed_visits` i `updated_refuges` = visites d'ahir; `total_visitors_added` = participants d'aquestes visites.
-"""
 from datetime import datetime, timedelta, timezone as dt_tz
 from io import StringIO
 from unittest import mock
@@ -126,7 +103,6 @@ def test_sense_visites_d_ahir_no_fa_res(scene):
 
 
 def test_no_toca_firestore(scene):
-    """Firestore ja no existeix al codi (D43): cap client se'n pot crear."""
     r1, _, _ = scene
     make_visit(r1, day(-1), {'u1': 3})
     with mock.patch('google.cloud.firestore.Client', side_effect=AssertionError('Firestore!')):
@@ -148,26 +124,22 @@ def test_funciona_sense_context_de_rls_i_no_el_deixa_en_mode_sistema(scene):
 
 
 def test_els_visitats_es_desen_amb_el_rol_app_sota_rls_com_a_sistema(scene):
-    """Un participant es de `u1` pero el job no es `u1`: nomes `{SYS}` ho pot escriure a `user_visited_refuges`."""
     r1, _, _ = scene
     make_visit(r1, day(-1), {'u1': 3, 'u2': 1})
-    with rls_context(uid='u3'):                                  # context d'un usuari aliè en curs
+    with rls_context(uid='u3'):
         run()
     assert visited_ids('u1') == [r1.pk] and visited_ids('u2') == [r1.pk]
 
 
 def test_ahir_es_el_de_madrid_i_no_el_d_utc(scene):
-    """23:30 UTC del 10/03 = 00:30 de l'11/03 a Madrid: ahir = 10/03 (a UTC seria el 09/03)."""
     r1, r2, _ = scene
     instant = datetime(2026, 3, 10, 23, 30, tzinfo=dt_tz.utc)
-    make_visit(r1, instant.date(), {'u1': 1})                    # 10/03: ahir a Madrid
-    make_visit(r2, instant.date() - timedelta(days=1), {'u2': 1})  # 09/03: ahir segons UTC
+    make_visit(r1, instant.date(), {'u1': 1})
+    make_visit(r2, instant.date() - timedelta(days=1), {'u2': 1})
     with mock.patch('django.utils.timezone.now', return_value=instant):
         run()
     assert visited_ids('u1') == [r1.pk] and visited_ids('u2') == []
 
-
-# ---------- Recuperar un dia que va fallar (`--date`) ----------
 
 def test_date_processa_nomes_aquell_dia(scene):
     r1, r2, _ = scene
@@ -187,8 +159,6 @@ def test_date_rebutja_avui_el_futur_i_el_que_no_es_una_data(scene, bad):
         run('--date', value)
     assert visited_ids('u1') == []
 
-
-# ---------- Purga de 12 mesos (§8.3) ----------
 
 def test_purga_visites_de_mes_de_12_mesos_i_compta_visites(scene):
     r1, r2, r3 = scene
@@ -226,18 +196,14 @@ def test_la_purga_es_idempotent_i_no_toca_visites_futures(scene):
 
 
 def test_les_purgues_i_el_processament_no_depenen_de_l_ordre(scene):
-    """Una visita d'ahir no es purga mai (nomes les de >12 mesos)."""
     r1, _, _ = scene
     make_visit(r1, day(-1), {'u1': 1})
     run()
     assert len(visit_rows()) == 1 and visited_ids('u1') == [r1.pk]
 
 
-# ---------- Errors (D28) ----------
-
 @pytest.mark.parametrize('target', ['process_yesterday_visits', 'purge_old_visits'])
 def test_la_comanda_surt_amb_error_si_falla(scene, target):
-    """D28: `CommandError` (codi de sortida != 0) perque el job de GitHub Actions detecti la fallada."""
     with mock.patch(f'apps.visits.services.{target}', side_effect=RuntimeError('secret de bd')):
         with pytest.raises(CommandError) as err:
             run()

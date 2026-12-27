@@ -1,15 +1,3 @@
-"""
-Serializers de `renovations` (contracte JSON d'abans: docs/design/postgres-schema.md §5.2).
-
-Entrada: `RenovationCreateSerializer` (tots els camps obligatoris llevat de `materials_needed`) i
-`RenovationUpdateSerializer` (tots opcionals, **sense `default=`**: GOTCHAS #6). Les regles són les mateixes que les
-del model i la BD (`ini_date <= fin_date`: reformes d'un sol dia vàlides, GOTCHAS #5; `group_link` http/https de com a
-molt 2048 caràcters). La comparació d'una data nova amb la desada (M2) la fa el servei.
-
-Sortida: `RenovationSerializer(instance)`; la instància duu les anotacions `participants_uids` i `group_link` dels
-selectors. `group_link` només s'emet si no és `None` (la RLS el deixa a `None` a qui no hi té dret) i
-`expelled_uids` no s'emet mai.
-"""
 from django.core.validators import URLValidator
 from rest_framework import serializers
 
@@ -20,8 +8,6 @@ _http_url = URLValidator(schemes=['http', 'https'])
 
 
 class DateValidationMixin:
-    """Validacions de dates compartides pel serializer de creació i el d'actualització."""
-
     @staticmethod
     def validate_dates(ini_date, fin_date):
         if ini_date > fin_date:
@@ -48,8 +34,6 @@ def _group_link_field(**kwargs):
 
 
 class RenovationCreateSerializer(DateValidationMixin, serializers.Serializer):
-    """Cos de `POST /renovations/`. Camps desconeguts (`creator_uid`, `participants_uids`...) s'ignoren."""
-
     refuge_id = serializers.CharField(max_length=255, help_text='ID del refugi a reformar')
     ini_date = _date_field(help_text="Data d'inici (inclosa)")
     fin_date = _date_field(help_text='Data de finalització (inclosa)')
@@ -65,8 +49,6 @@ class RenovationCreateSerializer(DateValidationMixin, serializers.Serializer):
 
 
 class RenovationUpdateSerializer(DateValidationMixin, serializers.Serializer):
-    """Cos de `PATCH /renovations/{id}/`: només els camps enviats; `group_link` no pot ser `null`."""
-
     ini_date = _date_field(required=False, help_text="Data d'inici (inclosa)")
     fin_date = _date_field(required=False, help_text='Data de finalització (inclosa)')
     description = serializers.CharField(required=False, help_text='Descripció de la reforma')
@@ -83,12 +65,10 @@ class RenovationUpdateSerializer(DateValidationMixin, serializers.Serializer):
 
 
 class RenovationSerializer(serializers.Serializer):
-    """Sortida d'una reforma (`many=True` per a les llistes)."""
-
     def to_representation(self, instance):
         data = {
             'id': str(instance.pk),
-            'creator_uid': instance.creator_id or 'unknown',     # creador esborrat → reforma passada anònima
+            'creator_uid': instance.creator_id or 'unknown',
             'refuge_id': str(instance.refuge_id),
             'ini_date': instance.ini_date.isoformat(),
             'fin_date': instance.fin_date.isoformat(),

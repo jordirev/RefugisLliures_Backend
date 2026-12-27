@@ -1,4 +1,3 @@
-"""`rls_context` / `system_context` (§7.3-7.4): el context és local a la transacció i es restaura en sortir."""
 import pytest
 from django.db import transaction
 
@@ -49,7 +48,6 @@ def test_el_context_mor_en_acabar_la_transaccio(app_db, ctx):
 
 
 def test_despres_del_context_current_setting_pot_ser_buit_pero_uid_es_null(app_db, ctx):
-    """Cas del pooler: en reutilitzar la connexió current_setting retorna '' (no NULL)."""
     rls_context, _ = ctx
     with rls_context(uid='u1', is_admin=True):
         pass
@@ -125,8 +123,6 @@ def test_commit_normal_conserva_les_dades_pero_no_el_context(app_db, ctx):
             cur.execute('DROP TABLE IF EXISTS zz_ok')
 
 
-# ---------- system_context ----------
-
 def test_system_context_independent(app_db, ctx):
     _, system_context = ctx
     with system_context():
@@ -139,7 +135,7 @@ def test_system_context_dins_de_rls_context_conserva_uid_i_es_restableix(app_db,
     with rls_context(uid='u1'):
         with system_context():
             assert fetch_one(app_db, CTX) == ('u1', False, True)
-        assert fetch_one(app_db, CTX) == ('u1', False, False)   # restablert a 'false' en sortir
+        assert fetch_one(app_db, CTX) == ('u1', False, False)
 
 
 def test_system_context_restableix_encara_que_hi_hagi_excepcio(app_db, ctx):
@@ -168,8 +164,6 @@ def test_system_context_restaura_el_valor_anterior_si_ja_era_true(app_db, ctx):
         assert fetch_one(app_db, CTX)[2] is True
 
 
-# ---------- imbricació (un context intern no pot deixar privilegis a l'extern) ----------
-
 def test_rls_context_imbricat_restaura_l_extern(app_db, ctx):
     rls_context, _ = ctx
     with rls_context(uid='u1'):
@@ -188,11 +182,8 @@ def test_rls_context_imbricat_amb_excepcio_restaura_l_extern(app_db, ctx):
         assert fetch_one(app_db, CTX) == ('u1', False, False)
 
 
-# ---------- integració amb polítiques generades pel helper ----------
-
 @pytest.fixture
 def taula_amb_rls(migrator_db):
-    """Taula `core.zz_rls_probe` amb polítiques generades pel helper (la crea el migrator i s'esborra al final)."""
     from apps.core.rls import create_policy_sql
     with migrator_db.cursor() as cur:
         cur.execute('DROP TABLE IF EXISTS core.zz_rls_probe')
@@ -243,8 +234,8 @@ def test_politica_insert_with_check_sota_rol_app(app_db, taula_amb_rls, ctx):
     with rls_context(uid='u1'):
         with app_db.cursor() as cur:
             cur.execute(f"INSERT INTO {t} VALUES (10, 'u1')")
-    with pytest.raises(ProgrammingError):          # new row violates row-level security policy
-        with rls_context(uid='u1', is_admin=True):  # {ADM} no autoritza l'INSERT en aquesta política
+    with pytest.raises(ProgrammingError):
+        with rls_context(uid='u1', is_admin=True):
             with app_db.cursor() as cur:
                 cur.execute(f"INSERT INTO {t} VALUES (11, 'u2')")
     with rls_context(uid='u1'):

@@ -1,4 +1,3 @@
-"""Vistes de la documentació de l'API (`/swagger/`, `/redoc/`, `/swagger.json`, `/swagger.yaml`)."""
 from functools import lru_cache
 
 from django.http import HttpResponse
@@ -20,10 +19,6 @@ API_INFO = openapi.Info(
 
 @lru_cache(maxsize=None)
 def _spec(renderer_class):
-    """
-    L'esquema en el format del renderer, generat un sol cop per procés: costa 100-200 ms de CPU i és públic.
-    Sense petició no hi ha `host` ni `schemes`: per OpenAPI, són els de la URL d'on s'ha baixat el document.
-    """
     schema = SchemaView.generator_class(API_INFO).get_schema(request=None, public=True)
     return renderer_class().render(schema)
 
@@ -35,4 +30,4 @@ class SchemaView(get_schema_view(API_INFO, public=True, permission_classes=(perm
         if isinstance(renderer, _SpecRenderer):
             return HttpResponse(_spec(type(renderer)),
                                 content_type=f'{renderer.media_type}; charset={renderer.charset}')
-        return super().get(request, version, format)            # la pàgina HTML, sense l'esquema
+        return super().get(request, version, format)

@@ -1,7 +1,3 @@
-"""
-Una visita existeix mentre hi ha algu apuntat (decisio del PO): quan se'n va l'ultim, desapareix en el mateix moment i
-es pot tornar a crear. Tambe quan el que marxa es el compte de l'usuari (cascada d'`users.users`).
-"""
 from unittest import mock
 
 import pytest
@@ -20,8 +16,6 @@ def scene():
         make_user(u)
     return make_refuge(name='R1'), make_refuge(name='R2', lat=43)
 
-
-# ---------- remove_visitor ----------
 
 def test_treure_l_ultim_participant_fa_desapareixer_la_visita(scene):
     r1, _ = scene
@@ -61,8 +55,6 @@ def test_es_pot_tornar_a_apuntar_despres_de_quedar_se_sense_ningu(scene):
     assert len(visit_rows(r1)) == 1
 
 
-# ---------- esborrat d'usuari (cascada users.users -> participants) ----------
-
 def test_delete_user_que_era_l_unic_participant_fa_desapareixer_la_visita(scene):
     r1, r2 = scene
     make_visit(r1, day(2), {'u1': 3})
@@ -93,8 +85,6 @@ def test_delete_d_un_usuari_amb_moltes_visites(scene):
     assert visit_rows() == [keep]
 
 
-# ---------- contracte HTTP ----------
-
 def test_http_apuntar_sortir_i_tornar_a_apuntar(client, scene):
     r1, _ = scene
     url = visit_url(r1.pk, day(2))
@@ -107,7 +97,6 @@ def test_http_apuntar_sortir_i_tornar_a_apuntar(client, scene):
     assert resp.status_code == 200 and resp.json() == {'message': 'Visitant eliminat correctament'}
     assert api_get(client, refuge_visits_url(r1.pk), user_claims('u1')).json() == {'result': []}
     assert api_get(client, user_visits_url('u2'), user_claims('u2')).json() == {'result': []}
-    # ja no hi ha visita: DELETE torna a donar 404 i es pot tornar a crear
     assert api_delete(client, url, user_claims('u2')).status_code == 404
     again = api_post(client, url, user_claims('u2'), {'num_visitors': 1})
     assert again.status_code == 201 and again.json()['visit']['total_visitors'] == 1

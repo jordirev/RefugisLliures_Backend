@@ -1,21 +1,3 @@
-"""
-`PATCH /api/admin/media-reports/{id}/` (chunk 9; DSA art. 17; D40): resolució d'una denúncia per un moderador.
-
-Cos `{action: dismiss|remove|remove_and_strike, statement}` (`statement` 1–2000, es retalla). 200:
-`{report, resolved_report_ids, media_status, strikes, user_blocked}` (`media_status`: `visible` | `removed` | `held` |
-`null`). Resol **totes** les denúncies pendents del mateix mitjà en **una transacció** i crea **un** avís per decisió.
-
-- dismiss: `hidden_pending_review` → `visible` (+ avís `content_restored`); si no estava ocult, `media_status = null` i
-  sense avís.
-- remove: `removed` (+ avís `content_removed`). remove_and_strike: + 1 strike (avís `strike` amb el recompte); a 3 → bloqueig
-  `strikes` (+ avís `account_blocked`).
-- CSAM (alguna denúncia relacionada amb `child_sexual_abuse`) amb remove/remove_and_strike: la fila de `refuge_media`
-  s'esborra, el fitxer i la miniatura es mouen a `moderation-hold/<clau>` (R2 mock), l'usuari es bloqueja
-  `csam_confirmed`, les denúncies relacionades passen a `legal_hold = true` i les files d'auditoria noves de la
-  resolució també. Si R2 falla en retenir: 500 `{error, error_id}` i tot desfet (l'evidència no es pot perdre).
-- Errors: 400 (cos), 404 `{error: 'Report not found'}` (també id no UUID), 409 `already_resolved`.
-Decisió tècnica: l'auditoria és immutable (`app` no té `UPDATE`): no es marquen amb `legal_hold` les files anteriors.
-"""
 import re
 from unittest.mock import patch
 
@@ -35,7 +17,6 @@ STATEMENT = 'Incompleix les normes de la comunitat'
 
 @pytest.fixture
 def case(world):
-    """Mitjà `K` (de `u1`, amb miniatura) ocult, i una denúncia pendent de `u2`. Retorna un diccionari."""
     r = world[0]
     key = media_key_for(r)
     thumb = key.replace('.webp', '_thumb.webp')
@@ -56,8 +37,6 @@ def put_files(case, r2store):
     r2store.store[case['key']] = b'imatge'
     r2store.store[case['thumb']] = b'miniatura'
 
-
-# =================================== permisos i validació ===================================
 
 def test_anonim_es_401(client, case):
     assert client.patch(resolve_url(case['rid']), {'action': 'remove', 'statement': 'x'},
@@ -107,10 +86,8 @@ def test_ja_resolta_es_409_already_resolved(client, case):
     assert resp.status_code == 409
     assert resp.json() == {'error': 'already_resolved', 'code': 'already_resolved',
                            'message': 'La denúncia ja està resolta'}
-    assert media_status(case['key']) == 'visible'                           # la segona crida no ha tocat res
+    assert media_status(case['key']) == 'visible'
 
-
-# =================================== dismiss ===================================
 
 def test_dismiss_torna_el_mitja_a_visible_i_avisa_l_autor(client, case):
     resp = resolve(client, case['rid'], 'dismiss')
@@ -149,8 +126,6 @@ def test_dismiss_no_restaura_un_mitja_retirat(client, world):
     assert resolve(client, rid, 'dismiss').json()['media_status'] is None
     assert media_status(key) == 'removed'
 
-
-# =================================== remove / strike / bloqueig ===================================
 
 def test_remove_retira_el_mitja_i_avisa_sense_strike(client, case):
     resp = resolve(client, case['rid'], 'remove')
@@ -221,8 +196,6 @@ def test_l_autor_esborrat_no_rep_avis_ni_strike(client, world):
     assert notice_rows() == [] and report_row(rid)['status'] == 'resolved'
 
 
-# =================================== totes les denúncies del mitjà ===================================
-
 def test_resol_totes_les_pendents_del_mateix_mitja_amb_una_sola_decisio(client, case):
     other = [add_report(case, 'u3', 'fraud_scam_spam', 1), add_report(case, 'u4', 'animal_cruelty', 2)]
     done = make_report(case['r'], case['key'], 'u5', 'hate_speech', creator='u1', status='resolved', action='dismiss',
@@ -235,9 +208,9 @@ def test_resol_totes_les_pendents_del_mateix_mitja_amb_una_sola_decisio(client, 
         row = report_row(rid)
         assert (row['status'], row['action'], row['statement'], row['resolved_by']) == ('resolved', 'remove', STATEMENT, 'adm')
         assert row['resolved_at'] is not None
-    assert report_row(done) == before_done                       # ja resolta: no es toca
-    assert report_row(elsewhere)['status'] == 'pending'          # altre mitjà: no es toca
-    assert len(notice_rows('u1')) == 1                           # un avís per decisió, no un per denúncia
+    assert report_row(done) == before_done
+    assert report_row(elsewhere)['status'] == 'pending'
+    assert len(notice_rows('u1')) == 1
 
 
 def test_un_sol_strike_encara_que_hi_hagi_diverses_denuncies(client, case):
@@ -263,10 +236,8 @@ def test_s_pot_resoldre_per_qualsevol_de_les_denuncies_pendents(client, case):
     data = resolve(client, sib, 'remove').json()
     assert data['report']['id'] == sib and sorted(data['resolved_report_ids']) == sorted([case['rid'], sib])
     [n] = notice_rows('u1')
-    assert n['report_id'] == sib                                 # l'avís apunta a la denúncia que s'ha resolt
+    assert n['report_id'] == sib
 
-
-# =================================== CSAM ===================================
 
 def csam_case(case, r2store, extra_reason='child_sexual_abuse'):
     put_files(case, r2store)
@@ -279,7 +250,7 @@ def test_csam_esborra_el_mitja_mou_els_fitxers_a_moderation_hold_i_bloqueja(clie
     data = resp.json()
     assert resp.status_code == 200, resp.content
     assert (data['media_status'], data['strikes'], data['user_blocked']) == ('held', None, True)
-    assert media_row(case['key']) is None                                          # la fila ja no és a l'app
+    assert media_row(case['key']) is None
     store = r2store.store
     assert case['key'] not in store and case['thumb'] not in store
     assert store['moderation-hold/' + case['key']] == b'imatge'
@@ -295,7 +266,7 @@ def test_csam_marca_legal_hold_totes_les_denuncies_relacionades(client, case, r2
     csam = csam_case(case, r2store)
     other_media = make_report(case['r'], media_key_for(case['r'], 'altre'), 'u3', creator='u1', minutes=5)
     resolve(client, case['rid'], 'remove')
-    assert report_row(case['rid'])['legal_hold'] is True                           # la no-CSAM també
+    assert report_row(case['rid'])['legal_hold'] is True
     assert report_row(csam)['legal_hold'] is True
     assert report_row(other_media)['legal_hold'] is False
 
@@ -320,8 +291,8 @@ def test_csam_amb_dismiss_es_un_dismiss_normal(client, case, r2store):
     assert data['media_status'] == 'visible' and data['user_blocked'] is False
     assert media_row(case['key']) is not None and case['key'] in r2store.store
     assert not r2store.keys('moderation-hold/')
-    assert report_row(case['rid'])['legal_hold'] is False           # la germana corrent no es reté 5 anys
-    assert report_row(csam)['legal_hold'] is True                   # el valor de quan es va crear (motiu CSAM)
+    assert report_row(case['rid'])['legal_hold'] is False
+    assert report_row(csam)['legal_hold'] is True
 
 
 def test_sense_csam_no_es_toca_r2(client, case, r2store):
@@ -355,13 +326,11 @@ def test_csam_si_r2_falla_en_retenir_es_500_i_tot_es_desfa(client, case, r2store
     assert case['key'] in r2store.store and case['thumb'] in r2store.store
     assert user_state('u1')['is_blocked'] is False and notice_rows() == []
     assert report_row(case['rid'])['status'] == 'pending' and report_row(csam)['status'] == 'pending'
-    assert report_row(csam)['legal_hold'] is True                  # el valor del moment de crear-la (motiu CSAM)
-    assert report_row(case['rid'])['legal_hold'] is False          # el `legal_hold` de la resolució s'ha desfet
+    assert report_row(csam)['legal_hold'] is True
+    assert report_row(case['rid'])['legal_hold'] is False
 
 
 def test_csam_si_falla_la_bd_despres_de_copiar_els_originals_no_s_han_esborrat(client, case, r2store):
-    """L'esborrat dels originals és l'últim pas: si la BD falla després de la còpia, la transacció es desfà i el
-    fitxer continua on la fila l'espera (si no, la denúncia quedaria irresolible: la còpia fallaria per origen absent)."""
     csam_case(case, r2store)
     with patch('apps.moderation.services.account_services.set_blocked', side_effect=DatabaseError('x')):
         resp = resolve(client, case['rid'], 'remove')
@@ -369,7 +338,7 @@ def test_csam_si_falla_la_bd_despres_de_copiar_els_originals_no_s_han_esborrat(c
     assert case['key'] in r2store.store and case['thumb'] in r2store.store
     assert r2store.deletes == []
     assert media_row(case['key']) is not None and report_row(case['rid'])['status'] == 'pending'
-    assert resolve(client, case['rid'], 'remove').json()['media_status'] == 'held'     # i es pot tornar a provar
+    assert resolve(client, case['rid'], 'remove').json()['media_status'] == 'held'
 
 
 def test_csam_si_nomes_falla_la_copia_de_la_miniatura_tambe_es_desfa(client, case, r2store):
@@ -386,11 +355,8 @@ def test_csam_si_nomes_falla_la_copia_de_la_miniatura_tambe_es_desfa(client, cas
     assert resolve(client, case['rid'], 'remove').status_code == 500
     assert media_row(case['key']) is not None and user_state('u1')['is_blocked'] is False
     assert report_row(case['rid'])['status'] == 'pending'
-    # primer es copien tots els fitxers i només després s'esborren els originals: l'evidència no es pot perdre
     assert r2store.store.get(case['key']) == b'imatge' and r2store.store.get(case['thumb']) == b'miniatura'
 
-
-# =================================== atomicitat ===================================
 
 def test_si_falla_la_creacio_de_l_avis_es_desfa_tot(client, case, caplog):
     import logging
@@ -423,8 +389,6 @@ def test_un_error_de_bd_a_l_actualitzar_el_mitja_es_500_traçat_i_desfet(client,
     assert report_row(case['rid'])['status'] == 'pending' and notice_rows() == []
 
 
-# =================================== auditoria ===================================
-
 @pytest.mark.real_audit_log
 def test_audit_de_la_resolucio_i_del_bloqueig_per_strikes(client, case):
     sql("UPDATE users.users SET moderation_strikes = 2 WHERE uid = 'u1'")
@@ -453,8 +417,6 @@ def test_audit_csam_amb_legal_hold_i_sense_uid(client, case, r2store):
         assert 'u1' not in str(row['metadata']) and row['target_id'] in (None, case['key'])
         assert (row['expire_at'] - row['created_at']).days >= 1825
 
-
-# =================================== servei (interfície del contracte) ===================================
 
 def test_el_service_exposa_excepcions_de_domini(services):
     for name in ('RefugeNotFound', 'MediaNotFound', 'OwnMedia', 'AlreadyReported', 'ReportNotFound', 'AlreadyResolved'):

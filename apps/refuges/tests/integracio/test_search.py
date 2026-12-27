@@ -1,7 +1,3 @@
-"""
-Cerca de refugis (§5.3 recepta 4): nom parcial i sense accents amb pg_trgm + `core.norm_name`, filtres en SQL,
-condició sobre `core.round_half_even(condition)` (0-3) i ús dels índexs GIN/GIST.
-"""
 import pytest
 from django.db import connection
 
@@ -24,8 +20,6 @@ def names(data):
     return [x['name'] for x in data['results']]
 
 
-# ============ Nom: parcial, sense accents, sense majúscules ============
-
 @pytest.fixture
 def named(RM):
     make_refuge("Refugi d'Àrreu", lat=42.60, long=0.90)
@@ -37,11 +31,11 @@ def named(RM):
 
 
 @pytest.mark.parametrize('q,expected', [
-    ('arreu', ["Refugi d'Àrreu"]),                    # sense accent
-    ('ÀRREU', ["Refugi d'Àrreu"]),                    # majúscules i accent
+    ('arreu', ["Refugi d'Àrreu"]),
+    ('ÀRREU', ["Refugi d'Àrreu"]),
     ('ARREU', ["Refugi d'Àrreu"]),
-    ('rreu', ["Refugi d'Àrreu"]),                     # parcial
-    ('orri', ['Cabane de l’Ôrri']),                   # accent circumflex
+    ('rreu', ["Refugi d'Àrreu"]),
+    ('orri', ['Cabane de l’Ôrri']),
     ('Besiberri', ['Besiberri']),
     ('besiber', ['Besiberri']),
 ])
@@ -60,19 +54,17 @@ def test_cerca_tolera_una_errada_de_lletra_amb_similitud_trigram(client, named):
 
 def test_cerca_ordena_per_similitud_descendent_i_despres_nom(client, named):
     got = names(search(client, 'name=colomers'))
-    assert got[0] == 'Colomers'                           # coincidència exacta, similitud 1
+    assert got[0] == 'Colomers'
     assert set(got) == {'Colomers', 'Refugi de Colomers', 'Colomers de dalt'}
     assert got.index('Colomers de dalt') < got.index('Refugi de Colomers'), 'més similar primer'
 
 
 def test_cerca_per_surname_alies(client, named):
-    """§2.5: el `surname` es desa i s'usa només per a la cerca; no s'emet."""
     d = search(client, 'name=niu mola')
     assert names(d) == ['Besiberri'] and 'surname' not in d['results'][0]
 
 
 def test_cerca_retorna_tots_els_refugis_amb_el_mateix_nom(client, RM):
-    """B2: el DAO antic assumia nom únic; el JSON té 6 noms repetits."""
     for i in range(3):
         make_refuge('Cabane de la Plagne', lat=42 + i / 10, long=1.0)
     assert names(search(client, 'name=Cabane de la Plagne')) == ['Cabane de la Plagne'] * 3
@@ -93,12 +85,9 @@ def test_cerca_per_nom_combinada_amb_filtres(client, RM):
     assert search(client, 'name=colomers&places_min=10&type=orri')['count'] == 0
 
 
-# ============ Filtres numèrics, tipus i condició ============
-
 @pytest.fixture
 def catalog(RM):
     rows = [
-        # name,      type,      alt,  places, condition, n
         ('a_orri',   'orri',    1000, 4,    0.4,  1),
         ('b_orri',   'orri',    2000, None, 0.5,  1),
         ('c_ferm',   'fermée',  2500, 10,   1.5,  2),
@@ -116,7 +105,7 @@ def catalog(RM):
     ('type=orri,fermée', {'a_orri', 'b_orri', 'c_ferm', 'd_ferm'}),
     ('type=emergence', set()),
     ('places_min=10', {'c_ferm', 'd_ferm', 'f_non'}),
-    ('places_max=10', {'a_orri', 'c_ferm', 'e_non'}),                   # NULL no compleix cap rang
+    ('places_max=10', {'a_orri', 'c_ferm', 'e_non'}),
     ('places_min=4&places_max=10', {'a_orri', 'c_ferm'}),
     ('places_min=0&places_max=0', {'e_non'}),
     ('altitude_min=2000', {'b_orri', 'c_ferm', 'e_non'}),
@@ -130,12 +119,12 @@ def test_filtres_en_sql(client, catalog, qs, expected):
 
 
 @pytest.mark.parametrize('qs,expected', [
-    ('condition=0', {'a_orri', 'b_orri'}),            # 0,4 i 0,5 → 0 (half-to-even)
+    ('condition=0', {'a_orri', 'b_orri'}),
     ('condition=1', set()),
-    ('condition=2', {'c_ferm', 'd_ferm'}),            # 1,5 → 2 i 2,5 → 2
-    ('condition=3', {'e_non'}),                       # 2,51 → 3 (el filtre accepta 0-3)
+    ('condition=2', {'c_ferm', 'd_ferm'}),
+    ('condition=3', {'e_non'}),
     ('condition=0,3', {'a_orri', 'b_orri', 'e_non'}),
-    ('condition=0,1,2,3', {'a_orri', 'b_orri', 'c_ferm', 'd_ferm', 'e_non'}),   # sense valoració: mai coincideix
+    ('condition=0,1,2,3', {'a_orri', 'b_orri', 'c_ferm', 'd_ferm', 'e_non'}),
     ('condition=2&type=fermée', {'c_ferm', 'd_ferm'}),
     ('condition=2&places_min=15', {'d_ferm'}),
 ])
@@ -153,8 +142,6 @@ def test_resultat_amb_filtres_es_el_refugi_complet(client, catalog):
     (r,) = search(client, 'type=orri&altitude_min=2000')['results']
     assert r['name'] == 'b_orri' and r['places'] is None and r['condition'] == 0
 
-
-# ============ SQL i índexs ============
 
 def _sql_of_search(client, qs):
     with QueryCounter() as q:
@@ -176,7 +163,7 @@ def test_la_cerca_per_condicio_usa_round_half_even_a_la_consulta(client, catalog
 
 
 def test_els_filtres_son_a_la_clausula_where_no_a_python(client, catalog):
-    sql = _sql_of_search(client, 'type=orri&places_min=3&altitude_max=2500')[-1].upper()   # [0]: catàleg de tipus
+    sql = _sql_of_search(client, 'type=orri&places_min=3&altitude_max=2500')[-1].upper()
     assert 'WHERE' in sql and 'PLACES' in sql and 'ALTITUDE' in sql and 'TYPE' in sql
 
 
@@ -217,10 +204,9 @@ def test_el_gist_s_usa_per_a_la_caixa_del_mapa(named):
 
 
 def test_la_consulta_real_de_la_cerca_per_nom_usa_els_dos_gin_trigram(named):
-    """No només el SQL a mà: el `QuerySet` que executa la vista fa `BitmapOr` sobre els GIN del nom i de l'àlies."""
     from apps.refuges import selectors
     sql, params = selectors.search_queryset({'name': 'colomers'}).query.sql_with_params()
     with connection.cursor() as cur:
-        cur.execute('SET LOCAL enable_indexscan = off')    # amb estadístiques velles el planificador triaria la PK: només bitmap
+        cur.execute('SET LOCAL enable_indexscan = off')
     plan = _explain(sql, params)
     assert 'refuges_name_trgm_gin' in plan and 'refuges_surname_trgm_gin' in plan, plan

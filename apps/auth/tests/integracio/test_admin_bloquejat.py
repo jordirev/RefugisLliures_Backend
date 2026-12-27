@@ -1,4 +1,3 @@
-"""Un admin bloquejat per moderació conserva el claim `role == 'admin'`, però ja no pot actuar com a admin."""
 import pytest
 from django.db import connection
 
@@ -47,7 +46,6 @@ def test_al_detall_d_un_refugi_no_veu_els_visitants(client, blocked_admin):
 
 
 def test_no_veu_l_enllac_del_grup_d_una_reforma_dels_altres(client, blocked_admin):
-    """Aquest camp només el filtra la RLS: el context de la petició tampoc pot ser d'admin."""
     make_user('autor')
     renovation = make_renovation(make_refuge(), 'autor')
     path = f'/api/renovations/{renovation}/'

@@ -1,12 +1,3 @@
-"""
-Concurrència dels intents de pujada (revisió SQL del chunk 7).
-
-- La purga (`FOR UPDATE SKIP LOCKED`) no s'espera ni trepitja un intent caducat que una altra transacció té bloquejat.
-- `confirm_upload_intents` bloqueja tots els intents de la petició alhora i en ordre de PK (cap *deadlock* entre
-  `[a, b]` i `[b, a]`).
-
-Cada fil té la seva connexió `app`; les dades es comprometen de debò amb `migrator` i s'esborren abans i després.
-"""
 import threading
 
 import pytest
@@ -62,13 +53,13 @@ def test_la_purga_salta_els_intents_bloquejats(committed, django_db_blocker):
         t.start()
         try:
             assert holding.wait(timeout=10)
-            outcome['purged'] = services.purge_expired_intents()          # no s'espera: salta el bloquejat
+            outcome['purged'] = services.purge_expired_intents()
         finally:
             release.set()
             t.join(timeout=20)
         remaining = services.purge_expired_intents()
-    assert outcome['purged'] == 1                                         # només `free`
-    assert remaining == 1                                                 # alliberat: la segona passada l'esborra
+    assert outcome['purged'] == 1
+    assert remaining == 1
     connections.close_all()
 
 

@@ -1,15 +1,3 @@
-"""
-Contracte HTTP de les respostes (chunk 6): `AnswerListAPIView` i `AnswerReplyAPIView` a `apps/doubts/views.py`
-(rutes `answer_list`, `answer_reply`).
-
-- `POST /api/doubts/{doubt_id}/answers/` cos `{message}` -> 201 `{id, creator_uid, message, created_at, parent_answer_id: null}`.
-- `POST /api/doubts/{doubt_id}/answers/{answer_id}/` (rèplica) -> 201 amb `parent_answer_id = answer_id`.
-- `DELETE /api/doubts/{doubt_id}/answers/{answer_id}/` -> 204; esborra TOT el subarbre de la resposta (canvi respecte
-  d'avui: abans les filles quedaven penjant).
-- 404 amb el text d'avui: `Doubt not found`, `Parent answer not found` (POST rèplica: pare inexistent, d'un altre dubte
-  o id no UUID), `Answer not found` (DELETE). 400 de validació abans que cap 404. 403 `not_owner` (només el creador de
-  la RESPOSTA o un admin; el creador del dubte no pot esborrar respostes alienes).
-"""
 import uuid
 from datetime import datetime
 
@@ -28,8 +16,6 @@ pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, py
 def d(world):
     return make_doubt(world[0], 'u1')
 
-
-# =================================== POST resposta directa ===================================
 
 def test_post_resposta_201(client, world, d):
     resp = api_post(client, answers_url(d), user_claims('u2'), {'message': 'Sí, hi ha una font'})
@@ -91,8 +77,6 @@ def test_post_com_a_admin(client, world, d):
     assert r.status_code == 201 and r.json()['creator_uid'] == 'adm'
 
 
-# =================================== POST rèplica ===================================
-
 def test_replica_a_una_resposta_201(client, world, d):
     a = make_answer(d, 'u2')
     resp = api_post(client, answer_url(d, a), user_claims('u3'), {'message': 'gràcies'})
@@ -121,7 +105,6 @@ def test_replica_pare_inexistent_404_parent_answer_not_found(client, world, d):
 
 
 def test_replica_a_una_resposta_d_un_altre_dubte_404_i_no_es_desa(client, world):
-    """Avui ho comprova el controller; ara també la FK composta `answers_parent_same_doubt_fk`."""
     r1, _ = world
     d1, d2 = make_doubt(r1, 'u1'), make_doubt(r1, 'u1', minutes=1)
     foreign = make_answer(d2, 'u3')
@@ -141,11 +124,9 @@ def test_replica_validacio_abans_del_404(client, world, d):
     assert r.status_code == 400
 
 
-# =================================== DELETE ===================================
-
 def test_delete_propia_204_i_esborra_el_subarbre(client, world):
     make_user('u9')
-    d, a = build_tree(world[0], 'u1')                  # a1 (u2) { a1r (u3) { a1rr (u1) }, a1s (u2) }, a2 (u3)
+    d, a = build_tree(world[0], 'u1')
     resp = api_delete(client, answer_url(d, a['a1']), user_claims('u2'))
     assert resp.status_code == 204 and resp.content == b''
     assert answer_ids(d) == [a['a2']] and doubt_ids() == [d]
@@ -207,7 +188,6 @@ def test_delete_dubte_inexistent_404_doubt_not_found(client, world, d):
 
 
 def test_delete_resposta_d_un_altre_dubte_per_la_url_404_tambe_per_a_admin(client, world):
-    """IDOR: l'`answer_id` ha de ser del `doubt_id` de la URL."""
     r1, _ = world
     d1, d2 = make_doubt(r1, 'u1'), make_doubt(r1, 'u1', minutes=1)
     a = make_answer(d2, 'u2')

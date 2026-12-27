@@ -1,11 +1,3 @@
-"""
-Esquema físic de `experiences.0001` i `refuges.0002` (chunk 7; docs/design/postgres-schema.md §2.8, §2.9, §2.15, §6.2,
-§6.3, §7.2): taula `activity.experiences`, CHECK, índexs, FK reals `ON DELETE CASCADE`, RLS, grants, *triggers* de
-condició (`SECURITY DEFINER`) i, a `refuges`, la columna `refuge_media.experience_id` amb la seva FK i la política
-`media_insert` reescrita.
-
-Ordre de migracions (§6.2): `experiences.0001` -> `refuges.0002` (i `uploads.0001`).
-"""
 import re
 
 import pytest
@@ -25,7 +17,6 @@ def _columns(conn, schema, name):
 
 
 def _indexes(conn, schema, table):
-    """`{nom: (unique, 'cols amb ordre', 'predicat')}` a partir de `pg_indexes`."""
     rows = fetch_all(conn, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = %s AND tablename = %s",
                      [schema, table])
     out = {}
@@ -48,8 +39,6 @@ def _constraints(conn, table, kind):
                            "WHERE contype = %s AND conrelid = %s::regclass", [kind, table])
 
 
-# ---------- migracions ----------
-
 def test_migracions_aplicades_pel_migrator(migrator_db):
     assert fetch_one(migrator_db, "SELECT count(*) FROM django_migrations WHERE app = 'experiences' "
                                   "AND name LIKE '0001%%'")[0] == 1
@@ -58,7 +47,6 @@ def test_migracions_aplicades_pel_migrator(migrator_db):
 
 
 def test_ordre_de_migracions_refuges_0002_depen_d_experiences_0001():
-    """§6.2: `refuges.0002` afegeix la FK cap a `activity.experiences`, que ha d'existir abans."""
     from django.db.migrations.loader import MigrationLoader
     loader = MigrationLoader(None, ignore_no_migrations=True)
     node = [k for k in loader.graph.node_map if k[0] == 'refuges' and k[1].startswith('0002')]
@@ -67,7 +55,6 @@ def test_ordre_de_migracions_refuges_0002_depen_d_experiences_0001():
     assert any(app == 'experiences' for app, _ in plan)
     exp = [k for k in loader.graph.node_map if k[0] == 'experiences' and k[1].startswith('0001')]
     assert exp, 'cal una migracio `experiences.0001_*`'
-    # i experiences.0001 no pot dependre de refuges.0002 (graf aciclic)
     assert node[0] not in set(loader.graph.forwards_plan(exp[0]))
 
 
@@ -99,8 +86,6 @@ def test_cap_index_like_de_django(migrator_db):
                                   "AND tablename = 'experiences'") == (1,)
 
 
-# ---------- taula ----------
-
 def test_taula_amb_rls_sense_force_i_propietat_del_migrator(migrator_db):
     row = fetch_one(migrator_db, """
         SELECT c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner)
@@ -118,8 +103,8 @@ def test_columnes_d_experiences(migrator_db):
     assert (c['refuge_id'][1], c['refuge_id'][2]) == ('uuid', 'NO')
     assert (c['creator_uid'][1], c['creator_uid'][2], c['creator_uid'][4]) == ('varchar', 'NO', 128)
     assert (c['comment'][1], c['comment'][2]) == ('text', 'NO')
-    assert (c['condition'][1], c['condition'][2]) == ('int2', 'NO')          # smallint obligatori (decisio del PO)
-    assert c['condition'][3] is None                                          # sense default: l'API l'exigeix
+    assert (c['condition'][1], c['condition'][2]) == ('int2', 'NO')
+    assert c['condition'][3] is None
     for col in ('created_at', 'modified_at', 'condition_counted_at'):
         assert (c[col][1], c[col][2]) == ('timestamptz', 'NO'), col
         assert c[col][3].lower().startswith('now()'), col
@@ -132,8 +117,6 @@ def test_pk_uuid_a_id(migrator_db):
           FROM pg_constraint c WHERE c.contype = 'p' AND c.conrelid = %s::regclass""", [TABLE])
     assert row == (['id'],)
 
-
-# ---------- CHECK ----------
 
 def test_check_de_condicio_0_a_3_amb_el_nom_del_disseny(migrator_db):
     checks = dict(_constraints(migrator_db, TABLE, 'c'))
@@ -148,8 +131,6 @@ def test_check_del_comentari_no_buit_i_com_a_molt_2000(migrator_db):
     assert 'btrim' in checks[0] and '2000' in checks[0] and 'char_length' in checks[0]
 
 
-# ---------- FK ----------
-
 @pytest.mark.parametrize('column,target', [('refuge_id', 'refuges.refuges'), ('creator_uid', 'users.users')])
 def test_fk_real_cascade_diferible_amb_el_nom_del_disseny(migrator_db, column, target):
     fks = [f for f in _fks(migrator_db, TABLE) if f[5] == [column]]
@@ -163,15 +144,11 @@ def test_nomes_hi_ha_les_dues_fk_del_disseny(migrator_db):
     assert len(_fks(migrator_db, TABLE)) == 2
 
 
-# ---------- índexs ----------
-
 def test_indexs_d_experiences(migrator_db):
     cols = {c for _, c, _ in _indexes(migrator_db, 'activity', 'experiences').values()}
-    assert 'refuge_id, modified_at DESC, id DESC' in cols, cols      # llista d'un refugi + FK
-    assert 'creator_uid, modified_at DESC' in cols, cols             # num_shared_experiences, esborrat d'usuari + FK
+    assert 'refuge_id, modified_at DESC, id DESC' in cols, cols
+    assert 'creator_uid, modified_at DESC' in cols, cols
 
-
-# ---------- RLS i grants ----------
 
 def test_politiques_rls_noms_i_ordres(migrator_db):
     rows = fetch_all(migrator_db, "SELECT policyname, cmd, roles::text FROM pg_policies "
@@ -187,8 +164,6 @@ def test_matriu_de_grants_d_app_select_insert_update_delete(app_db):
     assert got == {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}
 
 
-# ---------- triggers de condició (§2.9) ----------
-
 def test_funcio_del_trigger_security_definer_i_sense_execute_public(migrator_db):
     row = fetch_one(migrator_db, """
         SELECT p.prosecdef, pg_get_userbyid(p.proowner), p.proconfig::text
@@ -196,8 +171,7 @@ def test_funcio_del_trigger_security_definer_i_sense_execute_public(migrator_db)
          WHERE n.nspname = 'activity' AND p.proname = 'fn_experience_condition'""")
     assert row is not None, 'falta activity.fn_experience_condition()'
     assert row[0] is True and row[1] == 'migrator'
-    assert 'search_path' in row[2] and 'pg_catalog' in row[2]          # SET search_path fix (SECURITY DEFINER)
-    # REVOKE ALL ... FROM PUBLIC: l'ACL no és NULL (permisos per defecte) i cap entrada és de PUBLIC (grantee 0)
+    assert 'search_path' in row[2] and 'pg_catalog' in row[2]
     row = fetch_one(migrator_db, """
         SELECT p.proacl IS NOT NULL,
                EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
@@ -216,14 +190,12 @@ def test_triggers_de_condicio_insert_update_i_delete(migrator_db):
          WHERE tgrelid = 'activity.experiences'::regclass AND NOT tgisinternal""")
     defs = dict(rows)
     assert {'experiences_condition_ins', 'experiences_condition_upd', 'experiences_condition_del'} <= set(defs), defs
-    assert 'AFTER DELETE' in defs['experiences_condition_del']          # també quan s'esborra en cascada
+    assert 'AFTER DELETE' in defs['experiences_condition_del']
     ins, upd = defs['experiences_condition_ins'], defs['experiences_condition_upd']
     assert 'BEFORE INSERT' in ins and 'FOR EACH ROW' in ins and 'fn_experience_condition' in ins
     assert 'BEFORE UPDATE OF condition' in upd and 'FOR EACH ROW' in upd and 'fn_experience_condition' in upd
-    assert 'IS DISTINCT FROM' in upd                                    # WHEN (OLD.condition IS DISTINCT FROM NEW.condition)
+    assert 'IS DISTINCT FROM' in upd
 
-
-# ---------- refuges.0002: refuge_media.experience_id ----------
 
 def test_columna_experience_id_a_refuge_media(migrator_db):
     c = _columns(migrator_db, 'refuges', 'refuge_media')

@@ -1,6 +1,3 @@
-"""
-Tests dels permisos auxiliars de les vistes de mitjans (les vistes de denúncies són a `apps/moderation/tests/`).
-"""
 from unittest.mock import patch
 
 import pytest

@@ -1,14 +1,3 @@
-"""
-RLS de `activity.doubts` i `activity.answers` amb el rol `app` (§2.16, §2.17, §7.5): anònim, propi, aliè, admin i sistema.
-
-- `SELECT`: públic (`USING (true)`), també sense context.
-- `INSERT`: només `creator_uid = {U}` o sistema (l'admin NO pot inserir en nom d'un altre).
-- `DELETE`: el creador, l'admin o el sistema (C1 també a la BD). El creador del dubte NO pot esborrar les respostes dels altres.
-- Cap `UPDATE` ni `TRUNCATE` (no hi ha grant).
-- Les cascades (FK `ON DELETE CASCADE`) NO estan subjectes a la RLS.
-
-Un `INSERT` denegat per la RLS llança error; un `SELECT`/`DELETE` denegat afecta 0 files.
-"""
 import pytest
 from django.db import DatabaseError, connection, transaction
 
@@ -24,9 +13,7 @@ OTHER = {'uid': 'u2'}
 ADMIN = {'uid': 'adm', 'is_admin': True}
 SYSTEM = {'system': True}
 ALL_CTX = {'anon': ANON, 'own': OWN, 'other': OTHER, 'admin': ADMIN, 'system': SYSTEM}
-# Qui pot esborrar les files de `u1`
 CAN_DELETE = {'anon': False, 'own': True, 'other': False, 'admin': True, 'system': True}
-# Qui pot inserir files amb creator_uid = 'u1'
 CAN_INSERT_AS_U1 = {'anon': False, 'own': True, 'other': False, 'admin': False, 'system': True}
 
 
@@ -50,8 +37,6 @@ def _denied(fn):
             fn()
 
 
-# =================================== SELECT ===================================
-
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_select_public_per_a_tothom_inclos_anonim(world, ctx):
     d = make_doubt(world, 'u1')
@@ -67,8 +52,6 @@ def test_select_sense_cap_context_tambe_funciona(world):
         cur.execute('SELECT (SELECT count(*) FROM activity.doubts), (SELECT count(*) FROM activity.answers)')
         assert cur.fetchone() == (1, 1)
 
-
-# =================================== INSERT ===================================
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_insert_de_dubte_amb_creator_u1(world, ctx):
@@ -111,7 +94,7 @@ def test_insert_amb_returning_i_default_de_la_bd_sota_rls(world):
 
 
 def test_insert_sense_context_es_denegat_fail_closed(world):
-    make_doubt(world, 'u1')                                   # la taula ha d'existir: si no, el test passaria per error
+    make_doubt(world, 'u1')
     _denied(lambda: _exec('INSERT INTO activity.doubts (refuge_id, creator_uid, message) VALUES (%s, %s, %s)',
                           [world.pk, 'u1', 'x']))
 
@@ -120,8 +103,6 @@ def _exec(statement, params=None):
     with connection.cursor() as cur:
         cur.execute(statement, params)
 
-
-# =================================== DELETE ===================================
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_delete_d_un_dubte_de_u1(world, ctx):
@@ -148,7 +129,6 @@ def test_el_creador_del_dubte_no_pot_esborrar_la_resposta_d_un_altre(world):
 
 
 def test_el_creador_del_dubte_si_l_esborra_amb_les_respostes_alienes_per_cascada(world):
-    """La cascada de la FK no passa per la RLS: `u1` no pot esborrar la resposta de `u2`, però sí el dubte que la conté."""
     d = make_doubt(world, 'u1')
     make_answer(d, 'u2')
     assert _run('own', 'DELETE FROM activity.doubts WHERE id = %s', [d]) == 1
@@ -156,7 +136,7 @@ def test_el_creador_del_dubte_si_l_esborra_amb_les_respostes_alienes_per_cascada
 
 
 def test_esborrar_la_propia_resposta_cascadeja_les_respostes_alienes_filles(world):
-    d, a = build_tree(world, 'u1')                  # a1 (u2) -> a1r (u3) -> a1rr (u1); a1 -> a1s (u2)
+    d, a = build_tree(world, 'u1')
     assert _run('other', 'DELETE FROM activity.answers WHERE id = %s', [a['a1']]) == 1
     assert answer_ids(d) == [a['a2']]
 
@@ -170,8 +150,6 @@ def test_delete_en_massa_nomes_afecta_les_files_permeses(world):
     assert _run('admin', 'DELETE FROM activity.doubts') == 1
 
 
-# =================================== UPDATE / TRUNCATE ===================================
-
 @pytest.mark.parametrize('ctx', ALL_CTX)
 def test_no_hi_ha_update_per_a_ningu(world, ctx):
     d = make_doubt(world, 'u1')
@@ -182,19 +160,16 @@ def test_no_hi_ha_update_per_a_ningu(world, ctx):
 
 @pytest.mark.parametrize('table', ['activity.doubts', 'activity.answers'])
 def test_no_hi_ha_truncate(world, table):
-    make_doubt(world, 'u1')                                   # la taula ha d'existir: si no, el test passaria per error
+    make_doubt(world, 'u1')
     _denied(lambda: _run('system', f'TRUNCATE {table}'))
 
 
-# =================================== cascades amb el rol app ===================================
-
 def test_esborrar_l_usuari_amb_el_rol_app_cascadeja_sense_que_la_rls_ho_talli(world):
-    """§7.5.2: `DELETE FROM users.users` esborra els dubtes i les respostes d'`u1` i les respostes alienes que penjaven."""
-    d1, a = build_tree(world, 'u1')                 # dubte d'u1 amb respostes de u2 i u3
+    d1, a = build_tree(world, 'u1')
     d2 = make_doubt(world, 'u2', minutes=10)
-    b1 = make_answer(d2, 'u1', minutes=11)                          # resposta d'u1 en un dubte d'altri
-    b1r = make_answer(d2, 'u2', parent=b1, minutes=12)              # filla d'u2 sota la d'u1
-    b2 = make_answer(d2, 'u3', minutes=13)                          # no relacionada
+    b1 = make_answer(d2, 'u1', minutes=11)
+    b1r = make_answer(d2, 'u2', parent=b1, minutes=12)
+    b2 = make_answer(d2, 'u3', minutes=13)
     assert _run('own', 'DELETE FROM users.users WHERE uid = %s', ['u1']) == 1
     assert doubt_ids() == [d2]
     assert answer_ids() == [b2]

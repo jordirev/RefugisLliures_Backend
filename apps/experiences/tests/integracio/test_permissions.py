@@ -1,15 +1,3 @@
-"""
-Permisos i seguretat dels endpoints d'experiències (chunk 7; CLAUDE.md gotcha 15, C1).
-
-- Anònim -> 401 a tots; usuari sense fila a `users.users` (també admin) -> 403 `profile_required`.
-- `GET`, `PATCH`, `DELETE` porten `IsAuthenticated, HasProfile` en aquest ordre; `POST` i `PATCH` (escriptura de
-  contingut) hi afegeixen `IsNotBlocked` i `IsAgeConfirmed` (decisió del PO, 26/10; abans: POST només `IsNotBlocked`,
-  PATCH/DELETE `IsNotBlocked` a nivell de classe). `GET` i `DELETE` del contingut propi no els exigeixen: un usuari
-  bloquejat o sense edat confirmada pot llegir i esborrar el seu contingut (RGPD). **Canvi respecte d'avui:** el
-  `DELETE` d'un bloquejat passa de 403 a 200.
-- Les vistes viuen a `apps.experiences.views` i les rutes s'inclouen des d'`apps.experiences.urls`.
-- C1: la propietat la comprova el service (403 `not_owner`) i la RLS; cap IDOR; ids hostils -> 404, mai 500.
-"""
 import uuid
 from unittest.mock import patch
 
@@ -62,8 +50,6 @@ def test_sense_perfil_no_es_crea_res(client, world):
     assert exp_ids() == [] and refuge_state(world[0])[:2] == (None, 0)
     assert sql("SELECT count(*) FROM users.users WHERE uid = 'ghost'") == [(0,)]
 
-
-# ---------- permission_classes ----------
 
 def _walk(patterns, prefix=''):
     for p in patterns:
@@ -122,18 +108,15 @@ def test_post_i_patch_exigeixen_bloqueig_i_edat_i_get_i_delete_no():
 
 
 def test_no_s_usa_is_experience_creator_que_no_protegeix_res():
-    """Gotcha 1: `has_object_permission` no s'executa mai; la propietat és al service."""
     try:
         from apps.auth.permissions import IsExperienceCreator
-    except ImportError:                                   # ja eliminada: encara millor
+    except ImportError:
         return
     for route, cls in _views().items():
         for method in ('get', 'post', 'patch', 'delete'):
             if hasattr(cls, method):
                 assert IsExperienceCreator not in _perms(cls, method)
 
-
-# ---------- bloqueig i edat ----------
 
 @pytest.fixture
 def blocked():
@@ -186,8 +169,6 @@ def test_bloqueig_i_edat_van_abans_de_la_validacio_del_cos(client, world, blocke
     assert r.status_code == 403 and r.json()['error'] == 'user_blocked'
 
 
-# ---------- C1: propietat ----------
-
 @pytest.mark.parametrize('uid', ['u2', 'u3'])
 def test_c1_ningu_mes_pot_editar_ni_esborrar(client, world, uid):
     e = make_experience(world[0], 'u1', comment='meu')
@@ -199,7 +180,6 @@ def test_c1_ningu_mes_pot_editar_ni_esborrar(client, world, uid):
 
 
 def test_un_admin_per_token_i_no_pel_cos(client, world):
-    """`is_admin` surt del token verificat (§7.3.7), mai del cos de la petició ni de la query."""
     e = make_experience(world[0], 'u1')
     with patch(VERIFY, return_value=user_claims('u2')):
         r = client.delete(exp_url(e) + '?is_admin=true&creator_uid=u2', data='{"is_admin": true}',
@@ -208,8 +188,6 @@ def test_un_admin_per_token_i_no_pel_cos(client, world):
     r = api_delete(client, exp_url(e), {'uid': 'u2', 'role': 'user', 'admin': True})
     assert r.status_code == 403 and exp_ids() == [e]
 
-
-# ---------- ids hostils ----------
 
 HOSTILE = ['a%00b', "1'%20OR%20'1'='1", '..%2F..%2Fetc', 'x' * 500, '0', '-1', 'ZZZZZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZZZZZZZZZ',
            '00000000-0000-0000-0000-000000000000']
@@ -222,8 +200,6 @@ def test_ids_hostils_donen_404_i_mai_500(client, world, bad):
               api_delete(client, exp_url(bad), user_claims('u1')),
               api_get(client, list_url(bad), user_claims('u1')),
               api_post(client, EXPERIENCES, user_claims('u1'), {**new_body(world[0]), 'refuge_id': bad})):
-        # El `refuge_id` del cos de POST amb més de 100 caràcters és un 400 de validació (`max_length=100`, com avui i com
-        # exigeix `test_serializers`); la resta d'ids hostils són un 404 (mai un 500).
         assert r.status_code == 404 or (r.status_code == 400 and len(bad) > 100), (bad, r.status_code, r.content)
     assert exp_ids() == [e]
     sql('SELECT 1 FROM activity.experiences LIMIT 1')

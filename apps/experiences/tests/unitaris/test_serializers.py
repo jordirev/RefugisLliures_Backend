@@ -1,11 +1,3 @@
-"""
-Serializers d'entrada d'`apps.experiences.serializers` (chunk 7): `ExperienceCreateSerializer` (POST) i
-`ExperienceUpdateSerializer` (PATCH). Mateixos noms que els de `api/serializers/experience_serializer.py` (que
-desapareix); regles d'avui + `condition` (§2.15: POST l'exigeix 0-3; PATCH l'accepta opcional).
-
-Les regles són les mateixes que els `CHECK` de la BD (CLAUDE.md gotcha 5): comentari no buit i <= 2000, condició 0-3.
-Cap `default=` als serializers d'actualització (gotcha 6).
-"""
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
@@ -29,8 +21,6 @@ def valid(serializer_cls, data):
 
 OK = {'refuge_id': '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000', 'comment': 'Refugi net', 'condition': 2}
 
-
-# ---------- creació ----------
 
 def test_create_valid(S):
     ok, s = valid(S.ExperienceCreateSerializer, OK)
@@ -85,8 +75,6 @@ def test_create_ignora_camps_desconeguts_i_no_deixa_triar_el_creador(S):
     assert ok and set(s.validated_data) == {'refuge_id', 'comment', 'condition'}
 
 
-# ---------- actualització ----------
-
 def test_update_buit_es_valid_i_no_porta_defaults(S):
     ok, s = valid(S.ExperienceUpdateSerializer, {})
     assert ok and s.validated_data == {}
@@ -112,8 +100,6 @@ def test_update_ignora_camps_que_no_es_poden_editar(S):
     assert ok and s.validated_data == {'comment': 'x'}
 
 
-# ---------- data de la visita ----------
-
 @pytest.mark.parametrize('name', ['ExperienceCreateSerializer', 'ExperienceUpdateSerializer'])
 def test_visited_on(S, name):
     cls = getattr(S, name)
@@ -129,7 +115,6 @@ def test_visited_on(S, name):
 
 
 def test_avui_es_el_dia_de_madrid(S):
-    """A les 22:30 UTC de l'estiu, a Madrid ja és l'endemà."""
     with mock.patch('django.utils.timezone.now', return_value=datetime(2026, 7, 1, 22, 30, tzinfo=timezone.utc)):
         assert valid(S.ExperienceCreateSerializer, {**OK, 'visited_on': '2026-07-02'})[0]
         assert not valid(S.ExperienceCreateSerializer, {**OK, 'visited_on': '2026-07-03'})[0]

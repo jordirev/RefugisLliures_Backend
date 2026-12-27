@@ -1,10 +1,3 @@
-"""
-Revisió de seguretat del chunk 3: forats trobats i garanties transversals.
-
-- Meta-test: cap ruta de l'API pot quedar sense `HasProfile` per descuit (llista blanca explícita).
-- Un UID de la URL amb un byte NUL no ha de provocar un 500 (psycopg el rebutja): 404.
-- Cap endpoint propietari (`/users/{uid}/...`) deixa tocar dades alienes, tampoc a un admin.
-"""
 import uuid
 from types import SimpleNamespace
 
@@ -21,7 +14,6 @@ from apps.accounts.tests.helpers import (
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
 
-# Endpoints autenticats que NO exigeixen HasProfile, amb el motiu (qualsevol altre l'ha de tenir).
 EXEMPT = {
     ('users_collection', 'POST'): 'crea el perfil',
     ('user_detail', 'DELETE'): "idempotent: sense perfil també es pot acabar l'esborrat (D42)",
@@ -42,7 +34,6 @@ def _view_class(pattern):
 
 
 def test_totes_les_rutes_de_l_api_exigeixen_has_profile_llevat_de_les_excepcions():
-    """Es miren els permisos efectius de cada mètode (`get_permissions()`), no només `permission_classes`."""
     sense = []
     for route, pattern in _walk(get_resolver().url_patterns):
         cls = _view_class(pattern)

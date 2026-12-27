@@ -1,4 +1,3 @@
-"""Dubtes: preguntar, respondre, replicar, llistar el fil i esborrar-ne el que és propi."""
 import secrets
 from datetime import datetime
 
@@ -23,7 +22,6 @@ def ask(client, refuge, message='Hi ha aigua?'):
 
 
 def reply(client, doubt, message='Sí', parent=None):
-    """Resposta al dubte o, amb `parent`, rèplica a una altra resposta."""
     response = client.post(answers_url(doubt, parent), {'message': message})
     assert response.status_code == 201, response.text
     return response.json()
@@ -39,7 +37,6 @@ def answers_url(doubt, answer=None):
 
 @pytest.fixture(scope='module')
 def thread(make_user, make_refuge):
-    """Autora, refugi, dubte i resposta per als casos que no arriben a escriure res."""
     author, refuge = make_user(), make_refuge()
     doubt = ask(author, refuge)
     return author, refuge, doubt, reply(author, doubt)
@@ -65,7 +62,7 @@ def test_fil_complet_entre_dues_persones(make_user, refuge):
     doubt = ask(one, refuge)
     assert doubt == {'id': doubt['id'], 'refuge_id': refuge, 'creator_uid': one.uid, 'message': 'Hi ha aigua?',
                      'created_at': doubt['created_at'], 'answers_count': 0, 'answers': []}
-    assert datetime.fromisoformat(doubt['created_at']).utcoffset().total_seconds() in (3600, 7200)       # Madrid
+    assert datetime.fromisoformat(doubt['created_at']).utcoffset().total_seconds() in (3600, 7200)
     first = reply(two, doubt, 'Sí, a la font')
     assert first == {'id': first['id'], 'creator_uid': two.uid, 'message': 'Sí, a la font',
                      'created_at': first['created_at'], 'parent_answer_id': None}
@@ -75,11 +72,9 @@ def test_fil_complet_entre_dues_persones(make_user, refuge):
     other = reply(one, doubt, 'També al riu')
     newer = ask(two, refuge, 'I llenya?')
 
-    # El més nou primer; les respostes, una llista plana de la més antiga a la més nova
     expected = [newer, {**doubt, 'answers_count': 4, 'answers': [first, second, third, other]}]
     assert doubts_of(one, refuge) == doubts_of(two, refuge) == expected
 
-    # Esborrar una resposta s'endú tot el que en penja, també el que han escrit els altres
     assert two.delete(answers_url(doubt, first)).status_code == 204
     left = doubts_of(one, refuge)[1]
     assert (left['answers_count'], left['answers']) == (1, [other])
@@ -101,7 +96,6 @@ def test_cadascu_esborra_nomes_el_que_es_seu_i_l_admin_tot(make_user, seeded, ad
     answer = reply(answerer, doubt)
     own = reply(asker, doubt, 'No cal, gràcies')
 
-    # Ni l'autora del dubte pot esborrar respostes d'altri. Bloqueig i edat no compten per esborrar
     forbidden = [(asker, answers_url(doubt, answer)), (answerer, doubt_url(doubt)), (answerer, answers_url(doubt, own)),
                  (seeded('bloquejat'), doubt_url(doubt)), (seeded('sense-edat'), answers_url(doubt, answer))]
     for client, url in forbidden:
@@ -157,7 +151,7 @@ def test_missatges_valids(thread, sent, stored):
 ], ids=['absent', 'buit', 'blancs', 'nul', '2001-caracters', 'NUL', 'surrogat', 'boolea', 'llista', 'objecte'])
 def test_missatges_invalids(thread, body):
     author, refuge, doubt, answer = thread
-    unknown = f'/doubts/{UNKNOWN}/answers/'                                                 # 400 abans que 404
+    unknown = f'/doubts/{UNKNOWN}/answers/'
     for url in ('/doubts/', answers_url(doubt), answers_url(doubt, answer), unknown):
         response = author.post(url, {'refuge_id': refuge, **body})
         assert response.status_code == 400
@@ -195,7 +189,7 @@ def test_llistar_vol_un_refugi_que_existeixi(thread):
     for bad in (*BAD_IDS, 'a\x00', "' OR 1=1 --"):
         response = author.get('/doubts/', params={'refuge_id': bad})
         assert (response.status_code, response.json()) == (404, {'error': 'Refuge not found'})
-    assert doubts_of(author, refuge.upper()) == doubts_of(author, refuge)                  # el mateix UUID
+    assert doubts_of(author, refuge.upper()) == doubts_of(author, refuge)
 
 
 def test_dubtes_i_respostes_inexistents(thread):
@@ -213,7 +207,6 @@ def test_dubtes_i_respostes_inexistents(thread):
 
 
 def endpoints(refuge, doubt, answer):
-    """Tots els endpoints: `(mètode, URL, cos, és una escriptura de contingut)`."""
     return [('GET', f'/doubts/?refuge_id={refuge}', None, False),
             ('POST', '/doubts/', {'refuge_id': refuge, 'message': 'Hola'}, True),
             ('DELETE', doubt_url(doubt), None, False),
@@ -239,7 +232,7 @@ def test_qui_no_pot_escriure_si_que_pot_llegir(thread, seeded, who, error):
     before = doubts_of(author, refuge)
     for method, url, body, writes in endpoints(refuge, doubt, answer):
         if writes:
-            for sent in (body, {}):                                                # el permís, abans que el cos
+            for sent in (body, {}):
                 response = seeded(who).request(method, url, json=sent)
                 assert (response.status_code, response.json()['code']) == (403, error), url
     assert doubts_of(seeded(who), refuge) == before

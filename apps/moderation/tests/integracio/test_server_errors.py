@@ -1,9 +1,3 @@
-"""
-Errors 500 de les vistes de moderació: `{error, error_id}`, `error_id` coincident amb el log (amb traça) i cap text
-d'excepció (CLAUDE.md gotcha 14). Les vistes criden `selectors.x(...)` / `services.x(...)` com a atributs de mòdul:
-`selectors.list_reports(status)`, `selectors.list_notices(uid)`, `services.create_report(...)`,
-`services.resolve_report(...)`. Els errors de domini (400/403/404/409) no són 500 ni porten `error_id`.
-"""
 import logging
 from unittest.mock import patch
 
@@ -93,7 +87,6 @@ def test_els_errors_de_domini_no_son_500_ni_porten_error_id(client, world):
 
 
 def test_un_error_de_bd_inesperat_a_l_insert_es_500_i_no_un_409(client, media, caplog):
-    """Només la violació de `media_reports_unique_reporter_uq` és un 409; qualsevol altre error d'integritat és 500."""
     from django.db import connection
 
     def wrapper(execute, sql_, params, many, context):

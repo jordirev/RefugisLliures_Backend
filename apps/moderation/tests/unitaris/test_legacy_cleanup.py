@@ -1,14 +1,3 @@
-"""
-Neteja del codi legacy de Firestore de la moderació (chunk 9; D40 (6)): sense BD.
-
-- `apps/moderation`, `apps/audit` i les vistes de moderació ja no importen `RefugiLliureDAO` ni els DAOs/models/
-  controllers legacy (`MediaReportController`, `MediaReportDAO`, `ModerationNoticeDAO`, `api.models.media_report`,
-  `api.models.moderation_notice`), ni `firestore_service`/`cache_service`.
-- `api.services.audit_log_service` desapareix (el servei viu a `apps.audit.services`).
-- `apps/uploads` ja no importa els DAOs legacy de moderació.
-- Les rutes de moderació continuen a `/api/media/reports/`, `/api/admin/media-reports/` i
-  `/api/users/<uid>/moderation-notices/` (els mateixos `name=`).
-"""
 import ast
 import re
 from pathlib import Path

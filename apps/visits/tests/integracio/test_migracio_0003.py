@@ -1,4 +1,3 @@
-"""`visits.0003`: les files passen de les dues taules a la nova i tornen, sense perdre res, amb la migració de debò."""
 from datetime import date, datetime, timezone
 
 import pytest
@@ -24,7 +23,6 @@ def new_rows(conn):
 
 
 def catalog(conn):
-    """Restriccions, índexs, polítiques, grants, triggers i vista de les taules de visites."""
     return [fetch_all(conn, query) for query in (
         "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) FROM pg_constraint "
         "WHERE connamespace = 'activity'::regnamespace AND conrelid::regclass::text LIKE '%visit%' ORDER BY 1, 2",
@@ -57,7 +55,6 @@ def test_enrere_i_endavant_amb_files_de_debo(migrator_db):
         assert fetch_all(migrator_db, 'SELECT visit_date, created_at, total_visitors FROM activity.refuge_visits v '
                                       'JOIN activity.refuge_visit_totals t ON t.visit_id = v.id ORDER BY 1'
                          ) == [(D1, T1, 5), (D2, T2, 1)]
-        # L'esquema d'abans funciona sencer: el trigger esborra la visita que es queda sense ningú.
         cur.execute('DELETE FROM activity.refuge_visit_participants p USING activity.refuge_visits v '
                     'WHERE v.id = p.visit_id AND v.visit_date = %s', [D2])
         assert fetch_all(migrator_db, 'SELECT visit_date FROM activity.refuge_visits') == [(D1,)]

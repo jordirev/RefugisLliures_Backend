@@ -1,15 +1,3 @@
-"""
-`POST /api/media/reports/` (chunk 9; DSA art. 16, D40 (4)(5)): contracte HTTP d'avui amb la BD PostgreSQL.
-
-Permisos (com avui): `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` (en aquest ordre).
-Cos: `{refuge_id, media_key, reason, details?}`; 201 `{id, refuge_id, media_key, reason, details, status, priority,
-created_at, media_hidden}` amb `id` UUID opac (ja no el SHA-256 determinista).
-Errors: 400 `{error: 'Dades invàlides', details}`; 404 `{error: 'Refugi not found' | 'Media not found'}`; 403
-`own_media`; 409 `already_reported` (de la restricció `UNIQUE`, traduïda per `constraint_name`).
-
-Decisions tècniques (a confirmar): un mitjà `removed` o un `media_key` de `moderation-hold/` → 404 `Media not found`
-(no són públics); un mitjà ja ocult (`hidden_pending_review`) sí que es pot denunciar (hi pot haver més denunciants).
-"""
 import re
 
 import pytest
@@ -27,7 +15,6 @@ ISO_MADRID = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?\+0[12]:00
 
 @pytest.fixture
 def media(world):
-    """Mitjà visible `K` de `u1` al refugi A. Retorna `(refugi, clau)`."""
     r = world[0]
     key = media_key_for(r)
     make_media(r, 'u1', key=key, thumb_key=key.replace('.webp', '_thumb.webp'))
@@ -43,15 +30,13 @@ def report(client, media, uid='u2', reason='hate_speech', **extra):
     return api_post(client, REPORTS, user_claims(uid), body(media, reason, **extra))
 
 
-# =================================== èxit i forma ===================================
-
 def test_crea_la_denuncia_i_respon_amb_el_contracte(client, media):
     r, key = media
     resp = report(client, media, 'u2', 'hate_speech', details='Insults al peu de foto')
     assert resp.status_code == 201, resp.content
     data = resp.json()
     assert set(data) == CREATE_RESPONSE_KEYS
-    assert is_uuid(data['id']) and len(data['id']) == 36                    # UUID opac, no el SHA-256 d'abans
+    assert is_uuid(data['id']) and len(data['id']) == 36
     assert (data['refuge_id'], data['media_key'], data['reason']) == (str(r.pk), key, 'hate_speech')
     assert data['details'] == 'Insults al peu de foto' and data['status'] == 'pending'
     assert data['priority'] == 'normal' and data['media_hidden'] is False
@@ -110,14 +95,12 @@ def test_un_admin_tambe_pot_denunciar(client, media):
     assert api_post(client, REPORTS, admin_claims('adm_rep'), body(media)).status_code == 201
 
 
-# =================================== validació (400) ===================================
-
 @pytest.mark.parametrize('payload', [
-    {'media_key': 'k', 'reason': 'my_image'},                                  # falta refuge_id
-    {'refuge_id': ZERO_UUID, 'reason': 'my_image'},                            # falta media_key
-    {'refuge_id': ZERO_UUID, 'media_key': 'k'},                                # falta reason
-    {'refuge_id': ZERO_UUID, 'media_key': 'k', 'reason': 'nope'},              # motiu desconegut
-    {'refuge_id': ZERO_UUID, 'media_key': 'k', 'reason': 'other'},             # other sense details
+    {'media_key': 'k', 'reason': 'my_image'},
+    {'refuge_id': ZERO_UUID, 'reason': 'my_image'},
+    {'refuge_id': ZERO_UUID, 'media_key': 'k'},
+    {'refuge_id': ZERO_UUID, 'media_key': 'k', 'reason': 'nope'},
+    {'refuge_id': ZERO_UUID, 'media_key': 'k', 'reason': 'other'},
     {'refuge_id': ZERO_UUID, 'media_key': 'k', 'reason': 'other', 'details': '   '},
     {'refuge_id': ZERO_UUID, 'media_key': 'k', 'reason': 'hate_speech', 'details': 'x' * 1001},
     {'refuge_id': ZERO_UUID, 'media_key': 'k' * 501, 'reason': 'hate_speech'},
@@ -142,8 +125,6 @@ def test_el_400_va_abans_dels_404(client, world):
     resp = api_post(client, REPORTS, user_claims('u2'), {'refuge_id': ZERO_UUID, 'media_key': 'k', 'reason': 'nope'})
     assert resp.status_code == 400
 
-
-# =================================== 404 ===================================
 
 def test_refugi_inexistent_o_no_uuid_es_404_refugi_not_found(client, world):
     for rid in (ZERO_UUID, 'ref_1', 'no-es-uuid'):
@@ -177,7 +158,6 @@ def test_un_mitja_retingut_a_moderation_hold_o_retirat_es_404(client, world):
 
 
 def test_un_mitja_ja_ocult_per_un_altre_es_pot_denunciar(client, world):
-    """La RLS amagaria el mitjà ocult a qui denuncia: el service el llegeix amb `system_context()` acotat (§2.20)."""
     r = world[0]
     key = media_key_for(r, 'hid')
     make_media(r, 'u1', key=key, status=HIDDEN)
@@ -186,8 +166,6 @@ def test_un_mitja_ja_ocult_per_un_altre_es_pot_denunciar(client, world):
     assert resp.status_code == 201 and resp.json()['media_hidden'] is False
     assert media_status(key) == HIDDEN
 
-
-# =================================== 403 own_media / 409 already_reported ===================================
 
 def test_l_autor_no_pot_denunciar_el_seu_mitja(client, media):
     resp = report(client, media, 'u1', 'hate_speech')
@@ -199,7 +177,7 @@ def test_l_autor_no_pot_denunciar_el_seu_mitja(client, media):
 
 def test_ja_denunciat_es_409_i_no_afegeix_res(client, media):
     assert report(client, media, 'u2', 'hate_speech').status_code == 201
-    resp = report(client, media, 'u2', 'animal_cruelty')                       # fins i tot amb un altre motiu
+    resp = report(client, media, 'u2', 'animal_cruelty')
     assert resp.status_code == 409
     assert resp.json() == {'error': 'already_reported', 'code': 'already_reported',
                            'message': 'Ja has denunciat aquest contingut'}
@@ -208,7 +186,7 @@ def test_ja_denunciat_es_409_i_no_afegeix_res(client, media):
 
 def test_el_409_no_trenca_la_transaccio_ni_amaga_ni_avisa(client, media):
     r, key = media
-    assert report(client, media, 'u2', 'my_image').status_code == 201            # amaga i avisa un cop
+    assert report(client, media, 'u2', 'my_image').status_code == 201
     notices = len(notice_rows('u1'))
     resp = report(client, media, 'u2', 'my_image')
     assert resp.status_code == 409 and len(notice_rows('u1')) == notices == 1
@@ -219,8 +197,6 @@ def test_dos_usuaris_poden_denunciar_el_mateix_mitja(client, media):
     assert report(client, media, 'u3').status_code == 201
     assert count_reports() == 2
 
-
-# =================================== autoocultació ===================================
 
 @pytest.mark.parametrize('reason', AUTO_HIDE)
 def test_motius_greus_oculten_de_seguida_amb_prioritat_alta_i_avisen_l_autor(client, media, reason):
@@ -262,7 +238,6 @@ def test_les_denuncies_ja_resoltes_no_compten_per_al_llindar(client, media):
 
 
 def test_el_llindar_compta_denunciants_diferents_pendents_d_altres_usuaris(client, media):
-    """La RLS només deixaria veure les pròpies: el recompte ha de veure les dels altres (system_context acotat)."""
     r, key = media
     for uid in ('u3', 'u4'):
         make_report(r, key, uid, 'hate_speech', creator='u1')
@@ -280,15 +255,12 @@ def test_un_mitja_ja_ocult_no_es_torna_a_ocultar_ni_a_avisar(client, media):
 
 
 def test_un_mitja_retirat_mentrestant_no_torna_a_ocultar(client, media):
-    """`UPDATE … WHERE status = 'visible'`: un mitjà que un admin ha retirat mentrestant no torna a `hidden`."""
     r, key = media
     sql("UPDATE refuges.refuge_media SET status = 'removed' WHERE key = %s", [key])
     resp = report(client, media, 'u2', 'my_image')
-    assert resp.status_code == 404                                              # retirat: no es pot denunciar (D-tècnica)
+    assert resp.status_code == 404
     assert media_status(key) == 'removed'
 
-
-# =================================== permisos ===================================
 
 def test_anonim_es_401(client, media):
     assert client.post(REPORTS, body(media), content_type='application/json').status_code == 401
@@ -312,8 +284,6 @@ def test_edat_sense_confirmar_es_403_age_not_confirmed(client, media):
     assert resp.status_code == 403 and resp.json()['error'] == 'age_not_confirmed'
     assert count_reports() == 0
 
-
-# =================================== auditoria ===================================
 
 @pytest.mark.real_audit_log
 def test_registra_media_report_i_auto_hide_sense_dades_personals(client, media):

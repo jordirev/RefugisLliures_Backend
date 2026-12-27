@@ -1,4 +1,3 @@
-"""Camps de DRF compartits."""
 import re
 
 from rest_framework import serializers

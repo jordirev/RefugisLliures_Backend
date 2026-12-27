@@ -1,4 +1,3 @@
-"""Forats del hook de RLS: sense transacció, escalada de context i identitat (§7.3, §7.4)."""
 from unittest.mock import patch
 
 import pytest
@@ -22,7 +21,6 @@ def _request(uid=None, role='user'):
 
 
 def test_hook_fora_de_transaccio_deixa_el_context_buit_i_avisa(app_db):
-    """`non_atomic_requests`: set_config local mor a la mateixa sentència -> fail-closed (uid NULL), amb avís."""
     from apps.core.rls_hook import apply_request_rls_context
     assert not app_db.in_atomic_block
     with patch('apps.core.rls_hook.logger') as log:
@@ -34,7 +32,6 @@ def test_hook_fora_de_transaccio_deixa_el_context_buit_i_avisa(app_db):
 
 
 def test_l_avis_fora_de_transaccio_no_porta_el_cami_amb_l_uid(app_db):
-    """L'avís registra el nom de la ruta, no el camí (que pot portar l'UID, p. ex. `/api/users/<uid>/`)."""
     from types import SimpleNamespace
     from apps.core.rls_hook import apply_request_rls_context
     req = _request('u-secret')

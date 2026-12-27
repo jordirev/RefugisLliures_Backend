@@ -1,4 +1,3 @@
-"""`moderation.0002`: la unicitat de les automàtiques només compta les pendents; la reversa ho desfà."""
 from importlib import import_module
 
 import pytest

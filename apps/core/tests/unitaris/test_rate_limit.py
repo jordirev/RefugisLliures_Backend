@@ -1,4 +1,3 @@
-"""Límit de peticions: el cubell, la caiguda d'Upstash, la identitat i la resposta 429."""
 from unittest.mock import Mock, patch
 
 import pytest
@@ -44,7 +43,7 @@ class TestCubell:
         clock.return_value += 9
         assert take('k', bucket) == 1
         clock.return_value += 1
-        assert _drain('k', bucket) == 1             # una sola fitxa, no les cinc
+        assert _drain('k', bucket) == 1
         clock.return_value += 25
         assert _drain('k', bucket) == 2
 
@@ -80,7 +79,7 @@ class TestCubell:
     def test_una_peticio_pot_costar_mes_d_una_fitxa(self, clock):
         bucket = Bucket(10, 5)
         assert take('k', bucket, 8) == 0
-        assert take('k', bucket, 4) == 10               # n'hi queden 2: en falten 2
+        assert take('k', bucket, 4) == 10
         assert take('k', bucket, 2) == 0
 
 
@@ -92,7 +91,7 @@ class TestUpstash:
     def test_mana_la_resposta_d_upstash(self, clock):
         now = 1_800_000_000_000
         with patch.object(requests.Session, 'post', return_value=_reply(1, now + 50_000)):
-            assert take('k', Bucket(5, 10)) == 10       # un altre procés ja l'havia buidat
+            assert take('k', Bucket(5, 10)) == 10
 
     def test_un_cubell_buit_no_gasta_mes_comandes(self, clock):
         now = 1_800_000_000_000
@@ -107,7 +106,7 @@ class TestUpstash:
             assert [take('k', Bucket(5, 10)) for _ in range(5)] == [3600] * 5
             assert post.call_count == 1
             clock.return_value += 61
-            post.return_value = _reply(0, until)        # un admin l'ha tret
+            post.return_value = _reply(0, until)
             assert take('k', Bucket(5, 10_000)) == 0
 
     @pytest.mark.parametrize('failure', [
@@ -196,7 +195,7 @@ class TestPeticio:
                 Client().get('/api/health/')
             begin.reset_mock()
             response = Client().get('/api/health/')
-            begin.assert_not_called()                   # no obre cap transacció
+            begin.assert_not_called()
         assert response.status_code == 429
         assert response['Retry-After'] == '10'
         body = response.json()
@@ -233,7 +232,6 @@ class TestPeticio:
 
 
 def _hammer(times, *args, **kwargs):
-    """Codis de `times` peticions seguides, sense esperar mai el que diu `Retry-After`."""
     responses = [_middleware(*args, **kwargs) for _ in range(times)]
     return [response.status_code if response else 200 for response in responses]
 
@@ -263,7 +261,7 @@ class TestBloqueig:
         assert _middleware('POST', 'doubt_list', 'bot').status_code == 403
         assert _middleware('GET', 'x', 'bot', ip='198.51.100.1').status_code == 403
         assert _middleware('DELETE', 'user_detail', 'bot') is None
-        assert _middleware('GET', 'x', 'anna') is None          # la mateixa IP
+        assert _middleware('GET', 'x', 'anna') is None
 
     def test_repartir_els_rebuigs_en_el_temps_no_bloqueja(self, small, clock, audited):
         for _ in range(10):
@@ -277,7 +275,7 @@ class TestBloqueig:
     def test_una_ip_necessita_tres_vegades_mes(self, small, clock, audited):
         assert 403 not in _hammer(901, 'GET', 'x')
         assert _hammer(2, 'GET', 'x')[-1] == 403
-        assert _middleware('GET', 'x', 'anna') is None          # qui té sessió hi continua entrant
+        assert _middleware('GET', 'x', 'anna') is None
 
     def test_un_admin_no_es_bloqueja_mai(self, small, clock, audited):
         assert 403 not in _hammer(500, 'GET', 'x', 'adm', 'admin')
@@ -303,7 +301,7 @@ class TestMoltsComptesIMoltesIp:
         assert all(anonymous(i) is None for i in range(300))
         assert anonymous(301).status_code == anonymous(302).status_code == 429
         assert _middleware('GET', 'refugi_lliure_collection', 'anna') is None
-        assert _middleware('GET', 'refugi_lliure_detail', ip='10.9.9.9') is None      # la resta segueix oberta
+        assert _middleware('GET', 'refugi_lliure_detail', ip='10.9.9.9') is None
         assert caplog.text.count('Possible atac repartit') == 1
 
     def test_el_monitoratge_no_compta_com_a_atac(self, clock):
@@ -342,7 +340,7 @@ class TestFotos:
 
 class TestEstatDelBloqueig:
     def test_tres_comptes_bloquejats_bloquegen_la_ip(self, clock, audited):
-        with patch.object(rate_limit, '_upstash', side_effect=[1, 3, 1]):       # bloqueig, comptes de la IP, bloqueig
+        with patch.object(rate_limit, '_upstash', side_effect=[1, 3, 1]):
             rate_limit._block_user('c', '203.0.113.7', 'read')
         assert _middleware('GET', 'x').status_code == 403
         assert _middleware('POST', 'users_collection', 'nou').status_code == 403
@@ -356,7 +354,7 @@ class TestEstatDelBloqueig:
 
     def test_si_upstash_cau_un_bloqueig_conegut_es_mante(self, clock, audited):
         rate_limit._block('uid:bot')
-        clock.return_value += 61                        # ja s'hauria de tornar a mirar
+        clock.return_value += 61
         assert _middleware('GET', 'x', 'bot').status_code == 403
 
     def test_sense_upstash_no_es_pot_saber_qui_hi_ha(self):

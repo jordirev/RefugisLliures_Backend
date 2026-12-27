@@ -1,4 +1,3 @@
-"""Seed d'`accounts`: avatar, refugis preferits i refugis visitats."""
 from datetime import date
 
 from apps.accounts.models import FavouriteRefuge, UserAvatar, VisitedRefuge

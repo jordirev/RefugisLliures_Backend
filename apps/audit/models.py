@@ -1,11 +1,3 @@
-"""
-Model d'`audit` (schema `audit`), docs/design/postgres-schema.md §2.24, §3, §6.3.
-
-`AuditLog` és el registre d'accés i accions (art. 32 RGPD / DSA). Només s'hi escriu (cap endpoint el llegeix) i és
-**immutable**: el rol `app` no té `UPDATE`. Les FK són `DO_NOTHING` + `db_constraint=False`: les restriccions reals
-(`ON DELETE CASCADE`), la RLS i els grants són a les migracions. Les files `legal_hold` (CSAM)
-no cauen amb l'usuari: el *trigger* `users_detach_legal_hold` (`moderation.0001`) les desvincula.
-"""
 from datetime import timedelta
 
 from django.db import models
@@ -18,8 +10,6 @@ RETENTION = timedelta(days=365)
 
 
 class AuditLog(models.Model):
-    """`audit.audit_logs`: `actor_uid` NULL = sistema; `subject_uid` = usuari sobre el qual es fa l'acció."""
-
     id = models.UUIDField(primary_key=True, db_default=UUIDV7, editable=False)
     actor = models.ForeignKey(
         UserAccount, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
@@ -38,10 +28,8 @@ class AuditLog(models.Model):
     class Meta:
         db_table = 'audit"."audit_logs'
         constraints = [
-            # format, no llista tancada: afegir una acció no ha de requerir migració (§2.24)
             models.CheckConstraint(condition=Q(action__regex=r'^[a-z_]+\.[a-z_]+$'), name='audit_logs_action_ck'),
             models.CheckConstraint(condition=Q(expire_at__gt=F('created_at')), name='audit_logs_expire_ck'),
-            # `audit_logs_metadata_ck` (objecte < 16 KiB) és a la migració (SQL pla)
         ]
         indexes = [
             models.Index(fields=['expire_at'], name='audit_logs_expire_idx'),

@@ -1,12 +1,3 @@
-"""
-Vistes de `doubts`: dubtes d'un refugi i les seves respostes (arbre pla per `parent_answer_id`).
-
-Les vistes només validen l'entrada, criden els `selectors` (lectures) o els `services` (escriptures) i serialitzen.
-El context de RLS el fixa el hook de `apps/core/rls_hook.py`. Dubtes i respostes exigeixen `IsAuthenticated, HasProfile`
-i, per a les escriptures de contingut (POST), també `IsNotBlocked` i `IsAgeConfirmed` (decisió del PO, 26/10). GET i
-DELETE del que és propi no els exigeixen: un usuari bloquejat pot llegir i esborrar el seu contingut (RGPD). La propietat la comprova el service (403 `not_owner`).
-Ordre de comprovacions: permisos -> validació del cos (400) -> existència (404) -> propietat (403).
-"""
 import logging
 
 from drf_yasg import openapi
@@ -16,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile, coded_error, is_firebase_admin
+from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile, actor, coded_error
 from apps.core.swagger.error_responses import (
     ERROR_400_INVALID_DATA,
     ERROR_401_UNAUTHORIZED,
@@ -28,7 +19,7 @@ from apps.core.swagger.error_responses import (
     ERROR_500_INTERNAL_ERROR,
 )
 from apps.core.swagger.examples import EXAMPLE_ANSWER_DETAIL, EXAMPLE_DOUBT_DETAIL, EXAMPLE_DOUBT_LIST
-from apps.core.errors import invalid_data, server_error
+from apps.core.errors import invalid_data, not_found, server_error
 from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 from apps.refuges import selectors as refuge_selectors
 
@@ -47,16 +38,8 @@ NOT_OWNER_DOUBT = "No ets el creador d'aquest dubte"
 NOT_OWNER_ANSWER = "No ets el creador d'aquesta resposta"
 
 
-def _not_found(message):
-    return Response({'error': message}, status=status.HTTP_404_NOT_FOUND)
-
-
 def _not_owner(message):
     return Response(coded_error('not_owner', message), status=status.HTTP_403_FORBIDDEN)
-
-
-def _actor(request):
-    return getattr(request, 'user_uid', None), is_firebase_admin(request)
 
 
 def _path_param(name, description):
@@ -64,14 +47,11 @@ def _path_param(name, description):
 
 
 class _DoubtsAPIView(ContentWritePermissionsMixin, APIView):
-    """Permisos comuns: perfil i, per a `POST` (escriptura de contingut), també bloqueig i edat."""
     permission_classes = [IsAuthenticated, HasProfile]
     write_methods = ('POST',)
 
 
 class DoubtListAPIView(_DoubtsAPIView):
-    """GET /api/doubts/?refuge_id={id} i POST /api/doubts/."""
-
     @swagger_auto_schema(
         tags=['Refuge Doubts'],
         operation_description=(
@@ -92,7 +72,7 @@ class DoubtListAPIView(_DoubtsAPIView):
                 status=status.HTTP_400_BAD_REQUEST)
         try:
             if not refuge_selectors.refuge_exists(refuge_id):
-                return _not_found('Refuge not found')
+                return not_found('Refuge not found')
             doubts = selectors.list_doubts(refuge_id)
         except Exception as exc:
             return server_error(ERR_LIST, exc, logger=logger)
@@ -113,20 +93,18 @@ class DoubtListAPIView(_DoubtsAPIView):
         serializer = CreateDoubtSerializer(data=request.data)
         if not serializer.is_valid():
             return invalid_data(serializer.errors)
-        uid, _ = _actor(request)
+        uid, _ = actor(request)
         try:
             doubt = services.create_doubt(refuge_id=serializer.validated_data['refuge_id'], creator_uid=uid,
                                           message=serializer.validated_data['message'])
         except services.RefugeNotFound as exc:
-            return _not_found(str(exc))
+            return not_found(str(exc))
         except Exception as exc:
             return server_error(ERR_CREATE_DOUBT, exc, logger=logger)
         return Response(DoubtSerializer(doubt).data, status=status.HTTP_201_CREATED)
 
 
 class DoubtDetailAPIView(_DoubtsAPIView):
-    """DELETE /api/doubts/{doubt_id}/: el creador o un admin (esborra també les respostes)."""
-
     @swagger_auto_schema(
         tags=['Refuge Doubts'],
         operation_description=("Elimina un dubte i totes les seves respostes (cascada de la BD). Només el creador "
@@ -136,11 +114,11 @@ class DoubtDetailAPIView(_DoubtsAPIView):
                    403: ERROR_403_FORBIDDEN, 404: ERROR_404_DOUBT_NOT_FOUND, 500: ERROR_500_INTERNAL_ERROR},
     )
     def delete(self, request, doubt_id):
-        uid, admin = _actor(request)
+        uid, admin = actor(request)
         try:
             services.delete_doubt(doubt_id=doubt_id, actor_uid=uid, is_admin=admin)
         except services.DoubtNotFound as exc:
-            return _not_found(str(exc))
+            return not_found(str(exc))
         except services.NotOwner:
             return _not_owner(NOT_OWNER_DOUBT)
         except Exception as exc:
@@ -148,9 +126,22 @@ class DoubtDetailAPIView(_DoubtsAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class AnswerListAPIView(_DoubtsAPIView):
-    """POST /api/doubts/{doubt_id}/answers/: resposta directa al dubte."""
+def _create_answer(request, doubt_id, parent_answer_id=None):
+    serializer = CreateAnswerSerializer(data=request.data)
+    if not serializer.is_valid():
+        return invalid_data(serializer.errors)
+    uid, _ = actor(request)
+    try:
+        answer = services.create_answer(doubt_id=doubt_id, creator_uid=uid, message=serializer.validated_data['message'],
+                                        parent_answer_id=parent_answer_id)
+    except (services.DoubtNotFound, services.AnswerNotFound) as exc:
+        return not_found(str(exc))
+    except Exception as exc:
+        return server_error(ERR_CREATE_ANSWER, exc, logger=logger)
+    return Response(AnswerSerializer(answer).data, status=status.HTTP_201_CREATED)
 
+
+class AnswerListAPIView(_DoubtsAPIView):
     @swagger_auto_schema(
         tags=['Refuge Doubts'],
         operation_description="Crea una resposta a un dubte. El creador és l'usuari del token. Requereix autenticació.",
@@ -163,23 +154,10 @@ class AnswerListAPIView(_DoubtsAPIView):
     )
     @idempotent
     def post(self, request, doubt_id):
-        serializer = CreateAnswerSerializer(data=request.data)
-        if not serializer.is_valid():
-            return invalid_data(serializer.errors)
-        uid, _ = _actor(request)
-        try:
-            answer = services.create_answer(doubt_id=doubt_id, creator_uid=uid,
-                                            message=serializer.validated_data['message'])
-        except services.DoubtNotFound as exc:
-            return _not_found(str(exc))
-        except Exception as exc:
-            return server_error(ERR_CREATE_ANSWER, exc, logger=logger)
-        return Response(AnswerSerializer(answer).data, status=status.HTTP_201_CREATED)
+        return _create_answer(request, doubt_id)
 
 
 class AnswerReplyAPIView(_DoubtsAPIView):
-    """POST /api/doubts/{doubt_id}/answers/{answer_id}/ (rèplica) i DELETE (resposta i subarbre)."""
-
     @swagger_auto_schema(
         tags=['Refuge Doubts'],
         operation_description=("Crea una rèplica a una resposta del dubte (`parent_answer_id` = `answer_id` de la URL; "
@@ -194,18 +172,7 @@ class AnswerReplyAPIView(_DoubtsAPIView):
     )
     @idempotent
     def post(self, request, doubt_id, answer_id):
-        serializer = CreateAnswerSerializer(data=request.data)
-        if not serializer.is_valid():
-            return invalid_data(serializer.errors)
-        uid, _ = _actor(request)
-        try:
-            answer = services.create_answer(doubt_id=doubt_id, creator_uid=uid,
-                                            message=serializer.validated_data['message'], parent_answer_id=answer_id)
-        except (services.DoubtNotFound, services.AnswerNotFound) as exc:
-            return _not_found(str(exc))
-        except Exception as exc:
-            return server_error(ERR_CREATE_ANSWER, exc, logger=logger)
-        return Response(AnswerSerializer(answer).data, status=status.HTTP_201_CREATED)
+        return _create_answer(request, doubt_id, parent_answer_id=answer_id)
 
     @swagger_auto_schema(
         tags=['Refuge Doubts'],
@@ -216,11 +183,11 @@ class AnswerReplyAPIView(_DoubtsAPIView):
                    403: ERROR_403_FORBIDDEN, 404: ERROR_404_ANSWER_NOT_FOUND, 500: ERROR_500_INTERNAL_ERROR},
     )
     def delete(self, request, doubt_id, answer_id):
-        uid, admin = _actor(request)
+        uid, admin = actor(request)
         try:
             services.delete_answer(doubt_id=doubt_id, answer_id=answer_id, actor_uid=uid, is_admin=admin)
         except (services.DoubtNotFound, services.AnswerNotFound) as exc:
-            return _not_found(str(exc))
+            return not_found(str(exc))
         except services.NotOwner:
             return _not_owner(NOT_OWNER_ANSWER)
         except Exception as exc:

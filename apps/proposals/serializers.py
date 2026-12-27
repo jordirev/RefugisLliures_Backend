@@ -1,16 +1,3 @@
-"""
-Serializers de `proposals`: contracte JSON de l'API (docs/design/postgres-schema.md §2.18) i validació de l'entrada.
-
-Es conserven les regles i els missatges d'abans. Serializer, model i `CHECK` apliquen les mateixes regles (GOTCHAS #5):
-els límits que la BD imposaria en aprovar (nom/regió/departament <= 255, `places` <= 2**31-1, latitud/longitud en rang i
-fora de (0, 0), enllaços http(s) únics, `info_comp` 0/1, `type` del catàleg) es comproven aquí perquè una aprovació no
-acabi en un 500 (D39). Els textos llargs es limiten en **bytes**: un enllaç (2048) ha de cabre a l'índex de la PK de
-`refuge_links`, i la suma de tots els camps (descripció 20.000, 10 enllaços) no arriba mai als 64 KiB que el `CHECK`
-`refuge_proposals_size_ck` permet al payload i a la foto del refugi, que acumula camps de diverses propostes.
-
-El payload validat només porta **les claus enviades** i amb els tipus coercits (M9: `"1200"` -> `1200`): en un
-`update`, «absent» i `null` són coses diferents (`null` = «buida'l»). No s'hi injecta cap valor per defecte.
-"""
 import math
 
 from rest_framework import serializers
@@ -24,20 +11,16 @@ from .models import COMMENT_MAX_LENGTH, REASON_MAX_LENGTH, Action, Status
 
 UNKNOWN_CREATOR = 'unknown'
 INT_MAX = 2 ** 31 - 1
-URL_MAX_LENGTH = 2048                          # caràcters i bytes
+URL_MAX_LENGTH = 2048
 MAX_LINKS = 10
 DESCRIPTION_MAX_BYTES = 20_000
 
 ALLOWED_INFO_COMP_FIELDS = frozenset(RefugeAmenities.AMENITY_FIELDS)
-# Llista blanca de camps (sense `remarque`, S-6); `images_metadata`, `visitors`, `id` i `modified_at` hi són prohibits.
 ALLOWED_REFUGE_FIELDS = frozenset({'name', 'coord', 'altitude', 'places', 'info_comp', 'description', 'links', 'type',
                                    'region', 'departement', 'condition'})
 
 
-# ---------- Payload ----------
-
 def _max_bytes(limit):
-    """Validador: com a molt `limit` bytes en UTF-8 (els substituts solts ja els rebutja el `CharField`)."""
     def validate(value):
         if len(value.encode('utf-8', 'surrogatepass')) > limit:
             raise serializers.ValidationError(f'El text és massa llarg (màxim {limit} bytes)')
@@ -57,7 +40,6 @@ class CoordSerializer(serializers.Serializer):
 
 
 class InfoCompSerializer(serializers.Serializer):
-    """Només les 12 claus d'`info_comp`, com a 0/1; les enviades es conserven (no se n'afegeix cap de buida)."""
     manque_un_mur = serializers.IntegerField(required=False, min_value=0, max_value=1)
     cheminee = serializers.IntegerField(required=False, min_value=0, max_value=1)
     poele = serializers.IntegerField(required=False, min_value=0, max_value=1)
@@ -86,7 +68,6 @@ class LinkField(serializers.URLField):
 
 
 class PayloadSerializer(serializers.Serializer):
-    """Camps del refugi d'una proposta; tots opcionals (la obligatorietat depèn de l'acció)."""
     name = serializers.CharField(required=False, max_length=255)
     coord = CoordSerializer(required=False)
     altitude = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=8848)
@@ -106,13 +87,12 @@ class PayloadSerializer(serializers.Serializer):
         return value
 
     def validate_type(self, value):
-        if value not in refuge_type_codes():             # catàleg `refuges.refuge_types` (1 consulta)
+        if value not in refuge_type_codes():
             raise serializers.ValidationError(f"Tipus de refugi no vàlid: '{value}'")
         return value
 
 
 def _plain(value):
-    """`OrderedDict`/`ReturnDict` imbricats -> `dict`/`list` purs (el que es desa al `jsonb`)."""
     if isinstance(value, dict):
         return {k: _plain(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -124,10 +104,7 @@ def _sorted_names(names):
     return ', '.join(sorted(names))
 
 
-# ---------- Entrada ----------
-
 class CreateProposalSerializer(serializers.Serializer):
-    """`POST /refuges-proposals/`: validació per acció i del payload (només claus de la llista blanca)."""
     refuge_id = serializers.CharField(required=False, allow_null=True, help_text='ID del refugi (null per a create)')
     action = serializers.ChoiceField(choices=Action.values, help_text="Tipus d'acció: create, update o delete")
     payload = serializers.DictField(required=False, allow_null=True,
@@ -194,13 +171,7 @@ class RejectProposalSerializer(serializers.Serializer):
                                    help_text='Motiu del rebuig')
 
 
-# ---------- Sortida ----------
-
 class ProposalSerializer(serializers.Serializer):
-    """
-    Proposta tal com la dona l'API. `instance` és un `RefugeProposal`; `creator_uid` `NULL` (usuari esborrat) -> `'unknown'`.
-    Les dates són ISO 8601 amb el desplaçament de Madrid; `payload` i `refuge_snapshot` es retornen tal com es van desar.
-    """
     id = serializers.CharField()
     refuge_id = serializers.CharField(allow_null=True)
     refuge_snapshot = serializers.DictField(allow_null=True)

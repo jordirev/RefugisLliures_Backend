@@ -1,4 +1,3 @@
-"""Comanda `unblock_user <uid> [--reset-strikes]`: l'única via per desbloquejar un usuari."""
 import time
 from io import StringIO
 from unittest.mock import patch

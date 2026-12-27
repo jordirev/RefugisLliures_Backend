@@ -1,6 +1,3 @@
-"""
-Tests del processament autoritatiu de mitjans (ImageProcessingService)
-"""
 import io
 
 import pytest
@@ -32,7 +29,7 @@ class TestDetectMediaType:
         assert detect_media_type(ftyp(b'mif1', b'heic')).fmt == 'heif'
         assert detect_media_type(ftyp(b'qt  ')).fmt == 'quicktime'
         assert detect_media_type(ftyp(b'isom', b'mp41')).fmt == 'mp4'
-        assert detect_media_type(ftyp(b'avif')) is None  # AVIF no és a la llista blanca
+        assert detect_media_type(ftyp(b'avif')) is None
 
     def test_webm(self):
         data = b'\x1a\x45\xdf\xa3' + b'\x00' * 20 + b'webm' + b'\x00' * 40
@@ -61,7 +58,6 @@ class TestDetectMediaType:
 @pytest.mark.unit
 class TestProcessImage:
     def test_jpeg_with_gps_is_fully_stripped(self):
-        """JPEG amb GPS EXIF → la sortida no té EXIF ni GPS (getexif() buit)"""
         original = make_jpeg_with_gps()
         source = Image.open(io.BytesIO(original))
         assert source.getexif().get_ifd(GPS_IFD), "el fixture ha de portar GPS"
@@ -80,7 +76,6 @@ class TestProcessImage:
 
     def test_orientation_applied_and_resized(self):
         result = image_processing_service.process(make_jpeg_with_gps((3000, 2000), orientation=6), 'image/jpeg')
-        # Orientació 6 = rotació 90°: 3000x2000 → 2000x3000 → escalat a 2048 de costat llarg
         assert (result.width, result.height) == (1365, MAIN_MAX_EDGE)
         thumb = Image.open(io.BytesIO(result.thumb_bytes))
         assert max(thumb.size) == THUMB_MAX_EDGE
@@ -107,7 +102,6 @@ class TestProcessImage:
         assert result.thumb_bytes is None
 
     def test_non_image_declared_as_jpeg_is_invalid_type(self):
-        """Bytes que no són una imatge declarats com a image/jpeg → invalid_type"""
         with pytest.raises(MediaRejected) as exc:
             image_processing_service.process(b'%PDF-1.4\n' + b'0' * 2000, 'image/jpeg')
         assert exc.value.reason == 'invalid_type'
@@ -144,16 +138,15 @@ class TestProcessImage:
         assert extract_taken_at(Image.new('RGB', (5, 5))) is None
 
     @pytest.mark.parametrize('value, offset, expected', [
-        ('2024:07:15 10:20:30', '+02:00', '2024-07-15T10:20:30+02:00'),    # amb desplaçament: es respecta
+        ('2024:07:15 10:20:30', '+02:00', '2024-07-15T10:20:30+02:00'),
         ('2024:07:15 10:20:30', '-05:00', '2024-07-15T10:20:30-05:00'),
-        ('2024:07:15 10:20:30', None, '2024-07-15T10:20:30+02:00'),        # sense: hora de Madrid (estiu)
-        ('2024:01:15 10:20:30', None, '2024-01-15T10:20:30+01:00'),        # sense: hora de Madrid (hivern)
-        ('2024:01:15 10:20:30', 'garbage', '2024-01-15T10:20:30+01:00'),   # desplaçament invàlid = sense
-        ('2025:02:30 10:00:00', None, None),                               # data impossible
+        ('2024:07:15 10:20:30', None, '2024-07-15T10:20:30+02:00'),
+        ('2024:01:15 10:20:30', None, '2024-01-15T10:20:30+01:00'),
+        ('2024:01:15 10:20:30', 'garbage', '2024-01-15T10:20:30+01:00'),
+        ('2025:02:30 10:00:00', None, None),
         ('0000:00:00 00:00:00', None, None),
     ])
     def test_parse_exif_date_sense_desplacament_assumeix_madrid(self, value, offset, expected):
-        """Decisió del PO (26/10): un EXIF sense OffsetTime es desaria com a UTC (1-2 h de desfasament)."""
         from apps.uploads.media.image_processing_service import _parse_exif_date
         assert _parse_exif_date(value, offset) == expected
 
@@ -171,7 +164,7 @@ class TestProcessVideo:
         assert result.content_type == 'video/mp4'
         assert result.extension == '.mp4'
         assert (result.width, result.height) == (320, 240)
-        assert result.taken_at == '2024-05-01T10:00:00+00:00'   # creation_time és UTC: es fa explícit
+        assert result.taken_at == '2024-05-01T10:00:00+00:00'
         dump = ffmpeg_metadata_dump(result.main_bytes)
         assert 'location' not in dump
         assert 'iPhone' not in dump and 'Apple' not in dump

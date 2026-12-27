@@ -1,14 +1,3 @@
-"""
-Models de `visits` (schema `activity`; docs/design/postgres-schema.md §2.10, §4.1, §6.3).
-
-Una visita és un `(refugi, dia)` amb algú apuntat: no té taula pròpia, existeix mentre té files a `VisitParticipant`
-(privades per RLS). El total de visitants **no es desa**: surt de la vista `refuge_visit_totals` (`VisitTotal`), que
-s'executa com a propietari i per tant suma totes les files encara que la RLS només deixi veure la de l'usuari (mai un
-`Sum` directe).
-
-Les FK són `DO_NOTHING` + `db_constraint=False`: la restricció real (`ON DELETE CASCADE`), la RLS, els grants i la
-vista són a la migració per `RunSQL` (§6.3).
-"""
 from django.db import models
 from django.db.models import Q
 
@@ -16,8 +5,6 @@ from apps.core.db_functions import TransactionNow
 
 
 class VisitParticipant(models.Model):
-    """`activity.visit_participants`: una fila per refugi, dia i usuari; privada (només la pròpia)."""
-
     pk = models.CompositePrimaryKey('refuge', 'visit_date', 'user')
     refuge = models.ForeignKey(
         'refuges.Refuge', on_delete=models.DO_NOTHING, db_constraint=False, db_index=False, db_column='refuge_id',
@@ -35,10 +22,9 @@ class VisitParticipant(models.Model):
             models.CheckConstraint(condition=Q(num_visitors__gte=1), name='visit_participants_num_visitors_ck'),
         ]
         indexes = [
-            # `GET /users/{uid}/visits/` i l'esborrat d'usuari (B5): sense recórrer la taula.
             models.Index(fields=['user'], include=['refuge', 'visit_date', 'num_visitors'],
                          name='visit_participants_user_idx'),
-            models.Index(fields=['visit_date'], name='visit_participants_date_idx'),     # job diari (ahir, purga)
+            models.Index(fields=['visit_date'], name='visit_participants_date_idx'),
         ]
 
     def __str__(self):
@@ -46,8 +32,6 @@ class VisitParticipant(models.Model):
 
 
 class VisitTotal(models.Model):
-    """Vista `activity.refuge_visit_totals` (només lectura): una fila per visita amb el total de visitants."""
-
     pk = models.CompositePrimaryKey('refuge', 'visit_date')
     refuge = models.ForeignKey(
         'refuges.Refuge', on_delete=models.DO_NOTHING, db_constraint=False, db_column='refuge_id', related_name='+')

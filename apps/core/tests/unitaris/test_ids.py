@@ -1,4 +1,3 @@
-"""`parse_uuid`: `UUID` o `None`; mai una excepció (un ID que no és UUID és un 404, no un 500)."""
 import uuid
 
 import pytest

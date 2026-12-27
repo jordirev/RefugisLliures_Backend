@@ -1,4 +1,3 @@
-"""Denunciar el text d'una experiència, un dubte o una resposta, resoldre la denúncia i avisar-ne l'autor."""
 import pytest
 
 from apps.core.seeding import seed_id, seed_name, seed_uid
@@ -19,7 +18,6 @@ def reporter(make_user):
 
 
 def publish(client, refuge, kind, text='Text de prova'):
-    """Crea el text i en retorna l'ID."""
     if kind == 'experience':
         response = client.post('/experiences/', {'refuge_id': refuge, 'comment': text, 'condition': 2})
         assert response.status_code == 201, response.text
@@ -104,5 +102,5 @@ def test_peticions_invalides(seeded, anonymous, admin, reporter):
         response = reporter.post(REPORTS, {'content_type': 'doubt', 'content_id': UNKNOWN, 'reason': 'hate_speech',
                                            **body})
         assert (response.status_code, list(response.json()['details'])) == (400, [field])
-    for report_id in (UNKNOWN, 'no-uuid', str(seed_id('denuncia-pendent'))):           # l'última és d'una foto
+    for report_id in (UNKNOWN, 'no-uuid', str(seed_id('denuncia-pendent'))):
         assert resolve(admin, report_id, 'remove').status_code == 404

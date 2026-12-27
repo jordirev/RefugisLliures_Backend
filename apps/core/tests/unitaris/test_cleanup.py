@@ -1,7 +1,3 @@
-"""
-Neteja de Firestore i Redis (chunk 11, D43): el codi, les dependències, les rutes i la configuració d'ambdós
-han desaparegut; Firebase Auth (`firebase-admin`) es queda.
-"""
 import ast
 import logging
 import os
@@ -69,7 +65,6 @@ def test_els_fitxers_i_directoris_morts_no_existeixen(rel):
 
 
 def test_la_carpeta_api_no_existeix_ni_es_pot_importar():
-    """La infraestructura que vivia a `api/` és ara a `apps/{core,auth,health,uploads,moderation}`."""
     import importlib.util
     assert not (ROOT / 'api').exists()
     assert importlib.util.find_spec('api') is None
@@ -107,7 +102,6 @@ def test_els_nivells_de_log_propis_no_estan_registrats():
 
 @pytest.mark.parametrize('path', ['/api/cache/stats/', '/api/cache/clear/', '/api/cache/invalidate/'])
 def test_les_rutes_de_cache_ja_no_existeixen(path):
-    """Es comprova el resolver (el middleware d'auth respondria 401 a una ruta desconeguda sense token)."""
     from django.urls import Resolver404, resolve
     with pytest.raises(Resolver404):
         resolve(path)
@@ -119,7 +113,6 @@ def test_les_rutes_de_cache_responen_404_o_no_autoritzat_mai_200(client, path):
 
 
 def test_carregar_les_urls_no_importa_firestore_ni_redis():
-    """Procés net: ni `refugis_lliures.urls` ni la inicialització de Django arrosseguen Firestore o Redis."""
     code = (
         "import django, sys; django.setup(); import refugis_lliures.urls; "
         "bad = [m for m in ('google.cloud.firestore', 'firebase_admin.firestore', 'redis', 'django_redis') "

@@ -1,10 +1,3 @@
-"""
-Esquema físic del chunk 2 (docs/design/postgres-schema.md §1.4, §2.1-2.2.1, §2.5-2.8, §6, §7.2):
-taules, constraints, índexs, FK reals amb `ON DELETE` del DDL, RLS activada, grants i propietari.
-
-Es consulta el catàleg amb el propietari (`migrator`); el comportament de les restriccions i de les polítiques
-es prova a `test_constraints.py` i `test_rls.py` amb el rol `app`.
-"""
 import pytest
 
 from apps.core.testing import fetch_all, fetch_one
@@ -25,11 +18,8 @@ def _cols(conn, schema, table):
     return {r[0]: r for r in rows}
 
 
-# ---------- Migracions ----------
-
 @pytest.mark.parametrize('app', ['accounts', 'refuges'])
 def test_migracions_0001_aplicades_pel_migrator(migrator_db, app):
-    """`accounts.0001` (users + perfils) es crea al chunk 2 perquè `refuge_media.creator_uid` hi depèn (§6.2)."""
     assert fetch_one(migrator_db, "SELECT count(*) FROM django_migrations WHERE app = %s AND name LIKE '0001%%'",
                      [app])[0] == 1
 
@@ -49,15 +39,12 @@ def test_la_migracio_de_refuges_depen_d_accounts():
 
 
 def test_models_i_migracions_sincronitzats(migrator_db):
-    """`makemigrations --check`: cap canvi de model pendent de migrar (llegeix `django_migrations`: cal la BD)."""
     from django.core.management import call_command
     try:
         call_command('makemigrations', 'accounts', 'refuges', check=True, dry_run=True, verbosity=0)
     except SystemExit as exc:
         pytest.fail(f'models i migracions desincronitzats (exit {exc.code})')
 
-
-# ---------- Taules, propietari, RLS ----------
 
 @pytest.mark.parametrize('table', ALL_TABLES)
 def test_taula_amb_rls_activada_sense_force_i_propietat_del_migrator(migrator_db, table):
@@ -71,7 +58,6 @@ def test_taula_amb_rls_activada_sense_force_i_propietat_del_migrator(migrator_db
 
 
 def test_cap_vista_als_schemas_del_chunk(migrator_db):
-    """La vista `refuge_map` s'ha eliminat (decisió del PO): el mapa és una consulta directa a `refuges` (§5.3)."""
     assert fetch_all(migrator_db, "SELECT viewname FROM pg_views WHERE schemaname IN ('refuges', 'users')") == []
 
 
@@ -85,24 +71,21 @@ def test_cataleg_amb_els_valors_inicials(migrator_db, table, codes):
 
 
 @pytest.mark.parametrize('table,expected', [
-    ('refuges.refuge_types', {'SELECT'}),                                # catàleg: només hi escriu el migrator
-    ('refuges.refuges', {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}),       # chunk 8: escriptura limitada a admin/sistema per RLS
+    ('refuges.refuge_types', {'SELECT'}),
+    ('refuges.refuges', {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}),
     ('refuges.refuge_amenities', {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}),
     ('refuges.refuge_links', {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}),
     ('refuges.refuge_media', {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}),
     ('users.languages', {'SELECT'}),
     ('users.users', {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}),
-    ('users.user_public_profiles', {'SELECT', 'INSERT', 'UPDATE'}),       # esborrat només per cascada
-    ('users.user_avatars', {'SELECT', 'INSERT', 'DELETE'}),               # canvi d'avatar = DELETE + INSERT
+    ('users.user_public_profiles', {'SELECT', 'INSERT', 'UPDATE'}),
+    ('users.user_avatars', {'SELECT', 'INSERT', 'DELETE'}),
 ])
 def test_matriu_de_grants_del_rol_app(app_db, table, expected):
-    """§7.2: mínim privilegi. `app` mai té TRUNCATE, REFERENCES ni TRIGGER."""
     privs = ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER')
     got = {p for p in privs if fetch_one(app_db, f"SELECT has_table_privilege('app', %s, '{p}')", [table])[0]}
     assert got == expected
 
-
-# ---------- Columnes ----------
 
 def test_columnes_de_refuges(migrator_db):
     c = _cols(migrator_db, 'refuges', 'refuges')
@@ -127,7 +110,6 @@ def test_columnes_de_refuges(migrator_db):
 
 
 def test_les_pk_uuid_tenen_default_uuidv7_de_la_bd(migrator_db):
-    """§1.4: `DEFAULT uuidv7()` de Postgres 18 (l'únic generador d'ID)."""
     assert _cols(migrator_db, 'refuges', 'refuges')['id'][4] == 'uuidv7()'
     assert fetch_one(migrator_db, "SELECT uuid_extract_version(uuidv7())")[0] == 7
 
@@ -141,12 +123,11 @@ def test_columnes_d_amenities(migrator_db):
 
 def test_columnes_de_links(migrator_db):
     c = _cols(migrator_db, 'refuges', 'refuge_links')
-    assert set(c) == {'url', 'refuge_id', 'position'}                     # PK `url`, sense `id` (decisió del PO)
+    assert set(c) == {'url', 'refuge_id', 'position'}
     assert c['position'][2] == 'int2' and c['url'][2] == 'text'
 
 
 def test_columnes_de_media_amb_experience_id(migrator_db):
-    """`refuges.0002` (chunk 7) afegeix `experience_id` (nullable, FK cap a `activity.experiences`; §2.8, §6.2)."""
     c = _cols(migrator_db, 'refuges', 'refuge_media')
     assert set(c) == {'key', 'refuge_id', 'creator_uid', 'experience_id', 'media_type', 'content_type', 'status',
                       'uploaded_at', 'taken_at', 'width', 'height', 'size_bytes', 'thumb_key', 'blurhash',
@@ -163,15 +144,12 @@ def test_columnes_d_accounts(migrator_db):
                       'is_blocked', 'blocked_reason', 'blocked_at'}
     assert u['uid'][5] == 128 and u['language'][4].startswith("'en'") and u['language'][5] == 8
     p = _cols(migrator_db, 'users', 'user_public_profiles')
-    assert set(p) == {'uid', 'username', 'updated_at'}                    # l'avatar és a `user_avatars`
+    assert set(p) == {'uid', 'username', 'updated_at'}
     a = _cols(migrator_db, 'users', 'user_avatars')
     assert set(a) == {'key', 'user_uid', 'thumb_key', 'content_type', 'width', 'height', 'size_bytes', 'blurhash',
                       'uploaded_at'}
     assert a['content_type'][3] == 'NO' and a['uploaded_at'][3] == 'NO' and a['size_bytes'][2] == 'int8'
 
-
-
-# ---------- Constraints i índexs pel nom que fixa el disseny ----------
 
 @pytest.mark.parametrize('name', [
     'refuges_condition_ck', 'refuges_condition_n_ck', 'refuges_name_ck', 'refuges_surname_ck',
@@ -205,15 +183,12 @@ def test_index_trigram_amb_gin_trgm_ops_i_parcial_del_surname(migrator_db):
 
 
 def test_no_es_crea_index_sobre_la_condicio_arrodonida(migrator_db):
-    """§2.5: amb ~1,5 mil files l'avaluació de `round_half_even(condition)` és negligible."""
     rows = fetch_all(migrator_db, "SELECT indexdef FROM pg_indexes WHERE schemaname = 'refuges' "
                                   "AND indexdef ILIKE '%%round_half_even%%'")
     assert rows == []
 
 
 def test_cap_index_like_de_django_a_les_taules_del_domini(migrator_db):
-    """Decisió del PO: Django crea un índex `*_like` (`*_pattern_ops`) a cada PK de text, però cap consulta fa
-    cerques per prefix sobre aquestes columnes; les migracions l'esborren. Fora de `public` (taules de Django)."""
     rows = fetch_all(migrator_db, "SELECT schemaname, indexname FROM pg_indexes "
                                   "WHERE schemaname NOT IN ('public', 'pg_catalog') AND indexname LIKE '%%\_like'")
     assert rows == []
@@ -233,8 +208,6 @@ def test_index_de_media_per_refugi_i_per_creador(migrator_db):
     thumb = [d for d in defs if 'thumb_key' in d]
     assert thumb and 'UNIQUE' in thumb[0] and 'thumb_key IS NOT NULL' in thumb[0]
 
-
-# ---------- FK reals: ON DELETE del DDL, DEFERRABLE INITIALLY DEFERRED (§6.3) ----------
 
 def _fk(conn, table, column):
     rows = fetch_all(conn, """
@@ -265,7 +238,6 @@ def test_fk_real_amb_on_delete_cascade_diferible(migrator_db, table, column, tar
     ('refuges.refuges', 'type', 'refuges.refuge_types'),
 ])
 def test_fk_als_catalegs_restrict(migrator_db, table, column, target):
-    """Catàlegs oberts (decisió del PO): no es pot treure un valor en ús (`ON DELETE RESTRICT`)."""
     fks = _fk(migrator_db, table, column)
     assert len(fks) == 1 and (fks[0][0], fks[0][3]) == ('r', target)
 
@@ -283,7 +255,7 @@ def test_unique_de_links_refuge_position_diferible_i_pk_url(migrator_db):
                   JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum)
           FROM pg_constraint c WHERE c.contype = 'u' AND c.conrelid = 'refuges.refuge_links'::regclass""")
     by_cols = {tuple(r[2]): r for r in rows}
-    assert ('refuge_id', 'position') in by_cols and ('refuge_id', 'url') not in by_cols   # la PK `url` ja és única
+    assert ('refuge_id', 'position') in by_cols and ('refuge_id', 'url') not in by_cols
     pk = fetch_all(migrator_db, "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid "
                                 "AND a.attnum = ANY(i.indkey) WHERE i.indrelid = 'refuges.refuge_links'::regclass "
                                 "AND i.indisprimary")
@@ -297,15 +269,13 @@ def test_extensions_necessaries(migrator_db):
     assert {'postgis', 'pg_trgm', 'unaccent', 'btree_gist'} <= ext
 
 
-# ---------- Models Django: noms de taula amb cometes (§1.5) i vista no gestionada ----------
-
 def test_db_table_dels_models_porta_el_schema_entre_cometes(RM):
     assert RM.Refuge._meta.db_table == 'refuges"."refuges'
     assert RM.RefugeAmenities._meta.db_table == 'refuges"."refuge_amenities'
     assert RM.RefugeLink._meta.db_table == 'refuges"."refuge_links'
     assert RM.RefugeMedia._meta.db_table == 'refuges"."refuge_media'
     assert RM.RefugeType._meta.db_table == 'refuges"."refuge_types'
-    assert not hasattr(RM, 'RefugeMapPoint')                              # vista eliminada
+    assert not hasattr(RM, 'RefugeMapPoint')
 
 
 def test_db_table_dels_models_d_accounts():
@@ -320,7 +290,6 @@ def test_db_table_dels_models_d_accounts():
 
 
 def test_les_fk_dels_models_son_do_nothing_sense_constraint_de_django(RM):
-    """§6.3: les cascades són del DDL; Django 5.2 les emularia des del rol `app` (subjecte a RLS)."""
     from django.db import models
     am = account_models()
     for model, field in ((RM.RefugeAmenities, 'refuge'), (RM.RefugeLink, 'refuge'), (RM.RefugeMedia, 'refuge'),

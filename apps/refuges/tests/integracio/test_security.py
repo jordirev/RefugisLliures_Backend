@@ -1,7 +1,3 @@
-"""
-Revisió de seguretat del chunk 2 (refugis): permisos de les vistes, IDOR de claus R2, injecció, grants/RLS provats amb
-el rol `app`, filtracions a respostes i logs i context de RLS local a la transacció.
-"""
 import logging
 import re
 from unittest.mock import patch
@@ -32,13 +28,11 @@ def _denied(stmt):
                 cur.execute(stmt)
 
 
-# ---------- permission_classes explícits ----------
-
 @pytest.mark.views
 @pytest.mark.parametrize('view,perm', [
     (views.RefugeCollectionAPIView, 'AllowAny'),
     (views.RefugeDetailAPIView, 'AllowAny'),
-    (views.RefugeMediaListAPIView, 'IsAuthenticated,HasProfile'),          # chunk 3: tot endpoint autenticat exigeix perfil
+    (views.RefugeMediaListAPIView, 'IsAuthenticated,HasProfile'),
     (views.RefugeMediaDetailAPIView, 'IsAuthenticated,HasProfile'),
 ])
 def test_permission_classes_de_cada_vista(view, perm):
@@ -50,7 +44,6 @@ def test_permission_classes_de_cada_vista(view, perm):
 @pytest.mark.parametrize('method', ['post', 'put', 'patch', 'delete'])
 @pytest.mark.parametrize('claims', [None, 'user', 'admin'])
 def test_no_hi_ha_escriptura_sobre_el_cataleg_per_http(client, method, claims):
-    """Cap endpoint no escriu refugis: POST/PUT/PATCH/DELETE sobre col·lecció i detall no són 2xx ni canvien res."""
     r = make_refuge('Intacte')
     tok = {'user': user_claims('u1'), 'admin': admin_claims()}.get(claims)
     for path in (URL, f'{URL}{r.pk}/'):
@@ -60,8 +53,6 @@ def test_no_hi_ha_escriptura_sobre_el_cataleg_per_http(client, method, claims):
         assert resp.status_code in (401, 403, 405), (method, path, resp.status_code)
     assert api_get(client, f'{URL}{r.pk}/').json()['name'] == 'Intacte'
 
-
-# ---------- IDOR / claus R2 ----------
 
 @pytest.fixture
 def two_refuges(RM):
@@ -103,7 +94,6 @@ def test_claus_amb_traversal_o_codificades_no_esborren_res(client, RM, two_refug
 
 @pytest.mark.views
 def test_la_clau_es_decodifica_una_sola_vegada(client, RM, two_refuges):
-    """Doble decodificació (`unquote` sobre un path que Django ja ha decodificat): `%2561` no ha de ser un àlies de `a`."""
     a, _ = two_refuges
     key = f'refugis-lliures/{a.pk}/a.webp'
     make_media(a, 'u1', key=key)
@@ -143,8 +133,6 @@ def test_el_403_d_un_mitja_alie_no_porta_l_uid_de_l_autor(client, RM, two_refuge
     assert _exists(RM, key)
 
 
-# ---------- Injecció SQL i paràmetres ----------
-
 @pytest.mark.views
 @pytest.mark.parametrize('qs', [
     "name=%27%29%3B%20DROP%20TABLE%20refuges.refuges%3B--", 'name=%5C%27', 'name=%25%5F', 'name=a%00b',
@@ -161,7 +149,6 @@ def test_parametres_de_cerca_no_s_injecten(client, RM, qs):
 
 @pytest.mark.views
 def test_la_cerca_no_formata_cadenes_dins_del_sql(client, RM):
-    """El valor de `name` viatja com a paràmetre: no apareix dins del text SQL."""
     make_refuge('Normal')
     seen = []
 
@@ -178,7 +165,6 @@ def test_la_cerca_no_formata_cadenes_dins_del_sql(client, RM):
 @pytest.mark.views
 @pytest.mark.parametrize('qs', ['places_min=99999999999', 'places_max=99999999999', 'altitude_min=99999999999'])
 def test_enters_enormes_no_provoquen_un_500(client, RM, qs):
-    """Un `places_max` > int32 anul·lava el filtre i hi sortien els refugis sense places."""
     make_refuge('Normal')
     assert api_get(client, f'{URL}?{qs}').status_code == 400
 
@@ -189,8 +175,6 @@ def test_ids_de_ruta_mal_formats_no_arriben_al_sql(client, RM):
         assert api_get(client, f'{URL}{bad}/').status_code == 404
         assert api_get(client, f'{URL}{bad}/media/', user_claims('u1')).status_code == 404
 
-
-# ---------- Dades personals a respostes ----------
 
 @pytest.mark.views
 def test_visitors_i_surname_mai_a_les_respostes_dels_no_admins(client, RM):
@@ -221,8 +205,6 @@ def test_un_rol_amb_majuscules_o_espais_no_es_admin(client, RM):
         body = api_get(client, f'{URL}{r.pk}/', {'uid': 'x', 'role': role}).json()
         assert 'visitors' not in body
 
-
-# ---------- Errors i logs ----------
 
 @pytest.mark.views
 def test_errors_de_r2_i_presign_no_filtren_secrets_ni_a_la_resposta_ni_al_missatge_del_log(client, RM, caplog):
@@ -257,8 +239,6 @@ def test_el_log_no_porta_urls_prefirmades(client, RM, caplog):
         api_delete(client, f'{URL}{r.pk}/media/{key}/', user_claims('u1'))
     assert not re.search(r'sig=|X-Amz-Signature', caplog.text)
 
-
-# ---------- Grants i rol `app` ----------
 
 @pytest.mark.parametrize('attr', ['rolsuper', 'rolbypassrls', 'rolcreatedb', 'rolcreaterole', 'rolreplication'])
 def test_app_no_te_atributs_privilegiats(attr):
@@ -298,11 +278,6 @@ def test_public_no_te_privilegis_sobre_taules_ni_funcions_de_domini():
 
 
 def test_cap_funcio_de_domini_es_security_definer():
-    """Una SECURITY DEFINER executaria amb els privilegis del propietari (salt de RLS).
-
-    Excepció del chunk 9 (disseny §2.1/§2.20/§2.24): els dos *triggers* de conservació `legal_hold` (CSAM) han de poder
-    desvincular files de `moderation.media_reports` i `audit.audit_logs` (on `app` no té `UPDATE`); són `trigger`, no
-    cridables, i fixen `search_path = pg_catalog`."""
     assert _one("""SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                    WHERE n.nspname IN ('core', 'users', 'refuges') AND p.prosecdef
                      AND p.proname NOT IN ('fn_refuges_detach_legal_hold', 'fn_users_detach_legal_hold')""") == 0

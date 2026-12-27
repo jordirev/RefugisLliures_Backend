@@ -1,4 +1,3 @@
-"""Denunciar un mitjà, ocultar-lo, resoldre la denúncia i avisar-ne l'autor."""
 from datetime import datetime
 
 import pytest
@@ -30,7 +29,6 @@ def reporter(make_user):
 
 @pytest.fixture(scope='module')
 def publish(upload, refuge):
-    """`publish(client, 3)` -> les claus de tres fotos noves seves al refugi."""
     def _publish(client, count=1):
         files = [make_image(size=(48, 32)) for _ in range(count)]
         response = upload(client, 'refuge', files, refuge_id=refuge)
@@ -41,7 +39,6 @@ def publish(upload, refuge):
 
 @pytest.fixture(scope='module')
 def photo(make_user, publish):
-    """Foto que cap test no arriba a denunciar amb èxit."""
     return publish(make_user())[0]
 
 
@@ -120,7 +117,7 @@ def test_tres_denunciants_l_oculten_i_descartar_les_denuncies_el_restaura(make_u
     first_id = first.pop('id')
     assert first == {'refuge_id': refuge, 'media_key': key, 'reason': 'fraud_scam_spam', 'details': None,
                      'status': 'pending', 'priority': 'normal', 'media_hidden': False}
-    response = report(reporters[0], refuge, key, 'my_image')                           # ni amb un altre motiu
+    response = report(reporters[0], refuge, key, 'my_image')
     assert (response.status_code, response.json()['code']) == (409, 'already_reported')
     assert reported(reporters[1], refuge, key, 'misleading_irrelevant')['media_hidden'] is False
     assert sees(viewer, refuge, key) and notices_of(author) == []
@@ -146,20 +143,20 @@ def test_tres_denunciants_l_oculten_i_descartar_les_denuncies_el_restaura(make_u
         'id': first_id, 'status': 'resolved', 'action': 'dismiss', 'statement': STATEMENT, 'resolved_by': admin.uid,
         'reporter_uid': reporters[0].uid, 'media_creator_uid': author.uid, 'source': 'user'}.items()
     assert sees(viewer, refuge, key)
-    assert [item['type'] for item in notices_of(author)] == ['content_restored', 'content_hidden']   # els nous primer
+    assert [item['type'] for item in notices_of(author)] == ['content_restored', 'content_hidden']
     assert reports_of(admin, key) == [] and len(reports_of(admin, key, 'resolved')) == 3
 
-    for report_id in (first_id, third['id']):                                          # la decisió val per a totes
+    for report_id in (first_id, third['id']):
         response = resolve(admin, report_id, 'remove')
         assert (response.status_code, response.json()['code']) == (409, 'already_resolved')
     assert report(reporters[0], refuge, key).status_code == 409
-    assert reported(reporters[3], refuge, key)['media_hidden'] is False                # les resoltes ja no compten
+    assert reported(reporters[3], refuge, key)['media_hidden'] is False
 
 
 def test_cada_motiu_te_la_seva_prioritat(make_user, publish, reporter, admin, refuge):
     author, viewer = make_user(), make_user()
     photos = publish(author, 10)
-    keys = {**dict(zip(HIGH, photos)), **dict(zip(NORMAL, photos[5:] * 2))}            # dos denunciants no l'oculten
+    keys = {**dict(zip(HIGH, photos)), **dict(zip(NORMAL, photos[5:] * 2))}
     for position, (reason, key) in enumerate(keys.items()):
         created = reported(reporter if position < 10 else viewer, refuge, key, reason, details='Detalls')
         assert (created['priority'], created['media_hidden']) == (
@@ -170,10 +167,9 @@ def test_cada_motiu_te_la_seva_prioritat(make_user, publish, reporter, admin, re
 
     listed = admin.get(ADMIN_REPORTS).json()['reports']
     order = [(item['priority'], datetime.fromisoformat(item['created_at'])) for item in listed]
-    assert order == sorted(order)                                                      # 'high' < 'normal'
+    assert order == sorted(order)
     assert set(photos) <= {item['media_key'] for item in listed}
 
-    # Un mitjà que ja és ocult es pot continuar denunciant, sense un segon avís.
     assert reported(viewer, refuge, keys['my_image'], 'my_image')['media_hidden'] is False
     assert len(notices_of(author)) == len(HIGH)
 
@@ -190,9 +186,9 @@ def test_retirar_sumar_infraccions_i_bloquejar_a_la_tercera(make_user, publish, 
         ('content_removed', None, False), ('content_hidden', None, True)]
 
     pending = reported(reporter, refuge, keys[4])['id']
-    assert author.delete(f'/refuges/{refuge}/media/{keys[4]}/').status_code == 200     # l'autor l'esborra abans de res
+    assert author.delete(f'/refuges/{refuge}/media/{keys[4]}/').status_code == 200
     assert [item['media'] for item in reports_of(admin, keys[4])] == [None]
-    result = resolved(admin, pending, 'remove_and_strike')                             # la infracció hi és igualment
+    result = resolved(admin, pending, 'remove_and_strike')
     assert (result['media_status'], result['strikes'], result['user_blocked']) == (None, 1, False)
 
     for key, strikes in ((keys[1], 2), (keys[2], 3)):
@@ -207,11 +203,10 @@ def test_retirar_sumar_infraccions_i_bloquejar_a_la_tercera(make_user, publish, 
     for response in (author.post('/media/upload-intents/confirm/', {'upload_ids': [UNKNOWN]}),
                      report(author, refuge, keys[3])):
         assert (response.status_code, response.json()['code']) == (403, 'user_blocked')
-    assert sees(viewer, refuge, keys[3])                                               # la resta segueix publicada
+    assert sees(viewer, refuge, keys[3])
 
 
 def test_abus_infantil_confirmat(make_user, publish, admin, refuge):
-    """El mitjà es reté fora de l'abast de tothom, el compte es bloqueja i la denúncia sobreviu al denunciant."""
     author, first, second = make_user(), make_user(), make_user()
     key, ordinary = publish(author, 2)
     media = next(item for item in author.get(f'/refuges/{refuge}/media/').json()['media'] if item['key'] == key)
@@ -219,7 +214,7 @@ def test_abus_infantil_confirmat(make_user, publish, admin, refuge):
     by_second = reported(second, refuge, key, 'child_sexual_abuse', details='Detalls del denunciant')
     reported(second, refuge, ordinary)
 
-    result = resolved(admin, by_first['id'], 'remove')                                 # n'hi ha prou que ho digui una
+    result = resolved(admin, by_first['id'], 'remove')
     assert (result['media_status'], result['strikes'], result['user_blocked']) == ('held', None, True)
     assert set(result['resolved_report_ids']) == {by_first['id'], by_second['id']}
     assert not any(sees(client, refuge, key) for client in (author, admin, first))
@@ -236,7 +231,7 @@ def test_abus_infantil_confirmat(make_user, publish, admin, refuge):
     assert (anonymous_report['reporter_uid'], anonymous_report['details'], anonymous_report['media']) == (
         'unknown', 'Detalls del denunciant', None)
     assert kept[by_first['id']]['reporter_uid'] == first.uid
-    assert reports_of(admin, ordinary) == []                                           # les altres cauen amb l'usuari
+    assert reports_of(admin, ordinary) == []
 
 
 @pytest.mark.parametrize('fields, invalid', [
@@ -269,7 +264,7 @@ def test_mitja_o_refugi_inexistents(reporter, refuge, photo):
         response = report(reporter, unknown, photo)
         assert (response.status_code, response.json()) == (404, {'error': 'Refugi not found'})
     for wrong_refuge, key in ((refuge, f'refugis-lliures/{refuge}/{UNKNOWN}.webp'), (refuge, 'moderation-hold/x'),
-                              (str(seed_id('cim')), photo)):                           # la foto és d'un altre refugi
+                              (str(seed_id('cim')), photo)):
         response = report(reporter, wrong_refuge, key)
         assert (response.status_code, response.json()) == (404, {'error': 'Media not found'})
 
@@ -291,7 +286,7 @@ def test_nomes_un_admin_llista_i_resol(anonymous, login, reporter, admin):
     for client, code in ((anonymous, 401), (reporter, 403), (no_profile, 403)):
         assert client.get(ADMIN_REPORTS).status_code == code
         assert resolve(client, pending).status_code == code
-        assert resolve(client, pending, 'no-valida').status_code == code  # els permisos, abans que les dades
+        assert resolve(client, pending, 'no-valida').status_code == code
     assert no_profile.get(ADMIN_REPORTS).json()['code'] == 'profile_required'
     for status in ('oberta', 'PENDING'):
         response = admin.get(ADMIN_REPORTS, params={'status': status})
@@ -328,7 +323,7 @@ def test_els_avisos_son_nomes_per_a_l_afectat(seeded, login, anonymous, reporter
     no_profile = login(seed_uid('e2e-sense-perfil'))
     response = no_profile.get(f'/users/{no_profile.uid}/moderation-notices/')
     assert (response.status_code, response.json()['code']) == (403, 'profile_required')
-    assert notices_of(seeded('bloquejat')) == [] == notices_of(seeded('sense-edat'))   # qui és bloquejat els pot llegir
+    assert notices_of(seeded('bloquejat')) == [] == notices_of(seeded('sense-edat'))
     assert seeded('anna').post(path, {}).status_code == 405
 
 

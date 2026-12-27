@@ -1,12 +1,3 @@
-"""
-Serializers de `doubts` (contracte JSON idèntic a l'anterior; `answers` surt sempre, `[]` si no n'hi ha: D30).
-
-- Entrada: `CreateDoubtSerializer` (`refuge_id`, `message`) i `CreateAnswerSerializer` (`message`). El `message` es
-  retalla, no pot ser buit, té com a molt 2000 caràcters i no pot dur NUL (les mateixes regles que el CHECK de la BD).
-- Sortida: `DoubtSerializer` espera un `Doubt` amb `answers_count` anotat i `answers` precarregades (sortida de
-  `selectors.list_doubts`) o acabat de crear (`services.create_doubt`, `answers_count = 0`); `AnswerSerializer`, una
-  `Answer`. Les dates surten en ISO 8601 amb el desplaçament de Madrid.
-"""
 from rest_framework import serializers
 
 from apps.refuges.serializers import RefugeIdField
@@ -30,7 +21,7 @@ class DoubtSerializer(serializers.Serializer):
     answers = serializers.SerializerMethodField()
 
     def get_answers(self, doubt):
-        if not doubt.answers_count:                           # sense respostes: no cal tocar la relació
+        if not doubt.answers_count:
             return []
         return AnswerSerializer(doubt.answers.all(), many=True).data
 

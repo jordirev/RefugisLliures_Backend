@@ -1,4 +1,3 @@
-"""Seed base: els usuaris i els refugis que fan servir totes les altres seeds."""
 from django.contrib.gis.geos import Point
 from django.db.models.functions import Now
 
@@ -14,12 +13,11 @@ USERS = {
     'anna': ADULT,
     'biel': ADULT,
     'carla': ADULT,
-    'admin': ADULT,                                                     # el rol és al token, no a la BD
-    'sense-edat': {},                                                   # 403 `age_not_confirmed`
+    'admin': ADULT,
+    'sense-edat': {},
     'bloquejat': {**ADULT, 'is_blocked': True, 'blocked_reason': 'strikes', 'blocked_at': Now(),
                   'moderation_strikes': 3},
 }
-# Al mig de l'Atlàntic: lluny de qualsevol refugi real, així cap cerca per proximitat ni detecció de duplicats els barreja.
 REFUGES = {
     'llac': {'lat': 30.0, 'long': -40.0, 'altitude': 2100, 'places': 8, 'type_id': 'non gardé'},
     'cim': {'lat': 31.0, 'long': -41.0, 'altitude': 2900, 'places': 4, 'type_id': 'orri'},

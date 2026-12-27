@@ -1,11 +1,3 @@
-"""
-Management command per verificar la connexió a Neon (Postgres) i el funcionament de PostGIS.
-Només fa servir una taula temporal: no deixa res a la base de dades.
-
-Es connecta sempre a les URL de Neon (`DATABASE_URL_APP` / `DATABASE_URL_MIGRATOR`), encara que hi hagi
-`TEST_DATABASE_URL_*` definides: dins pytest o amb `USE_TEST_DATABASE=1` tenen prioritat a `DATABASES` (apunten
-al Postgres local de proves, D37) i, si la comanda usés `connections[alias]`, comprovaria el Docker local.
-"""
 import psycopg
 from django.core.management.base import BaseCommand, CommandError
 
@@ -72,11 +64,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Neon OK (alias '{alias}')"))
 
     def _check_bootstrap(self, cur):
-        """Avisa si falta algun requisit del bootstrap del propietari (§1.3 del disseny)."""
         cur.execute("SELECT extname FROM pg_extension WHERE extname IN ('postgis', 'pg_trgm', 'unaccent', 'btree_gist')")
         missing = {'postgis', 'pg_trgm', 'unaccent', 'btree_gist'} - {row[0] for row in cur.fetchall()}
-        # Els grants són del rol `migrator` (qui aplica les migracions), sigui quin sigui l'àlies connectat:
-        # amb `default` (rol `app`) mirar `current_user` donava falsos avisos.
         cur.execute("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'migrator')")
         if cur.fetchone()[0]:
             cur.execute("SELECT has_database_privilege('migrator', current_database(), 'CREATE'), "

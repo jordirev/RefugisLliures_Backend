@@ -1,4 +1,3 @@
-"""`server_error`: 500 amb missatge específic i `error_id`; el text de l'excepció no surt mai a la resposta."""
 import logging
 import uuid
 
@@ -23,7 +22,7 @@ def test_el_log_porta_el_mateix_error_id_i_la_traca(caplog):
         response = server_error('Error de base de dades en cercar refugis', ValueError('SELECT * FROM secret'))
     (record,) = [r for r in caplog.records if response.data['error_id'] in r.getMessage()]
     assert 'Error de base de dades en cercar refugis' in record.getMessage()
-    assert record.exc_info and record.exc_info[0] is ValueError          # traça completa al log
+    assert record.exc_info and record.exc_info[0] is ValueError
 
 
 def test_el_text_de_l_excepcio_no_surt_a_la_resposta():

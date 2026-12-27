@@ -1,4 +1,3 @@
-"""Política de permisos: el valor per defecte és tancat i cada vista de l'URLconf declara la seva."""
 import pytest
 from django.urls import URLPattern, get_resolver
 from rest_framework.permissions import IsAuthenticated

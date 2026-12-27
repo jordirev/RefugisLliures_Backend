@@ -1,4 +1,3 @@
-"""Les respostes i els logs d'autenticació no filtren detalls interns ni identificadors personals."""
 import json
 from unittest.mock import patch
 
@@ -52,14 +51,11 @@ def test_token_valid_no_registra_l_uid():
 @pytest.mark.parametrize('text', ['aud\n2026-01-01 [ERROR] apps: fals', 'iss\r\x1b[2J', 'x' * 5_000],
                          ids=['salt-de-linia', 'control', 'llarg'])
 def test_un_token_invalid_no_pot_escriure_al_log(text):
-    """El SDK posa `alg`, `aud` i `iss` d'un token sense verificar al text de l'error."""
     with patch('apps.auth.middleware.logger') as log, patch(VERIFY, side_effect=auth.InvalidIdTokenError(text)):
         assert _middleware().process_request(_request()).status_code == 401
     assert text not in str(log.method_calls[0].args) and len(_logged(log)) < 200
     assert 'InvalidIdTokenError' in _logged(log)
 
-
-# =================================== admins: comprovació de revocació ===================================
 
 ADMIN = {'uid': 'adm', 'role': 'admin'}
 

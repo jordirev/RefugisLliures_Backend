@@ -8,17 +8,13 @@ import apps.core.db_functions
 from apps.core.migration_utils import PostgresRunSQL, disable_rls_sql, drop_policy_sql, enable_rls_sql
 from apps.core.rls import create_policy_sql
 
-# ---------- SQL de la migració: FK real, RLS i grants (docs/design/postgres-schema.md §2.25) ----------
-
 TABLE = 'users.idempotency_keys'
 FK = 'idempotency_keys_user_uid_fk'
 
 FORWARD_SQL = [
     f'ALTER TABLE {TABLE} RENAME CONSTRAINT idempotency_keys_pkey TO idempotency_keys_pk',
-    # Immediata: si el compte s'està esborrant, l'error surt a l'`INSERT` i no al `COMMIT`, fora de la vista.
     f'ALTER TABLE {TABLE} ADD CONSTRAINT {FK} FOREIGN KEY (user_uid) REFERENCES users.users (uid) ON DELETE CASCADE',
     enable_rls_sql(TABLE),
-    # Privada: ni un admin veu les respostes d'un altre. El sistema només la necessita per a la neteja.
     create_policy_sql('idempotency_select', TABLE, 'SELECT', using='user_uid = {U} OR {SYS}'),
     create_policy_sql('idempotency_insert', TABLE, 'INSERT', with_check='user_uid = {U}'),
     create_policy_sql('idempotency_delete', TABLE, 'DELETE', using='user_uid = {U} OR {SYS}'),

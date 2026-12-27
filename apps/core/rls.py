@@ -12,7 +12,6 @@ from django.db import connections, transaction
 
 DEFAULT_ALIAS = 'default'
 
-# Sentència única que fixa el context (és la que també executa el hook de `APIView`).
 SET_CONTEXT_SQL = (
     "SELECT set_config('app.uid', %s, true), "
     "set_config('app.is_admin', %s, true), "
@@ -36,7 +35,6 @@ def bool_text(value):
 
 
 def apply_context(conn, uid, is_admin):
-    """Fixa `app.uid`/`app.is_admin` i reinicia `app.is_system` a la transacció en curs (una sola sentència)."""
     with conn.cursor() as cur:
         cur.execute(SET_CONTEXT_SQL, [uid or '', bool_text(is_admin)])
 
@@ -58,13 +56,6 @@ def _restore(conn, previous):
 
 @contextmanager
 def rls_context(uid=None, is_admin=False, system=False, using=DEFAULT_ALIAS):
-    """
-    Obre una transacció (`transaction.atomic`) amb el context de RLS indicat.
-
-    Si ja hi ha una transacció, el context anterior es restaura en sortir (un context intern no pot deixar
-    privilegis a l'extern). Fora de les peticions HTTP (comandes, jobs, tests) és l'equivalent del hook de
-    `APIView.initial()`.
-    """
     conn = connections[using]
     nested = conn.in_atomic_block
     previous = _read_context(conn) if nested else None
@@ -80,11 +71,6 @@ def rls_context(uid=None, is_admin=False, system=False, using=DEFAULT_ALIAS):
 
 @contextmanager
 def system_context(using=DEFAULT_ALIAS):
-    """
-    Activa `app.is_system` a la transacció en curs (o en obre una) i el restableix en sortir.
-
-    Només per a blocs curts i revisats (jobs, efectes creuats de moderació; §7.4).
-    """
     conn = connections[using]
     previous = None
     try:
@@ -101,8 +87,6 @@ def system_context(using=DEFAULT_ALIAS):
                     cur.execute(_SET_SYSTEM_SQL, [previous])
 
 
-# ---------- Polítiques ----------
-
 MACROS = {
     'U': '(SELECT core.uid())',
     'ADM': '(SELECT core.is_admin())',
@@ -114,7 +98,6 @@ _COMMANDS = ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
 
 
 def expand_macros(expression):
-    """Expandeix `{U}`, `{ADM}` i `{SYS}` literalment (§2). Una macro desconeguda és un error."""
     def repl(match):
         name = match.group(1)
         if name not in MACROS:
@@ -130,11 +113,6 @@ def _check_ident(value, what):
 
 
 def create_policy_sql(name, table, cmd, using=None, with_check=None, role='app'):
-    """
-    SQL d'una política `PERMISSIVE` (`CREATE POLICY name ON table FOR cmd TO role ...`).
-
-    `SELECT`/`DELETE` només admeten `using`; `INSERT` només `with_check`; `UPDATE` ambdós.
-    """
     _check_ident(name, 'Nom de política')
     _check_ident(table, 'Nom de taula')
     _check_ident(role, 'Rol')
@@ -161,7 +139,6 @@ def create_policy_sql(name, table, cmd, using=None, with_check=None, role='app')
 
 
 def drop_policy_sql(name, table):
-    """SQL per esborrar una política (idempotent)."""
     _check_ident(name, 'Nom de política')
     _check_ident(table, 'Nom de taula')
     return f'DROP POLICY IF EXISTS {name} ON {table}'

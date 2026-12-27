@@ -1,7 +1,3 @@
-"""
-Job diari: esborra les entrades d'`audit.audit_logs` caducades (`expire_at < now()`, §2.24, §8.3) en lots de 5.000. Surt
-amb codi != 0 (`CommandError`) si falla, perquè el job ho detecti (com D28). **No està planificada** (TECH_DEBT R18).
-"""
 import logging
 
 from django.core.management.base import BaseCommand, CommandError

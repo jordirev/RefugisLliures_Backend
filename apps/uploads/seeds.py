@@ -1,4 +1,3 @@
-"""Seed d'`uploads`: un intent pendent i un de caducat (el que esborra `purge_upload_intents`)."""
 from datetime import timedelta
 
 from django.db.models.functions import Now

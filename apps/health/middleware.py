@@ -1,9 +1,3 @@
-"""
-Converteix en un 503 «unhealthy» l'error de BD del health check quan PostgreSQL és inabastable.
-
-Amb `ATOMIC_REQUESTS`, si la BD no respon la petició falla en obrir la transacció, abans d'arribar a la vista
-(que és qui normalment informa `database: false`). Només afecta `/api/health/`.
-"""
 import logging
 
 from django.db.utils import Error as DatabaseError

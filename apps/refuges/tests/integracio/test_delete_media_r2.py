@@ -1,4 +1,3 @@
-"""Esborrat d'un mitjà quan R2 falla només amb la miniatura."""
 from unittest.mock import patch
 
 import pytest

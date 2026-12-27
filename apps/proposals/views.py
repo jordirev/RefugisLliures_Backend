@@ -1,14 +1,3 @@
-"""
-Vistes de `proposals`: crear, llistar, aprovar i rebutjar propostes de canvi de refugis.
-
-Les vistes només validen l'entrada, criden els `selectors` (lectures) o els `services` (escriptures) com a atributs de
-mòdul i serialitzen. El context de RLS el fixa el hook de `apps/core/rls_hook.py`.
-
-Permisos (decisió del PO, 26/10): crear exigeix `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed` (escriptura de
-contingut); llistar tot, aprovar i rebutjar, `IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin` (un admin pot
-aprovar la seva); `my-refuges-proposals`, només `IsAuthenticated, HasProfile`. Ordre: permisos -> validació (400) ->
-existència (404) -> estat (409).
-"""
 import logging
 
 from drf_yasg import openapi
@@ -33,7 +22,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_REFUGE_PROPOSAL_RESPONSE,
     EXAMPLE_REFUGE_PROPOSALS_LIST,
 )
-from apps.core.errors import server_error
+from apps.core.errors import not_found, server_error
 from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 from apps.refuges.translations import request_language
 
@@ -59,7 +48,6 @@ INVALID_STATUS = "Invalid status filter: {}. Must be 'pending', 'approved', or '
 
 
 def _status_filter(request):
-    """`(status, error_response)`: el filtre `status` (buit = sense filtre) o la resposta 400 si no és vàlid."""
     value = request.query_params.get('status')
     if value and value not in Status.values:
         return None, Response({'error': INVALID_STATUS.format(value)}, status=status.HTTP_400_BAD_REQUEST)
@@ -67,9 +55,8 @@ def _status_filter(request):
 
 
 def _review_error(exc):
-    """404/409 de les excepcions de revisió (`approve` i `reject`); `None` si no és una d'elles."""
     if isinstance(exc, services.ProposalNotFound):
-        return Response({'error': 'Proposal not found'}, status=status.HTTP_404_NOT_FOUND)
+        return not_found('Proposal not found')
     if isinstance(exc, services.ProposalAlreadyReviewed):
         return Response({'error': f'Proposal is already {exc.status}'}, status=status.HTTP_409_CONFLICT)
     return None
@@ -102,8 +89,6 @@ _status_param = openapi.Parameter('status', openapi.IN_QUERY, description='Filtr
 
 
 class ProposalCollectionAPIView(APIView):
-    """POST /api/refuges-proposals/ (crear; autenticat) i GET (llistar totes; només admins)."""
-
     parser_classes = [JSONParser]
 
     def get_permissions(self):
@@ -134,7 +119,7 @@ class ProposalCollectionAPIView(APIView):
     def post(self, request):
         serializer = CreateProposalSerializer(data=request.data)
         try:
-            if not serializer.is_valid():                    # consulta el catàleg de tipus
+            if not serializer.is_valid():
                 return Response({'error': 'Invalid data', 'details': serializer.errors},
                                 status=status.HTTP_400_BAD_REQUEST)
             data = serializer.validated_data
@@ -169,8 +154,6 @@ class ProposalCollectionAPIView(APIView):
 
 
 class MyProposalCollectionAPIView(APIView):
-    """GET /api/my-refuges-proposals/: les propostes de qui fa la petició (també un admin)."""
-
     permission_classes = READ_PERMISSIONS
 
     @swagger_auto_schema(
@@ -186,8 +169,6 @@ class MyProposalCollectionAPIView(APIView):
 
 
 class ProposalApproveAPIView(APIView):
-    """POST /api/refuges-proposals/{id}/approve/ (només admins)."""
-
     permission_classes = ADMIN_PERMISSIONS
 
     @swagger_auto_schema(
@@ -206,11 +187,9 @@ class ProposalApproveAPIView(APIView):
         try:
             services.approve_proposal(proposal_id=proposal_id, reviewer_uid=request.user_uid)
         except services.LinkAlreadyUsed:
-            # `error` es manté pel contracte d'abans; el client distingeix els 409 per `code`
             return Response({'error': LINK_ALREADY_USED, 'code': 'link_already_used', 'message': LINK_ALREADY_USED},
                             status=status.HTTP_409_CONFLICT)
         except services.RefugeNotFound:
-            # Cursa improbable: esborrar un refugi rebutja les seves pendents (TECH_DEBT PR9)
             return Response({'error': REFUGE_GONE, 'code': 'refuge_not_found', 'message': REFUGE_GONE},
                             status=status.HTTP_409_CONFLICT)
         except services.MediaStorageError as exc:
@@ -223,8 +202,6 @@ class ProposalApproveAPIView(APIView):
 
 
 class ProposalRejectAPIView(APIView):
-    """POST /api/refuges-proposals/{id}/reject/ (només admins)."""
-
     permission_classes = ADMIN_PERMISSIONS
     parser_classes = [JSONParser]
 

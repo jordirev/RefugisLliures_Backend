@@ -1,7 +1,3 @@
-"""
-`external_source_url`: la pàgina d'on ve una foto importada. Només la pot indicar un admin, només per a fotos de
-refugi i només amb enllaços https a les webs de `SOURCE_HOSTS` (l'app els obre). Es copia al mitjà publicat i surt al `MediaItem`.
-"""
 import pytest
 from django.test import TestCase
 

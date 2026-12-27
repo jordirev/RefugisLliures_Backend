@@ -1,4 +1,3 @@
-"""Migració de dades `0007_emergency_refuges`: els refugis de la FEEC i dos de la UEC són d'emergència (rol `migrator`)."""
 import importlib
 import json
 from pathlib import Path
@@ -20,7 +19,7 @@ def test_el_cataleg_i_la_migracio_donen_els_mateixos_refugis_d_emergencia(wipe_c
     catalog = json.loads(CATALOG.read_text(encoding='utf-8'))
     assert sorted(r['name'] for r in catalog if r['type'] == 'emergence') == EMERGENCY
 
-    before = tmp_path / 'abans.json'            # el catàleg d'abans del canvi: cap refugi d'emergència
+    before = tmp_path / 'abans.json'
     before.write_text(json.dumps([{**r, 'type': 'non gardé' if r['type'] == 'emergence' else r['type']}
                                   for r in catalog]), encoding='utf-8')
     run(json_path=before)

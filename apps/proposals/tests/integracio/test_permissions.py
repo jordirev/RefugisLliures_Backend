@@ -1,14 +1,3 @@
-"""
-Permisos i seguretat dels endpoints de propostes (chunk 8; CLAUDE.md gotcha 15, C1/C2).
-
-- Anònim -> 401 a tots; sense fila a `users.users` (també admin) -> 403 `profile_required`, abans de res més.
-- `POST /refuges-proposals/` (escriptura de contingut): `IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed`
-  (decisió del PO, 26/10) -> 403 `user_blocked` / `age_not_confirmed`.
-- `GET /refuges-proposals/`, `approve`, `reject`: `IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin` -> 403 a
-  un usuari normal.
-- `GET /my-refuges-proposals/`: `IsAuthenticated, HasProfile` (un bloquejat o sense edat confirmada llegeix el seu historial).
-- Les vistes viuen a `apps.proposals.views` i les rutes s'inclouen des d'`apps.proposals.urls` (mateixos paths).
-"""
 import uuid
 
 import pytest
@@ -54,8 +43,6 @@ def test_sense_perfil_no_es_crea_res(client, world):
     assert count_proposals() == 0 and sql("SELECT count(*) FROM users.users WHERE uid = 'ghost'") == [(0,)]
 
 
-# ---------- només admin ----------
-
 @pytest.mark.parametrize('method,path,body', ADMIN_ONLY)
 def test_un_usuari_normal_403(client, world, method, path, body):
     assert call(client, method, path, user_claims('u1'), body).status_code == 403
@@ -86,8 +73,6 @@ def test_el_claim_d_admin_ve_del_token_mai_del_cos(client, world):
     assert r.status_code == 403 and proposal_row(pid)['status'] == 'pending'
 
 
-# ---------- bloqueig i edat (només POST de creació) ----------
-
 def test_post_usuari_bloquejat_403_user_blocked(client, world):
     sql("UPDATE users.users SET is_blocked = true, blocked_reason = 'strikes', blocked_at = now() WHERE uid = 'u2'")
     r = api_post(client, PROPOSALS, user_claims('u2'), create_body())
@@ -110,8 +95,6 @@ def test_get_my_no_exigeix_ni_bloqueig_ni_edat(client, world):
     assert len(api_get(client, MINE, user_claims('u2')).json()) == 1
     assert len(api_get(client, MINE, user_claims('minor')).json()) == 1
 
-
-# ---------- ubicació de les vistes ----------
 
 def _walk(patterns, prefix=''):
     for p in patterns:

@@ -1,4 +1,3 @@
-"""Intents de pujada: què es pot demanar, qui ho pot fer i quants se'n poden tenir de pendents."""
 import pytest
 import requests
 
@@ -25,7 +24,6 @@ def make_experience(client, refuge):
 
 @pytest.fixture(scope='module')
 def uploader(make_user):
-    """Per als casos que no creen cap intent (no gasten la quota)."""
     return make_user()
 
 
@@ -37,7 +35,7 @@ def test_forma_de_la_resposta_i_tipus_acceptats(user):
     assert set(response.json()) == {'uploads'}
     uploads = response.json()['uploads']
     assert [upload['headers'] for upload in uploads] == [{'Content-Type': name} for name in (
-        'image/jpeg', 'image/jpeg', 'image/png', *declared[3:])]                       # normalitzats
+        'image/jpeg', 'image/jpeg', 'image/png', *declared[3:])]
     assert len({upload['upload_id'] for upload in uploads}) == len(declared)
     for upload in uploads:
         assert set(upload) == {'upload_id', 'put_url', 'headers', 'expires_in'}
@@ -45,7 +43,6 @@ def test_forma_de_la_resposta_i_tipus_acceptats(user):
         assert f"quarantine/{upload['upload_id']}?" in upload['put_url']
         assert user.uid not in upload['put_url']
     signed = requests.utils.unquote(uploads[0]['put_url']).lower()
-    # Signats, R2 rebutja un altre tipus o una altra mida.
     assert 'content-length' in signed and 'content-type' in signed and 'x-amz-expires=600' in signed
 
 
@@ -131,13 +128,13 @@ def test_quota_de_40_intents_pendents(make_user):
     assert response.status_code == 429
     assert set(response.json()) == {'error', 'code', 'message'}
     assert response.json()['code'] == 'too_many_pending_uploads'
-    assert user.post(URL, body('avatar')).status_code == 429                           # compta per usuari, no per destí
+    assert user.post(URL, body('avatar')).status_code == 429
 
     first = uploads[0]
     requests.put(first['put_url'], data=b'no es cap imatge', headers=first['headers'], timeout=60)
     failed = user.post(CONFIRM, {'upload_ids': [first['upload_id'], uploads[1]['upload_id']]}).json()['failed']
     assert [failure['reason'] for failure in failed] == ['invalid_type', 'missing_object']
-    assert user.post(URL, body(files=[JPEG] * 2)).status_code == 429                   # n'ha alliberat un: tot o res
+    assert user.post(URL, body(files=[JPEG] * 2)).status_code == 429
     assert user.post(URL, body()).status_code == 201
     assert user.post(URL, body()).status_code == 429
     assert make_user().post(URL, body()).status_code == 201
@@ -162,7 +159,7 @@ def test_la_purga_no_toca_els_intents_vigents(user, refuge, manage):
     pending = user.post(URL, body(refuge_id=refuge)).json()['uploads'][0]
     result = manage('purge_upload_intents')
     assert result.returncode == 0, result.stderr
-    assert 'Intents de pujada purgats: ' in result.stdout                             # la seed en porta un de caducat
+    assert 'Intents de pujada purgats: ' in result.stdout
     requests.put(pending['put_url'], data=b'no es cap imatge', headers=pending['headers'], timeout=60)
     failed = user.post(CONFIRM, {'upload_ids': [pending['upload_id']]}).json()['failed']
-    assert failed == [{'upload_id': pending['upload_id'], 'reason': 'invalid_type'}]   # encara hi era
+    assert failed == [{'upload_id': pending['upload_id'], 'reason': 'invalid_type'}]

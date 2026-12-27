@@ -1,4 +1,3 @@
-"""Carrega dades de prova per app: `python manage.py seed visits doubts` (docs/guides/seeds.md)."""
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.core import seeding

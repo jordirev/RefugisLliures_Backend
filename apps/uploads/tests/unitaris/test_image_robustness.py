@@ -1,4 +1,3 @@
-"""Processament de mitjans: formats i metadades reals que abans es rebutjaven, memòria i moderació fail-closed."""
 import io
 import struct
 import subprocess
@@ -19,7 +18,6 @@ pytestmark = pytest.mark.unit
 
 
 def scene(size):
-    """Imatge amb contingut (degradat i formes): un color pla no diria res del pHash."""
     img = Image.linear_gradient('L').resize(size).convert('RGB')
     draw = ImageDraw.Draw(img)
     width, height = size
@@ -38,10 +36,7 @@ def decoded(data):
     return Image.open(io.BytesIO(data))
 
 
-# ---------- formats ----------
-
 def test_jpeg_amb_una_segona_imatge_incrustada_es_publica():
-    """Pillow obre com a «MPO» un JPEG amb un índex MPF (previsualització o mapa de guany d'alguns mòbils)."""
     data = encoded(scene((640, 480)), 'MPO', save_all=True, append_images=[Image.new('RGB', (100, 50))])
     assert data[:3] == b'\xff\xd8\xff' and decoded(data).format == 'MPO'
     result = image_processing_service.process(data, 'image/jpeg')
@@ -51,7 +46,6 @@ def test_jpeg_amb_una_segona_imatge_incrustada_es_publica():
 
 
 def test_heif_amb_diverses_imatges_es_redueix():
-    """El fitxer torna a la mida original a cada `load()`: la reducció no pot ser *in situ*."""
     import pillow_heif
     heif = pillow_heif.from_pillow(scene((2600, 1300)))
     heif.add_from_pillow(scene((2600, 1300)))
@@ -61,19 +55,15 @@ def test_heif_amb_diverses_imatges_es_redueix():
     assert (result.width, result.height) == (2048, 1024) and decoded(result.main_bytes).size == (2048, 1024)
 
 
-# ---------- reduir primer ----------
-
 def test_les_copies_del_pipeline_son_de_la_imatge_reduida():
-    """Memòria: una imatge de 80 MP no es pot copiar unes quantes vegades a mida original."""
     seen = []
     original = ips._strip_metadata
     with patch.object(ips, '_strip_metadata', side_effect=lambda img: seen.append(img.size) or original(img)):
         image_processing_service.process(make_jpeg_with_gps((3000, 2000), orientation=6), 'image/jpeg')
-    assert seen == [(1365, 2048)]                                   # reduïda i amb l'orientació EXIF aplicada
+    assert seen == [(1365, 2048)]
 
 
 def test_png_amb_paleta_i_transparencia_s_interpola_en_color():
-    """Pillow redueix una paleta amb «veí més proper»: cal passar-la a RGBA abans."""
     stripes = Image.new('RGBA', (3000, 3000), (0, 0, 0, 0))
     draw = ImageDraw.Draw(stripes)
     for x in range(0, 3000, 2):
@@ -83,7 +73,7 @@ def test_png_amb_paleta_i_transparencia_s_interpola_en_color():
     result = image_processing_service.process(data, 'image/png', avatar=True)
     out = decoded(result.main_bytes)
     assert out.mode == 'RGBA' and out.size == (512, 512)
-    assert 90 < out.getpixel((256, 256))[3] < 165                   # meitat opac, meitat transparent
+    assert 90 < out.getpixel((256, 256))[3] < 165
 
 
 @pytest.mark.parametrize('fmt', ['PNG', 'JPEG', 'WEBP', 'HEIF'])
@@ -93,18 +83,17 @@ def test_el_phash_de_la_imatge_reduida_es_el_de_l_original(fmt):
     full, data = imagehash.phash(img), encoded(img, fmt)
     for avatar in (False, True):
         result = image_processing_service.process(data, f'image/{fmt.lower()}', avatar=avatar)
-        assert imagehash.hex_to_hash(result.phash) - full <= 2       # la moderació tolera 6
+        assert imagehash.hex_to_hash(result.phash) - full <= 2
 
 
 def test_un_jpeg_gran_es_descodifica_ja_reduit():
     data = encoded(scene((3200, 2400)), 'JPEG')
-    assert ips._open_image(data, 512).size == (800, 600)            # a 1/4: com a mínim, 1,5 vegades 512
+    assert ips._open_image(data, 512).size == (800, 600)
     assert ips._open_image(data, 2048).size == (3200, 2400)
 
 
 @pytest.mark.parametrize('mode, fmt', [('LA', 'PNG'), ('P', 'PNG'), ('RGBA', 'PNG'), ('CMYK', 'JPEG')])
 def test_el_canvi_de_mode_no_copia_la_imatge_a_mida_original(mode, fmt):
-    """Un PNG de 80 MP en gris i transparència en feia tres còpies senceres: més d'1 GB."""
     data, seen = encoded(scene((3000, 2000)).convert(mode), fmt), []
     original = Image.Image.convert
     with patch.object(Image.Image, 'convert', autospec=True,
@@ -139,8 +128,6 @@ def test_l_orientacio_exif_s_aplica_a_tots_els_formats(fmt, orientation):
     assert (result.width > result.height) == (orientation == 3) and max(error) < 5
 
 
-# ---------- memòria per descodificar ----------
-
 @pytest.mark.parametrize('mode, fmt, options, expected', [
     ('RGB', 'PNG', {}, 4), ('LA', 'PNG', {}, 4), ('RGB', 'JPEG', {}, 4), ('CMYK', 'JPEG', {}, 4),
     ('RGB', 'JPEG', {'progressive': True, 'subsampling': '4:2:0'}, 3),
@@ -158,7 +145,6 @@ def test_el_limit_de_pixels_depen_de_la_memoria_que_demana_el_format(monkeypatch
 
 
 def test_un_jpeg_amb_una_sola_passada_d_un_sol_component_compta_com_a_diverses():
-    """libjpeg guarda tota la imatge si la primera passada no porta tots els components, encara que sigui l'única."""
     data = encoded(scene((640, 480)), 'JPEG', subsampling='4:4:4')
     sos = data.index(b'\xff\xda')
     partial = data[:sos] + b'\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00' + data[sos + 14:]
@@ -168,14 +154,12 @@ def test_un_jpeg_amb_una_sola_passada_d_un_sol_component_compta_com_a_diverses()
 
 
 def test_les_fotos_de_mobil_mes_grans_hi_caben():
-    """50 MP (8192x6144) en HEIC i en JPEG; l'app envia WebP de 2048 px."""
     for fmt, size in (('HEIF', (8192, 6144)), ('JPEG', (8192, 6144)), ('JPEG', (9248, 6936)), ('WEBP', (2048, 2048))):
         img = SimpleNamespace(format=fmt, mode='RGB', info={'chroma': 420}, layers=3)
         assert ips._bytes_per_pixel(img, 3) * size[0] * size[1] <= ips.IMAGE_MAX_DECODE_BYTES
 
 
 def test_una_imatge_d_una_sola_fila_massa_llarga_es_rebutja():
-    """Es redueix per files: una de 80 milions de píxels seria una còpia sencera."""
     with pytest.raises(MediaRejected) as exc:
         ips._open_image(make_png((65_536, 1)))
     assert exc.value.reason == 'too_large'
@@ -187,16 +171,12 @@ def test_imatge_d_un_pixel_d_amplada():
     assert (result.width, result.height) == (1, 2048)
 
 
-# ---------- moderació fail-closed ----------
-
 def test_si_no_es_pot_calcular_el_phash_no_es_publica():
     with patch('imagehash.phash', side_effect=RuntimeError('dependència trencada')):
         with pytest.raises(MediaRejected) as exc:
             image_processing_service.process(make_png(), 'image/png')
     assert exc.value.reason == 'processing_error'
 
-
-# ---------- dates impossibles ----------
 
 @pytest.mark.parametrize('value, offset', [
     ('2025:00:00 00:00:00', '+00:00'), ('2025:02:30 10:00:00', '+01:00'), ('2025:02:10 10:00:00', '+99:00'),
@@ -214,8 +194,6 @@ def test_creation_time_d_un_video(created, expected):
         assert ips.probe_video('ffmpeg', 'v.mp4', 0) == (True, expected)
 
 
-# ---------- formats que Pillow no ha de provar ----------
-
 @pytest.mark.parametrize('fmt, plugin', [('BMP', 'BmpImagePlugin.BmpImageFile'), ('TIFF', 'TiffImagePlugin.TiffImageFile')])
 def test_un_format_no_admes_ni_s_arriba_a_descodificar(fmt, plugin):
     data = encoded(scene((40, 30)), fmt)
@@ -225,20 +203,17 @@ def test_un_format_no_admes_ni_s_arriba_a_descodificar(fmt, plugin):
     opened.assert_not_called()
 
 
-# ---------- vídeo ----------
-
 @pytest.mark.slow
 def test_video_amb_massa_pixels_per_fotograma_no_arriba_a_descodificar_se(monkeypatch):
-    data = make_mp4()                                               # 320x240
+    data = make_mp4()
     monkeypatch.setattr(Image, 'MAX_IMAGE_PIXELS', 1000)
     with pytest.raises(MediaRejected) as exc:
         image_processing_service.process(data, 'video/mp4')
-    assert exc.value.reason == 'invalid_type'                       # el rebutja ffmpeg, no Pillow (`processing_error`)
+    assert exc.value.reason == 'invalid_type'
 
 
 @pytest.fixture
 def ffmpeg_calls(monkeypatch):
-    """`(args, termini)` de cada execució d'ffmpeg, que es fa de debò."""
     calls, run = [], ips._run
     monkeypatch.setattr(ips, '_run', lambda args, deadline: calls.append((args, deadline)) or run(args, deadline))
     return calls
@@ -248,13 +223,12 @@ def ffmpeg_calls(monkeypatch):
 def test_les_tres_crides_a_ffmpeg_tenen_limit_de_pixels_i_un_sol_termini(ffmpeg_calls):
     image_processing_service.process(make_mp4(), 'video/mp4')
     assert len(ffmpeg_calls) == 3 and len({deadline for _, deadline in ffmpeg_calls}) == 1
-    for args, _ in ffmpeg_calls:                                    # opcions d'entrada: abans de descodificar
+    for args, _ in ffmpeg_calls:
         before = args[:args.index('-i')]
         assert before[before.index('-max_pixels') + 1] == '80000000' and before[before.index('-threads') + 1] == '1'
 
 
 def python(code):
-    """Ordre que executa `code` en lloc d'ffmpeg."""
     return [sys.executable, '-I', '-S', '-c', code]
 
 
@@ -273,7 +247,6 @@ def test_ffmpeg_no_hereta_els_secrets_del_servei(monkeypatch):
 
 
 def test_del_text_d_ffmpeg_nomes_se_n_guarda_el_principi(monkeypatch):
-    """Un error per paquet poden ser centenars de MB: es llegeix tot (si no, el procés s'aturaria) però no es guarda."""
     monkeypatch.setattr(ips, 'FFMPEG_LOG_MAX_BYTES', 100_000)
     code = "import sys; sys.stderr.write('a' * 100_000 + 'b' * 900_000); sys.stdout.write('fet')"
     result = ips._run(python(code), time.monotonic() + 60)
@@ -281,7 +254,6 @@ def test_del_text_d_ffmpeg_nomes_se_n_guarda_el_principi(monkeypatch):
 
 
 def with_repeated_samples(data, count, size):
-    """MP4 petit amb `count` fotogrames que apunten tots als mateixos `size` bytes."""
     def box(kind, body):
         return struct.pack('>I', len(body) + 8) + kind + body
 
@@ -311,10 +283,9 @@ def with_repeated_samples(data, count, size):
 
 @pytest.mark.slow
 def test_un_video_que_creix_en_refer_lo_es_rebutja():
-    """200 kB que apunten 500 vegades als mateixos bytes serien 100 MB publicats (i en memòria)."""
     data = make_mp4(with_metadata=False)
     ok = image_processing_service.process(with_repeated_samples(data, 5, 200_000), 'video/mp4')
-    assert ok.size > 1_000_000                                      # el fitxer fabricat és un vídeo vàlid
+    assert ok.size > 1_000_000
     evil = with_repeated_samples(data, 500, 200_000)
     assert len(evil) < 250_000
     with pytest.raises(MediaRejected) as exc:
@@ -322,10 +293,7 @@ def test_un_video_que_creix_en_refer_lo_es_rebutja():
     assert exc.value.reason == 'too_large'
 
 
-# ---------- pòster ----------
-
 def full_frame(data, tmp_path):
-    """Primer fotograma a mida original, sense passar pel servei."""
     path = tmp_path / 'full.mp4'
     path.write_bytes(data)
     png = subprocess.run([ips._ffmpeg_exe(), '-v', 'error', '-i', str(path), '-frames:v', '1', '-f', 'image2pipe',
@@ -350,10 +318,10 @@ def test_el_poster_d_un_video_4k_es_redueix_abans_de_copiar_lo(tmp_path):
     data, seen, original = make_mp4(size='3840x2160'), [], ips._strip_metadata
     with patch.object(ips, '_strip_metadata', side_effect=lambda img: seen.append(img.size) or original(img)):
         result = image_processing_service.process(data, 'video/mp4')
-    assert seen == [(2048, 1152)]                                   # és el que surt d'ffmpeg
-    assert (result.width, result.height) == (3840, 2160)            # la mida és la del vídeo publicat
+    assert seen == [(2048, 1152)]
+    assert (result.width, result.height) == (3840, 2160)
     assert decoded(result.thumb_bytes).size == (400, 225)
-    assert imagehash.hex_to_hash(result.phash) - imagehash.phash(full_frame(data, tmp_path)) <= 2   # se'n toleren 6
+    assert imagehash.hex_to_hash(result.phash) - imagehash.phash(full_frame(data, tmp_path)) <= 2
 
 
 @pytest.mark.slow
@@ -367,32 +335,26 @@ def test_un_video_girat_conserva_la_mida_amb_que_es_veu(tmp_path):
     assert decoded(result.thumb_bytes).size == (225, 400)
 
 
-# ---------- text d'ffmpeg amb metadades de l'usuari ----------
-
 def test_llegir_la_sortida_d_ffmpeg_te_cost_lineal():
-    """Una sola línia d'1 MB de «Stream #0:0»: la cerca d'abans hi estava minuts (quadràtica)."""
     stderr = b'  Metadata:\n    comment         : ' + b'Stream #0:0 ' * 87_000
     with patch.object(ips, '_run', return_value=SimpleNamespace(stderr=stderr)):
         start = time.monotonic()
         assert ips.probe_video('ffmpeg', 'v.mp4', 0) == (False, None)
-    assert time.monotonic() - start < 5                             # triga mil·lisegons
+    assert time.monotonic() - start < 5
 
 
 @pytest.mark.parametrize('line, expected', [
     ('  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p, 1920x1080', True),
     ('  Stream #0:1(eng): Video: vp9 (Profile 0), yuv420p(tv), 640x480', True),
     ('  Stream #0:0[0x1](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz', False),
-    ('    comment         : Stream #0:0: Video: h264', False)])       # una metadada no és una pista
+    ('    comment         : Stream #0:0: Video: h264', False)])
 def test_quines_linies_son_una_pista_de_video(line, expected):
     stderr = f"Input #0, mov, from 'v.mp4':\r\n{line}\r\n".encode()
     with patch.object(ips, '_run', return_value=SimpleNamespace(stderr=stderr)):
         assert ips.probe_video('ffmpeg', 'v.mp4', 0)[0] is expected
 
 
-# ---------- JPEG amb moltes passades ----------
-
 def with_scans(data, extra):
-    """Repeteix `extra` vegades l'última passada d'un JPEG progressiu."""
     return data[:-2] + data[data.rindex(b'\xff\xda'):-2] * extra + b'\xff\xd9'
 
 
@@ -405,10 +367,6 @@ def test_un_jpeg_amb_massa_passades_es_rebutja_sense_descodificar_lo():
 
 
 def test_les_passades_no_es_poden_amagar_darrere_d_un_marcador_reservat():
-    """
-    libjpeg se salta un marcador reservat (`FF 02`) entre dues passades, sense longitud. Si se li'n suposés una, els dos
-    bytes següents (`FF DA`) amagarien les passades dels 64 kB que venen després.
-    """
     data = encoded(scene((640, 480)), 'JPEG', progressive=True, restart_marker_rows=1)
     last = b'\xff\x02' + data[data.rindex(b'\xff\xda'):-2]
     with pytest.raises(MediaRejected) as exc:
@@ -416,8 +374,6 @@ def test_les_passades_no_es_poden_amagar_darrere_d_un_marcador_reservat():
     assert exc.value.reason == 'too_large'
     assert ips._first_scan_components(data) == 3
 
-
-# ---------- fitxers fets de trossos diminuts ----------
 
 def png_chunk(kind, body=b''):
     return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
@@ -439,20 +395,17 @@ def many_jpeg_segments():
     lambda: png_with(png_chunk(b'prVt') * ips.IMAGE_MAX_READS, before=b'IEND'),
     lambda: png_with(png_chunk(b'iCCP', b'a\0\0' + zlib.compress(b'\0' * 1_000_000)) * 5)])
 def test_una_imatge_amb_milers_de_segments_es_rebutja(make):
-    """15 MB de segments buits, o de perfils ICC que es descomprimeixen a 1 MB, ocupaven el worker uns 30 s."""
     with pytest.raises(MediaRejected) as exc:
         ips._open_image(make())
     assert exc.value.reason == 'too_large'
 
 
 def test_les_lletres_iccp_dins_dels_pixels_no_son_un_perfil():
-    """Els píxels comprimits poden repetir-les: es rebutjaven PNG correctes."""
     data = png_with(png_chunk(b'prVt', b'\xf9\x40\x7d\x77iCCP' * 10))
     assert image_processing_service.process(data, 'image/png').width == 64
 
 
 def test_un_png_amb_molts_blocs_petits_es_publica():
-    """Alguns codificadors escriuen blocs `IDAT` d'uns pocs kB: 5.000 són una imatge gran normal."""
     data = encoded(scene((640, 480)), 'PNG')
     start = data.index(b'IDAT') - 4
     length = int.from_bytes(data[start:start + 4], 'big')
@@ -465,6 +418,6 @@ def test_un_png_amb_molts_blocs_petits_es_publica():
 def test_un_jpeg_progressiu_normal_es_publica():
     data = encoded(scene((640, 480)), 'JPEG', progressive=True)
     assert data.count(b'\xff\xda') > 5
-    trailer = b'\xff\xda' * 1000                                    # p. ex. el vídeo d'una «foto amb moviment»
+    trailer = b'\xff\xda' * 1000
     result = image_processing_service.process(data + trailer, 'image/jpeg')
     assert (result.width, result.height) == (640, 480)

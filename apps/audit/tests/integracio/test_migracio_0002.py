@@ -1,4 +1,3 @@
-"""`audit.0002`: FK `INITIALLY IMMEDIATE` (encara `DEFERRABLE`) i índex de caducitat sencer; la reversa ho desfà."""
 from importlib import import_module
 
 import pytest
@@ -32,7 +31,6 @@ def test_forward_i_reversa(migrator_db):
 
 @pytest.mark.django_db
 def test_el_codi_anterior_continua_funcionant_amb_la_migracio_aplicada(world):
-    """El `log` antic alternava les FK amb `SET CONSTRAINTS`: amb `NOT DEFERRABLE` fallaria i perdria les entrades."""
     from django.db import connection
     names = 'audit.audit_logs_actor_uid_fk, audit.audit_logs_subject_uid_fk'
     with connection.cursor() as cur:

@@ -1,6 +1,3 @@
-"""`GET /api/health/`: l'únic endpoint pensat per a un monitor extern."""
-
-
 def test_el_servidor_i_la_bd_estan_be(anonymous):
     response = anonymous.get('/health/')
     assert response.status_code == 200

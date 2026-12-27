@@ -1,11 +1,3 @@
-"""
-Esquema físic de `uploads.0001` (chunk 7; docs/design/postgres-schema.md §2.19, §3, §6.3, §7.2): taula
-`moderation.upload_intents`, `CHECK` (target, estat, motiu de fallada, forma, estat coherent, caducitat), `UNIQUE
-quarantine_key`, índexs, FK reals `ON DELETE CASCADE` (usuari, refugi, experiència), RLS i grants `SELECT, INSERT,
-UPDATE, DELETE`.
-
-Ordre de migracions (§6.2): `experiences.0001` -> `uploads.0001`. El schema `moderation` el crea `core`.
-"""
 import re
 
 import pytest
@@ -47,8 +39,6 @@ def _fks(conn):
           FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = %s::regclass""", [TABLE])
 
 
-# ---------- migració ----------
-
 def test_migracio_aplicada_pel_migrator(migrator_db):
     assert fetch_one(migrator_db, "SELECT count(*) FROM django_migrations WHERE app = 'uploads' "
                                   "AND name LIKE '0001%%'")[0] == 1
@@ -80,8 +70,6 @@ def test_cada_runsql_es_reversible():
     assert run_sql and all(op.reversible for op in run_sql)
 
 
-# ---------- taula i columnes ----------
-
 def test_taula_amb_rls_sense_force_i_propietat_del_migrator(migrator_db):
     row = fetch_one(migrator_db, """
         SELECT c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner)
@@ -107,7 +95,7 @@ def test_columnes(migrator_db):
     assert (c['status'][1], c['status'][2], c['status'][4]) == ('varchar', 'NO', 9)
     assert c['status'][3].startswith("'pending'")
     assert (c['rights_confirmed_at'][1], c['rights_confirmed_at'][2]) == ('timestamptz', 'NO')
-    assert c['rights_confirmed_at'][3] is None                       # l'app l'envia (instant en què es declaren els drets)
+    assert c['rights_confirmed_at'][3] is None
     assert (c['created_at'][1], c['created_at'][2]) == ('timestamptz', 'NO') and c['created_at'][3].startswith('now()')
     assert (c['expire_at'][1], c['expire_at'][2]) == ('timestamptz', 'NO')
     assert "interval '1 day'" in c['expire_at'][3].lower().replace('"', "'") or '1 day' in c['expire_at'][3]
@@ -122,8 +110,6 @@ def test_pk_uuid_a_id(migrator_db):
           FROM pg_constraint c WHERE c.contype = 'p' AND c.conrelid = %s::regclass""", [TABLE])
     assert row == (['id'],)
 
-
-# ---------- CHECK i UNIQUE ----------
 
 @pytest.mark.parametrize('name,needles', [
     ('upload_intents_target_ck', ['target', 'refuge', 'experience', 'avatar']),
@@ -152,8 +138,6 @@ def test_unique_quarantine_key(migrator_db):
         any(u and c == 'quarantine_key' for u, c, _ in idx.values())
 
 
-# ---------- FK ----------
-
 @pytest.mark.parametrize('column,target', [('user_uid', 'users.users'), ('refuge_id', 'refuges.refuges'),
                                            ('experience_id', 'activity.experiences')])
 def test_fk_real_cascade_diferible_amb_el_nom_del_disseny(migrator_db, column, target):
@@ -168,13 +152,11 @@ def test_nomes_hi_ha_les_tres_fk_del_disseny(migrator_db):
     assert len(_fks(migrator_db)) == 3
 
 
-# ---------- índexs ----------
-
 def test_indexs(migrator_db):
     idx = _indexes(migrator_db)
     cols = {c: p for _, c, p in idx.values()}
-    assert 'expire_at' in cols, idx                                  # purga: DELETE … WHERE expire_at < now()
-    assert 'user_uid, created_at DESC' in cols, idx                  # intents de l'usuari + FK
+    assert 'expire_at' in cols, idx
+    assert 'user_uid, created_at DESC' in cols, idx
     assert 'refuge_id' in cols and 'refuge_id IS NOT NULL' in cols['refuge_id'], idx
     assert 'experience_id' in cols and 'experience_id IS NOT NULL' in cols['experience_id'], idx
 
@@ -186,8 +168,6 @@ def test_cap_index_like_de_django(migrator_db):
     assert fetch_one(migrator_db, "SELECT count(*) FROM pg_tables WHERE schemaname = 'moderation' "
                                   "AND tablename = 'upload_intents'") == (1,)
 
-
-# ---------- RLS i grants ----------
 
 def test_politiques_rls_noms_i_ordres(migrator_db):
     rows = fetch_all(migrator_db, "SELECT policyname, cmd, roles::text FROM pg_policies "

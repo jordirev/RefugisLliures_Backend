@@ -1,16 +1,3 @@
-"""
-Model de `proposals` (schema `proposals`), docs/design/postgres-schema.md §2.18, §6.3.
-
-- La PK és un `uuid` v7 generat per la BD (`DEFAULT uuidv7()`); `created_at` és el `now()` de la transacció
-  (`TransactionNow`).
-- Les FK són `DO_NOTHING` + `db_constraint=False`: la restricció real (`ON DELETE SET NULL`) la crea la migració per
-  `RunSQL`. Una proposta sobreviu a l'esborrat del refugi i dels usuaris (historial); el seu `comment` es posa a `NULL`
-  en esborrar el creador (decisió del PO, RGPD; `apps.accounts.services.delete_user`).
-- `payload` i `refuge_snapshot` són `jsonb`: el payload només porta els camps enviats («absent» i `null` són coses
-  diferents en un `update`) i la foto és una còpia històrica immutable del refugi en forma d'API.
-- Els `CHECK` simples són a `Meta.constraints`; els que usen operadors de `jsonb` (`-`, `?`, `?&`) i la mida
-  (`pg_column_size`) només els sap crear la migració per `RunSQL`.
-"""
 from django.db import models
 from django.db.models import Q
 from django.db.models.lookups import LessThanOrEqual
@@ -36,13 +23,10 @@ class Status(models.TextChoices):
 
 
 def _max_length(field, limit):
-    """`field IS NULL OR char_length(field) <= limit` (mateixa regla al DDL i al serializer)."""
     return Q(**{f'{field}__isnull': True}) | Q(LessThanOrEqual(char_length(field), limit))
 
 
 class RefugeProposal(models.Model):
-    """`proposals.refuge_proposals`: proposta de crear, canviar o esborrar un refugi; la revisa un admin."""
-
     id = models.UUIDField(primary_key=True, db_default=UUIDV7, editable=False)
     refuge = models.ForeignKey(
         Refuge, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
@@ -71,15 +55,13 @@ class RefugeProposal(models.Model):
                                    name='refuge_proposals_comment_ck'),
             models.CheckConstraint(condition=_max_length('rejection_reason', REASON_MAX_LENGTH),
                                    name='refuge_proposals_reason_ck'),
-            # Els altres 5 `CHECK` (forma per acció, `refuge_id`, revisió, claus del payload, `coord` i mida) són de
-            # la migració (`RunSQL`): usen operadors de `jsonb` que l'ORM no expressa.
         ]
         indexes = [
             models.Index(fields=['-created_at', '-id'], name='proposals_pending_idx',
-                         condition=Q(status='pending')),                                  # cua de l'admin
+                         condition=Q(status='pending')),
             models.Index(fields=['status', '-created_at', '-id'], name='proposals_status_idx'),
-            models.Index(fields=['creator', '-created_at', '-id'], name='proposals_creator_idx'),   # les meves + FK
-            models.Index(fields=['refuge', 'status'], name='proposals_refuge_idx'),        # pendents d'un refugi + FK
+            models.Index(fields=['creator', '-created_at', '-id'], name='proposals_creator_idx'),
+            models.Index(fields=['refuge', 'status'], name='proposals_refuge_idx'),
             models.Index(fields=['reviewer'], name='proposals_reviewer_idx', condition=Q(reviewer__isnull=False)),
         ]
 
