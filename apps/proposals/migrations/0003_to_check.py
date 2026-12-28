@@ -21,7 +21,7 @@ def _rules(review, insert):
 
 class Migration(migrations.Migration):
 
-    dependencies = [('proposals', '0001_initial')]
+    dependencies = [('proposals', '0002_creator_delete')]
 
     operations = [
         migrations.RemoveConstraint(model_name='refugeproposal', name='refuge_proposals_status_ck'),

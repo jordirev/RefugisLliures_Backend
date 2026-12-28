@@ -10,8 +10,8 @@ from django.utils import timezone
 from apps.core.rls import rls_context
 from apps.core.tests.concurrency import start_blocked
 from apps.proposals.tests.helpers import (
-    MINE, PROPOSALS, admin_claims, api_get, api_post, approve_url, count_proposals, create_body, make_proposal,
-    make_refuge, make_user, new_payload, new_refuge_id, proposal_row, refuge_state, reject_url, sql, update_body,
+    MINE, PROPOSALS, admin_claims, api_delete, api_get, api_post, approve_url, cancel_url, count_proposals,
+    create_body, detail_url, make_proposal, make_refuge, make_user, new_payload, new_refuge_id, proposal_row, refuge_state, reject_url, sql, update_body,
     user_claims)
 from apps.proposals.tests.integracio.test_concurrency import commit_world  # noqa: F401
 from apps.proposals.tests.integracio.test_duplicates import LAT, LONG, north
@@ -249,6 +249,14 @@ class TestModeracio:
         for url in (approve_url(pid), reject_url(pid)):
             assert api_post(client, url, admin_claims('adm'), {}).status_code == 404
         assert proposal_row(pid)['status'] == 'to_check'
+
+    def test_l_autor_la_pot_cancel_lar_pero_no_eliminar_com_si_fos_revisada(self, client):
+        pid = to_check(client)
+        assert api_post(client, cancel_url(pid), user_claims('u2'), {}).status_code == 404
+        assert api_delete(client, detail_url(pid), user_claims('u1')).status_code == 409
+        assert api_post(client, cancel_url(pid), user_claims('u1'), {}).status_code == 204
+        assert count_proposals() == 0
+        assert confirm(client, pid).status_code == 404
 
 
 class TestNoRevisades:

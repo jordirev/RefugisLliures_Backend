@@ -104,6 +104,20 @@ def reject_job(services, pid, uid='adm2'):
     return job
 
 
+def cancel_job(services, pid):
+    def job():
+        with rls_context(uid='c0'):
+            return services.cancel_proposal(proposal_id=pid, creator_uid='c0')
+    return job
+
+
+def remove_job(services, pid):
+    def job():
+        with rls_context(uid='c0'):
+            return services.remove_proposal(proposal_id=pid, creator_uid='c0')
+    return job
+
+
 def kinds(results):
     return sorted(r[0] if r[0] == 'ok' else type(r[1]).__name__ for r in results)
 
@@ -224,3 +238,52 @@ def test_aprovar_mentre_una_altra_aprovacio_afegeix_un_enllac_conserva_tots_dos(
         assert [url for url, in cur.fetchall()] == ['https://a.test/meu', 'https://a.test/altre']
         cur.execute('SELECT eau, bois FROM refuges.refuge_amenities WHERE refuge_id = %s', [rid])
         assert cur.fetchone() == (True, True)
+
+
+@pytest.mark.parametrize('review', [approve_job, reject_job])
+def test_cancel_lar_i_revisar_a_la_vegada_nomes_en_prospera_un(commit_world, services, django_db_blocker, review):
+    pid = commit_world.proposal()
+    results = run_parallel(django_db_blocker, [cancel_job(services, pid), review(services, pid)])
+    if commit_world.row(pid) is None:
+        assert results[0][0] == 'ok' and kinds(results[1:]) == ['ProposalNotFound'], results
+        assert commit_world.count() == 0
+    else:
+        assert kinds(results[:1]) == ['ProposalAlreadyReviewed'] and results[1][0] == 'ok', results
+        assert commit_world.row(pid)[0] in ('approved', 'rejected')
+
+
+def test_cancel_lar_espera_la_revisio_en_curs_i_no_la_desfa(commit_world, migrator_db, services):
+    pid = commit_world.proposal()
+    with transaction.atomic(using='migrator'):
+        with migrator_db.cursor() as cur:
+            cur.execute("UPDATE proposals.refuge_proposals SET status = 'rejected', reviewed_at = now() WHERE id = %s", [pid])
+        locktype, finish = start_blocked(migrator_db, cancel_job(services, pid))
+    assert locktype is not None
+    assert type(finish()[1]).__name__ == 'ProposalAlreadyReviewed'
+    assert commit_world.row(pid)[0] == 'rejected'
+
+
+def test_aprovar_espera_la_cancel_lacio_en_curs_i_no_crea_el_refugi(commit_world, migrator_db, services):
+    pid = commit_world.proposal()
+    with transaction.atomic(using='migrator'):
+        with migrator_db.cursor() as cur:
+            cur.execute('DELETE FROM proposals.refuge_proposals WHERE id = %s', [pid])
+        locktype, finish = start_blocked(migrator_db, approve_job(services, pid))
+    assert locktype is not None
+    assert type(finish()[1]).__name__ == 'ProposalNotFound'
+    assert commit_world.count() == 0
+
+
+def test_dues_cancel_lacions_a_la_vegada(commit_world, services, django_db_blocker):
+    pid = commit_world.proposal()
+    results = run_parallel(django_db_blocker, [cancel_job(services, pid), cancel_job(services, pid)])
+    assert kinds(results) == ['ProposalNotFound', 'ok'], results
+    assert commit_world.row(pid) is None
+
+
+def test_dues_eliminacions_a_la_vegada(commit_world, services, django_db_blocker):
+    pid = commit_world.proposal()
+    reject_job(services, pid)()
+    results = run_parallel(django_db_blocker, [remove_job(services, pid), remove_job(services, pid)])
+    assert kinds(results) == ['ProposalNotFound', 'ok'], results
+    assert commit_world.row(pid)[0] == 'rejected'

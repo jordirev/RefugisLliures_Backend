@@ -11,6 +11,7 @@ UNKNOWN = '00000000-0000-7000-8000-000000000000'
 URL, MINE = '/refuges-proposals/', '/my-refuges-proposals/'
 AMENITIES = ('manque_un_mur', 'cheminee', 'poele', 'couvertures', 'latrines', 'bois', 'eau', 'matelas', 'couchage',
              'bas_flancs', 'lits', 'mezzanine_etage')
+NOT_FOUND = {'error': 'Proposal not found', 'code': 'proposal_not_found'}
 DUPLICATES = 'Hi ha refugis a menys de 500 m amb un nom semblant. Comprova que no sigui el mateix.'
 LINK_USED = 'A link of the proposal already belongs to another refuge'
 
@@ -224,6 +225,47 @@ def test_esborrar_un_refugi_s_emporta_tot_el_que_en_penja(make_user, author, adm
     assert (response.status_code, response.json()) == (400, {'error': 'Refuge does not exists'})
 
 
+def test_cancel_lar_una_de_pendent_de_cada_tipus(author, make_user, admin, anonymous, shared_refuge):
+    before, other = detail(anonymous, shared_refuge), make_user()
+    for proposal in (propose(author, 'create', payload=new_payload()),
+                     propose(author, 'update', refuge_id=shared_refuge, payload={'places': 9}),
+                     propose(author, 'delete', refuge_id=shared_refuge)):
+        url = f"{URL}{proposal['id']}/"
+        for stranger in (other, admin):
+            for response in (stranger.post(f'{url}cancel/'), stranger.delete(url)):
+                assert (response.status_code, response.json()) == (404, NOT_FOUND)
+        response = author.delete(url)
+        assert (response.status_code, response.json()['code']) == (409, 'proposal_pending')
+        assert mine(author)[proposal['id']] == proposal
+
+        response = author.post(f'{url}cancel/')
+        assert (response.status_code, response.content) == (204, b'')
+        assert proposal['id'] not in mine(author)
+        assert author.post(f'{url}cancel/').status_code == 404
+        for verdict in ('approve', 'reject'):
+            response = review(admin, proposal, verdict)
+            assert (response.status_code, response.json()) == (404, NOT_FOUND)
+    assert detail(anonymous, shared_refuge) == before
+
+
+def test_eliminar_una_de_revisada_la_treu_de_la_llista_i_no_desfa_res(author, admin, anonymous, make_refuge):
+    refuge = make_refuge()
+    approved, rejected = (propose(author, 'update', refuge_id=refuge, payload={'places': places}, comment='Meu')
+                          for places in (31, 32))
+    approve(admin, approved)
+    assert review(admin, rejected, 'reject', {'reason': 'No es pot comprovar.'}).status_code == 200
+    for proposal in (approved, rejected):
+        url = f"{URL}{proposal['id']}/"
+        assert author.post(f'{url}cancel/').status_code == 409
+        response = author.delete(url)
+        assert (response.status_code, response.content) == (204, b'')
+        assert author.delete(url).status_code == 404
+        assert proposal['id'] not in mine(author)
+        kept = of_refuge(admin, refuge)[proposal['id']]
+        assert (kept['creator_uid'], kept['comment'], kept['payload']) == ('unknown', None, proposal['payload'])
+    assert detail(anonymous, refuge)['places'] == 31
+
+
 def test_possibles_duplicats(author, anonymous, make_refuge):
     refuge = make_refuge()
     existing = detail(anonymous, refuge)
@@ -366,7 +408,7 @@ def test_refugi_o_proposta_inexistents(author, admin):
     for proposal in (UNKNOWN, 'no-es-un-uuid', '%00'):
         for verdict in ('approve', 'reject'):
             response = review(admin, {'id': proposal}, verdict)
-            assert (response.status_code, response.json()) == (404, {'error': 'Proposal not found'})
+            assert (response.status_code, response.json()) == (404, NOT_FOUND)
     assert admin.get(f'{URL}{UNKNOWN}/approve/').status_code == 405
 
 
@@ -374,7 +416,8 @@ def test_permisos(author, admin, anonymous, seeded, login, shared_refuge):
     proposal = propose(author, 'update', refuge_id=shared_refuge, payload={'places': 3})
     body = {'action': 'update', 'refuge_id': shared_refuge, 'payload': {'places': 4}}
     for response in (anonymous.get(URL), anonymous.get(MINE), anonymous.post(URL, body),
-                     review(anonymous, proposal, 'approve'), review(anonymous, proposal, 'reject')):
+                     review(anonymous, proposal, 'approve'), review(anonymous, proposal, 'reject'),
+                     anonymous.post(f"{URL}{proposal['id']}/cancel/"), anonymous.delete(f"{URL}{proposal['id']}/")):
         assert response.status_code == 401
     stranger = login(seed_uid('sense-perfil'))
     for response in (stranger.get(URL), stranger.get(MINE), stranger.post(URL, body),

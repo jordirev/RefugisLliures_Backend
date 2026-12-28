@@ -125,10 +125,18 @@ def test_el_creador_no_pot_aprovar_la_seva_proposta(world):
 
 
 @pytest.mark.parametrize('ctx', ALL_CTX)
-def test_cap_delete_ni_per_a_admin_ni_sistema(world, ctx):
-    pid = make_proposal(creator='u1')
-    _denied(lambda: _run(ctx, 'DELETE FROM proposals.refuge_proposals WHERE id = %s', [pid]))
-    assert proposal_row(pid) is not None
+@pytest.mark.parametrize('status', ['pending', 'approved', 'rejected'])
+def test_delete_nomes_el_creador_i_mentre_ningu_l_ha_revisada(world, ctx, status):
+    pid = make_proposal(creator='u1', status=status)
+    allowed = ctx == 'own' and status == 'pending'
+    assert _run(ctx, 'DELETE FROM proposals.refuge_proposals WHERE id = %s', [pid]) == int(allowed)
+    assert (proposal_row(pid) is None) == allowed
+
+
+def test_delete_d_una_proposta_sense_creador_no_es_de_ningu(world):
+    pid = make_proposal(creator=None)
+    for ctx in ALL_CTX:
+        assert _run(ctx, 'DELETE FROM proposals.refuge_proposals WHERE id = %s', [pid]) == 0
 
 
 @pytest.mark.parametrize('ctx', ALL_CTX)

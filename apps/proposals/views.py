@@ -22,7 +22,7 @@ from apps.core.swagger.examples import (
     EXAMPLE_REFUGE_PROPOSAL_RESPONSE,
     EXAMPLE_REFUGE_PROPOSALS_LIST,
 )
-from apps.core.errors import not_found, server_error
+from apps.core.errors import server_error
 from apps.idempotency.decorators import IDEMPOTENCY_KEY_PARAM, idempotent
 from apps.refuges.translations import request_language
 
@@ -38,6 +38,8 @@ ERR_CREATE = 'Error de base de dades en crear la proposta'
 ERR_CONFIRM = 'Error de base de dades en confirmar la proposta'
 ERR_APPROVE = 'Error de base de dades en aprovar la proposta'
 ERR_REJECT = 'Error de base de dades en rebutjar la proposta'
+ERR_CANCEL = 'Error de base de dades en cancel·lar la proposta'
+ERR_REMOVE = 'Error de base de dades en eliminar la proposta'
 ERR_R2_DELETE = 'Error en esborrar els fitxers del refugi a R2'
 
 READ_PERMISSIONS = [IsAuthenticated, HasProfile]
@@ -59,7 +61,8 @@ def _status_filter(request):
 
 def _review_error(exc):
     if isinstance(exc, services.ProposalNotFound):
-        return not_found('Proposal not found')
+        return Response({'error': 'Proposal not found', 'code': 'proposal_not_found'},
+                        status=status.HTTP_404_NOT_FOUND)
     if isinstance(exc, services.ProposalAlreadyReviewed):
         return Response({'error': f'Proposal is already {exc.status}'}, status=status.HTTP_409_CONFLICT)
     return None
@@ -86,6 +89,10 @@ ERROR_409_POSSIBLE_DUPLICATES = openapi.Response(
 ERROR_409_APPROVE = openapi.Response(
     description='La proposta ja ha estat revisada, o un enllaç del payload ja pertany a un altre refugi (cap canvi)',
     examples={'application/json': {'error': 'Proposal is already approved'}})
+
+ERROR_409_PROPOSAL_PENDING = openapi.Response(
+    description='La proposta encara no està revisada',
+    examples={'application/json': {'error': 'Proposal is still pending', 'code': 'proposal_pending'}})
 
 _status_param = openapi.Parameter('status', openapi.IN_QUERY, description='Filtre per estat de la proposta',
                                   type=openapi.TYPE_STRING, enum=Status.values, required=False)
@@ -208,6 +215,53 @@ class ProposalConfirmAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_CONFIRM, exc, logger=logger)
         return Response(ProposalSerializer(proposal).data)
+
+
+class ProposalDetailAPIView(APIView):
+    permission_classes = READ_PERMISSIONS
+
+    @swagger_auto_schema(
+        operation_description=(
+            "Elimina de la llista del creador una proposta ja aprovada o rebutjada: en deixa de constar l'autor i el "
+            "comentari, i es conserva la resta com a registre de la revisió. No desfà el canvi al refugi. 404 si no "
+            "existeix o és d'un altre; 409 `proposal_pending` si encara no està revisada (cal cancel·lar-la)."),
+        responses={204: openapi.Response(description='Proposta eliminada'), 401: ERROR_401_UNAUTHORIZED,
+                   403: ERROR_403_FORBIDDEN, 404: ERROR_404_PROPOSAL_NOT_FOUND, 409: ERROR_409_PROPOSAL_PENDING,
+                   500: ERROR_500_INTERNAL_ERROR},
+        tags=['Refuge Proposals'],
+    )
+    def delete(self, request, proposal_id):
+        try:
+            services.remove_proposal(proposal_id=proposal_id, creator_uid=request.user_uid)
+        except services.ProposalPending as exc:
+            return Response({'error': str(exc), 'code': 'proposal_pending'}, status=status.HTTP_409_CONFLICT)
+        except services.ProposalNotFound as exc:
+            return _review_error(exc)
+        except Exception as exc:
+            return server_error(ERR_REMOVE, exc, logger=logger)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ProposalCancelAPIView(APIView):
+    permission_classes = READ_PERMISSIONS
+
+    @swagger_auto_schema(
+        operation_description=(
+            "Cancel·la una proposta pròpia que encara no està revisada: s'esborra del tot. 404 si no existeix o és "
+            "d'un altre; 409 si ja està aprovada o rebutjada (no canvia res)."),
+        responses={204: openapi.Response(description='Proposta cancel·lada'), 401: ERROR_401_UNAUTHORIZED,
+                   403: ERROR_403_FORBIDDEN, 404: ERROR_404_PROPOSAL_NOT_FOUND,
+                   409: ERROR_409_PROPOSAL_ALREADY_REVIEWED, 500: ERROR_500_INTERNAL_ERROR},
+        tags=['Refuge Proposals'],
+    )
+    def post(self, request, proposal_id):
+        try:
+            services.cancel_proposal(proposal_id=proposal_id, creator_uid=request.user_uid)
+        except (services.ProposalNotFound, services.ProposalAlreadyReviewed) as exc:
+            return _review_error(exc)
+        except Exception as exc:
+            return server_error(ERR_CANCEL, exc, logger=logger)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ProposalApproveAPIView(APIView):

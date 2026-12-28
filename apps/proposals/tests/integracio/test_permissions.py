@@ -5,8 +5,8 @@ from django.urls import get_resolver
 from django.urls.resolvers import URLPattern, URLResolver
 
 from apps.proposals.tests.helpers import (
-    MINE, PROPOSALS, admin_claims, api_get, api_post, approve_url, count_proposals, create_body, make_proposal,
-    make_user, proposal_row, refuge_ids, reject_url, sql, user_claims)
+    MINE, PROPOSALS, admin_claims, api_delete, api_get, api_post, approve_url, cancel_url, count_proposals,
+    create_body, detail_url, make_proposal, make_user, proposal_row, refuge_ids, reject_url, sql, user_claims)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
@@ -18,11 +18,16 @@ ENDPOINTS = [
     ('get', MINE, None),
     ('post', approve_url(SOME), None),
     ('post', reject_url(SOME), {}),
+    ('post', cancel_url(SOME), None),
+    ('delete', detail_url(SOME), None),
 ]
-ADMIN_ONLY = [e for e in ENDPOINTS if e[1] != MINE and not (e[0] == 'post' and e[1] == PROPOSALS)]
+OWN = {MINE, cancel_url(SOME), detail_url(SOME)}
+ADMIN_ONLY = [e for e in ENDPOINTS if e[1] not in OWN and not (e[0] == 'post' and e[1] == PROPOSALS)]
 
 
 def call(client, method, path, claims, body=None):
+    if method == 'delete':
+        return api_delete(client, path, claims)
     return api_get(client, path, claims) if method == 'get' else api_post(client, path, claims, body)
 
 
@@ -104,18 +109,15 @@ def _walk(patterns, prefix=''):
             yield prefix + str(p.pattern), p
 
 
-def test_les_cinc_rutes_viuen_a_apps_proposals_i_son_les_d_avui():
+def test_les_rutes_viuen_a_apps_proposals():
     routes = {}
     for route, pattern in _walk(get_resolver().url_patterns):
         if route.startswith('api/refuges-proposals/') or route.startswith('api/my-refuges-proposals/'):
             cls = getattr(pattern.callback, 'cls', None) or getattr(pattern.callback, 'view_class', None)
             routes[route] = cls
-    assert set(routes) == {'api/refuges-proposals/', 'api/my-refuges-proposals/',
-                           'api/refuges-proposals/<str:id>/approve/', 'api/refuges-proposals/<str:id>/reject/'} or \
-        set(routes) == {'api/refuges-proposals/', 'api/my-refuges-proposals/',
-                        'api/refuges-proposals/<str:proposal_id>/confirm/',
-                        'api/refuges-proposals/<str:proposal_id>/approve/',
-                        'api/refuges-proposals/<str:proposal_id>/reject/'}, routes
+    one = 'api/refuges-proposals/<str:proposal_id>/'
+    assert set(routes) == {'api/refuges-proposals/', 'api/my-refuges-proposals/', one, f'{one}approve/',
+                           f'{one}reject/', f'{one}cancel/', f'{one}confirm/'}, routes
     for route, cls in routes.items():
         assert cls.__module__ == 'apps.proposals.views', (route, cls)
 
