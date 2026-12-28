@@ -36,6 +36,14 @@ def reject_url(proposal_id):
     return f'{PROPOSALS}{proposal_id}/reject/'
 
 
+def cancel_url(proposal_id):
+    return f'{PROPOSALS}{proposal_id}/cancel/'
+
+
+def detail_url(proposal_id):
+    return f'{PROPOSALS}{proposal_id}/'
+
+
 def new_payload(**over):
     payload = {'name': 'Refugi Nou', 'coord': {'long': 1.234, 'lat': 42.567}, 'altitude': 1800, 'places': 15,
                'type': 'non gardé', 'info_comp': {'cheminee': 1, 'eau': 1, 'lits': 1}}

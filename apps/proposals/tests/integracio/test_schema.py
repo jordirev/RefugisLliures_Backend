@@ -161,13 +161,13 @@ def test_politiques_rls_de_la_taula(migrator_db):
     rows = fetch_all(migrator_db, "SELECT policyname, cmd, roles::text FROM pg_policies "
                                   "WHERE schemaname = 'proposals' AND tablename = 'refuge_proposals'")
     assert {(r[0], r[1]) for r in rows} == {('proposals_select', 'SELECT'), ('proposals_insert', 'INSERT'),
-                                            ('proposals_update', 'UPDATE')}
+                                            ('proposals_update', 'UPDATE'), ('proposals_delete', 'DELETE')}
     assert all('app' in r[2] for r in rows)
 
 
-def test_grants_d_app_select_insert_update(app_db):
+def test_grants_d_app(app_db):
     got = {p for p in PRIVS if fetch_one(app_db, f"SELECT has_table_privilege('app', %s, '{p}')", [TABLE])[0]}
-    assert got == {'SELECT', 'INSERT', 'UPDATE'}
+    assert got == {'SELECT', 'INSERT', 'UPDATE', 'DELETE'}
 
 
 @pytest.mark.parametrize('table', CATALOG)

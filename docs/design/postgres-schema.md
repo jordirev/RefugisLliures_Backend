@@ -969,9 +969,10 @@ CREATE POLICY proposals_insert ON proposals.refuge_proposals FOR INSERT TO app
   WITH CHECK ((creator_uid = {U} AND status = 'pending') OR {SYS});
 CREATE POLICY proposals_update ON proposals.refuge_proposals FOR UPDATE TO app     -- aprovar/rebutjar (+ rebuig automàtic)
   USING ({ADM} OR {SYS}) WITH CHECK ({ADM} OR {SYS});
--- sense DELETE: l'historial de propostes no s'esborra
+CREATE POLICY proposals_delete ON proposals.refuge_proposals FOR DELETE TO app     -- cancel·lar la pròpia (0002)
+  USING (creator_uid = {U} AND status NOT IN ('approved', 'rejected'));
 ```
-Grants: `SELECT, INSERT, UPDATE`.
+Grants: `SELECT, INSERT, UPDATE, DELETE`. Una proposta revisada no s'esborra mai.
 
 > **Chunk 8 (implementat)** a `apps/proposals/migrations/0001_initial.py` i `apps/proposals/services.py`. Fidel al disseny, amb aquests detalls: l'escriptura del catàleg (`INSERT/UPDATE/DELETE` a `refuges`, `refuge_amenities` i `refuge_links`, amb polítiques `{ADM} OR {SYS}`) és a la mateixa migració; el payload es desa amb només les claus enviades i els tipus coercits (M9); `comment` ≤ 4000 i `rejection_reason` ≤ 2000 (`CHECK`); duplicats en crear = 409 `possible_duplicates` a ≤ 500 m **i** nom semblant (`ST_DWithin` a 501 m + `ST_Distance ≤ 500`, màxim 20 candidats); l'esborrat d'usuari anul·la el `comment` (desviació de §8, RGPD, PO 28/10); aprovar un `delete` llegeix les claus d'R2 amb `system_context()`, fa un sol `DELETE` i esborra d'R2 dins la transacció (les miniatures, després del `COMMIT`). Errors de domini: `ProposalNotFound` (404), `ProposalAlreadyReviewed` i `LinkAlreadyUsed` (409), `RefugeNotFound` (400), `PossibleDuplicates` (409), `MediaStorageError` (500).
 
