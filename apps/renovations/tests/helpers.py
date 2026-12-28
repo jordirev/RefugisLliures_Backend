@@ -8,6 +8,7 @@ from apps.accounts.tests.helpers import (  # noqa: F401  (re-exportats)
 from apps.accounts.tests.helpers import make_user as _make_user
 
 RENOVATIONS = '/api/renovations/'
+FINISHED = f'{RENOVATIONS}finished/'
 LINK = 'https://chat.whatsapp.com/abc123'
 
 BASE_KEYS = {'id', 'creator_uid', 'refuge_id', 'ini_date', 'fin_date', 'description', 'materials_needed',

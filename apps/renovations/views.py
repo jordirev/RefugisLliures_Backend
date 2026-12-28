@@ -52,6 +52,7 @@ MSG_NOT_ALLOWED = 'No tens permís per eliminar aquest participant'
 MSG_NOT_PARTICIPANT = "L'usuari no és participant d'aquesta reforma"
 
 ERR_LIST = 'Error de base de dades en obtenir les reformes'
+ERR_FINISHED = 'Error de base de dades en obtenir les reformes acabades'
 ERR_REFUGE_LIST = 'Error de base de dades en obtenir les reformes del refugi'
 ERR_DETAIL = 'Error de base de dades en obtenir la reforma'
 ERR_CREATE = 'Error de base de dades en crear la reforma'
@@ -122,6 +123,24 @@ class RenovationListAPIView(ContentWritePermissionsMixin, APIView):
         except Exception as exc:
             return server_error(ERR_CREATE, exc, logger=logger)
         return _json(renovation, status.HTTP_201_CREATED)
+
+
+class FinishedRenovationsAPIView(APIView):
+    permission_classes = [IsAuthenticated, HasProfile]
+
+    @swagger_auto_schema(
+        tags=TAGS,
+        operation_description="Obté les reformes acabades que l'usuari autenticat va organitzar o a les quals es va "
+                              'apuntar, de la més recent a la més antiga.',
+        responses={200: openapi.Response('Llista de reformes', RenovationSerializer(many=True),
+                                         examples={'application/json': EXAMPLE_RENOVATIONS_LIST}),
+                   401: ERROR_401_UNAUTHORIZED, 500: ERROR_500_INTERNAL_ERROR})
+    def get(self, request):
+        try:
+            renovations = selectors.list_finished_renovations(request.user_uid)
+            return Response(RenovationSerializer(renovations, many=True).data)
+        except Exception as exc:
+            return server_error(ERR_FINISHED, exc, logger=logger)
 
 
 class RenovationAPIView(ContentWritePermissionsMixin, APIView):
