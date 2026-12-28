@@ -895,7 +895,7 @@ Grants: `SELECT, INSERT, DELETE`.
 | `id` | `uuid` | NO | `uuidv7()` (BD) | PK |
 | `refuge_id` | `uuid` | SÍ | — | FK → `refuges.refuges` **`SET NULL`** (decisió del PLAN). `NULL` en `create` pendent; s'omple en aprovar (`UPDATE … SET refuge_id = <nou>`); torna a `NULL` si el refugi s'esborra |
 | `action` | `varchar(6)` | NO | — | `create`/`update`/`delete` |
-| `status` | `varchar(8)` | NO | `'pending'` | `pending`/`approved`/`rejected` |
+| `status` | `varchar(8)` | NO | `'pending'` | `to_check` (només `create`)/`pending`/`approved`/`rejected` |
 | `payload` | `jsonb` → `JSONField` | SÍ | — | camps del refugi tal com els valida `RefugeProposalPayloadSerializer` (`info_comp` en 0/1). **`jsonb` i no una taula de «refugi temporal»** (decisió del PO): en un `update` el frontend envia **només els camps canviats** i `null` vol dir «buida'l» (`RefugeForm.buildPayload`); el `jsonb` distingeix «absent» de `null` sense cap màscara addicional |
 | `refuge_snapshot` | `jsonb` | SÍ | — | còpia del refugi en forma d'API (sense `visitors` ni mitjans) en crear `update`/`delete`; és una foto històrica immutable (`jsonb` per decisió del PO: una taula tipada hauria de seguir cada canvi de `refuges`) |
 | `comment` | `text` | SÍ | — | `CHECK (char_length(comment) <= 4000)` (**afegir `max_length=4000` al serializer**) |
@@ -909,7 +909,7 @@ Grants: `SELECT, INSERT, DELETE`.
 ```sql
 ALTER TABLE proposals.refuge_proposals
   ADD CONSTRAINT refuge_proposals_action_ck CHECK (action IN ('create','update','delete')),
-  ADD CONSTRAINT refuge_proposals_status_ck CHECK (status IN ('pending','approved','rejected')),
+  ADD CONSTRAINT refuge_proposals_status_ck CHECK (status IN ('to_check','pending','approved','rejected')),
   -- regles de forma per acció (deep-dive refuge-proposals-payload §1)
   ADD CONSTRAINT refuge_proposals_shape_ck CHECK (
         (action = 'create' AND payload IS NOT NULL AND refuge_snapshot IS NULL
@@ -924,7 +924,7 @@ ALTER TABLE proposals.refuge_proposals
      OR (action IN ('update','delete') AND (refuge_id IS NOT NULL OR status <> 'pending'))),
   -- estat de revisió coherent
   ADD CONSTRAINT refuge_proposals_review_ck CHECK (
-        (status = 'pending'  AND reviewer_uid IS NULL AND reviewed_at IS NULL AND rejection_reason IS NULL)
+        (status IN ('pending','to_check') AND (status = 'pending' OR action = 'create') AND reviewer_uid IS NULL AND reviewed_at IS NULL AND rejection_reason IS NULL)
      OR (status = 'approved' AND reviewed_at IS NOT NULL AND rejection_reason IS NULL)
      OR (status = 'rejected' AND reviewed_at IS NOT NULL)),
   -- llista tancada de claus (ALLOWED_REFUGE_FIELDS) i valors estructurals
@@ -966,7 +966,7 @@ ALTER TABLE proposals.refuge_proposals ENABLE ROW LEVEL SECURITY;
 CREATE POLICY proposals_select ON proposals.refuge_proposals FOR SELECT TO app     -- pròpies o admin
   USING (creator_uid = {U} OR {ADM} OR {SYS});
 CREATE POLICY proposals_insert ON proposals.refuge_proposals FOR INSERT TO app
-  WITH CHECK ((creator_uid = {U} AND status = 'pending') OR {SYS});
+  WITH CHECK ((creator_uid = {U} AND status IN ('pending','to_check')) OR {SYS});
 CREATE POLICY proposals_update ON proposals.refuge_proposals FOR UPDATE TO app     -- aprovar/rebutjar (+ rebuig automàtic)
   USING ({ADM} OR {SYS}) WITH CHECK ({ADM} OR {SYS});
 CREATE POLICY proposals_delete ON proposals.refuge_proposals FOR DELETE TO app     -- cancel·lar la pròpia (0002)
@@ -1267,7 +1267,7 @@ Els **catàlegs oberts** (idiomes i tipus de refugi) són **taules amb FK** (§2
 | `MediaStatus` | `refuge_media.status` | `visible`, `hidden_pending_review`, `removed` | `media_metadata.MEDIA_STATUSES` (eliminat; ara només el `CHECK` de la BD) |
 | `MediaType` | `refuge_media.media_type` | `image`, `video` | `MEDIA_TYPE_*` |
 | `ProposalAction` | `refuge_proposals.action` | `create`, `update`, `delete` | `RefugeProposalCreateSerializer` |
-| `ProposalStatus` | `refuge_proposals.status` | `pending`, `approved`, `rejected` | `RefugeProposalController.list_proposals` |
+| `ProposalStatus` | `refuge_proposals.status` | `to_check`, `pending`, `approved`, `rejected` | `RefugeProposalController.list_proposals` |
 | `UploadTarget` | `upload_intents.target` | `refuge`, `experience`, `avatar` | `UPLOAD_TARGETS` |
 | `UploadStatus` | `upload_intents.status` | `pending`, `confirmed`, `failed` | `INTENT_STATUSES` |
 | `UploadFailureReason` | `upload_intents.failure_reason` | `missing_object`, `too_large`, `invalid_type`, `processing_error`, `moderation_blocked` | `FAILURE_REASONS` (menys `retry_later`, que no es desa: l'intent segueix `pending`) |
@@ -2189,7 +2189,7 @@ classDiagram
             timestamptz reviewed_at
             text rejection_reason
             CHECK action in create update delete
-            CHECK status in pending approved rejected
+            CHECK status in to_check pending approved rejected
             CHECK payload and snapshot shape by action
             CHECK payload keys whitelist
             CHECK review state coherent

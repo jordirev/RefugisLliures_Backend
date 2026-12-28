@@ -14,7 +14,7 @@ from apps.core.swagger.error_responses import (
     ERROR_401_UNAUTHORIZED,
     ERROR_403_FORBIDDEN,
     ERROR_404_PROPOSAL_NOT_FOUND,
-    ERROR_409_PROPOSAL_ALREADY_REVIEWED,
+    ERROR_409_PROPOSAL_ALREADY_CONFIRMED, ERROR_409_PROPOSAL_ALREADY_REVIEWED,
     ERROR_422_IDEMPOTENCY_KEY_REUSED,
     ERROR_500_INTERNAL_ERROR,
 )
@@ -195,7 +195,7 @@ class ProposalConfirmAPIView(APIView):
         responses={200: openapi.Response(description='Proposta confirmada', schema=ProposalSerializer,
                                          examples={'application/json': EXAMPLE_REFUGE_PROPOSAL_RESPONSE}),
                    400: ERROR_400_INVALID_PARAMS, 401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN,
-                   404: ERROR_404_PROPOSAL_NOT_FOUND, 409: ERROR_409_PROPOSAL_ALREADY_REVIEWED,
+                   404: ERROR_404_PROPOSAL_NOT_FOUND, 409: ERROR_409_PROPOSAL_ALREADY_CONFIRMED,
                    422: ERROR_422_IDEMPOTENCY_KEY_REUSED, 500: ERROR_500_INTERNAL_ERROR},
         tags=['Refuge Proposals'],
     )

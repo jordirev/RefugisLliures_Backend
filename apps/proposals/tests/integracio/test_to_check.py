@@ -110,6 +110,15 @@ class TestCompletar:
         assert (payload.get('region'), payload.get('departement')) == expected
         assert response['status'] == 'to_check'
 
+    def test_un_vei_just_dins_dels_cinc_quilometres_hi_compta(self, client):
+        sql("UPDATE refuges.refuges SET coord = ST_GeogFromText(%s) WHERE name = 'Veí'",
+            [f"SRID=4326;POINT({LONG} {north(4900)['lat']})"])
+        assert send(client, offline_body()).json()['payload']['region'] == 'Benasque'
+
+    def test_a_nivell_del_mar_l_altitud_es_zero(self, client, get_elevation):
+        get_elevation.return_value = 0
+        assert send(client, offline_body()).json()['payload']['altitude'] == 0
+
     def test_sense_cap_vei_a_cinc_quilometres_el_lloc_queda_buit(self, client):
         sql("UPDATE refuges.refuges SET coord = ST_GeogFromText(%s) WHERE name = 'Veí'",
             [f"SRID=4326;POINT({LONG} {north(5100)['lat']})"])
@@ -221,6 +230,13 @@ class TestConfirmar:
         assert client.post(confirm_url(pid)).status_code == 401
         sql("UPDATE users.users SET is_blocked = true, blocked_reason = 'strikes', blocked_at = now() WHERE uid = 'u1'")
         assert confirm(client, pid).status_code == 403
+
+    def test_sense_edat_confirmada_403(self, client):
+        pid = to_check(client)
+        sql("UPDATE users.users SET age_confirmed_at = NULL, age_threshold = NULL WHERE uid = 'u1'")
+        response = confirm(client, pid)
+        assert (response.status_code, response.json()['code']) == (403, 'age_not_confirmed')
+        assert proposal_row(pid)['status'] == 'to_check'
 
     @pytest.mark.parametrize('body', [
         {'altitude': -1}, {'altitude': 8849}, {'altitude': 'alt'}, {'region': 'x' * 256}, {'region': 3 * ['a']},

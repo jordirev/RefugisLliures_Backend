@@ -6,7 +6,7 @@ Crear un compte, pujar fotos, publicar i moderar només es pot fer des de l'app 
 
 ## Què protegeix [FET]
 Mètode i ruta, a `PROTECTED`:
-- **Crear (`POST`):** compte, intents de pujada i confirmació, dubtes, respostes i rèpliques, experiències, reformes i propostes.
+- **Crear (`POST`):** compte, intents de pujada i confirmació, dubtes, respostes i rèpliques, experiències, reformes, propostes i acceptar-ne una de «per revisar».
 - **Visites:** apuntar-s'hi i canviar-ne el nombre de persones (`POST` i `PATCH`). Desapuntar-se, no.
 - **Moderació:** enviar denúncies, llistar-les i resoldre-les, els avisos de l'usuari, i aprovar o rebutjar propostes.
 

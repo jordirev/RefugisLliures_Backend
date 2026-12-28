@@ -8,6 +8,7 @@ Si la connexió cau quan el servidor ja ha desat l'enviament però la resposta n
 | Ruta (POST) | Vista |
 |---|---|
 | `/api/refuges-proposals/` | `ProposalCollectionAPIView` |
+| `/api/refuges-proposals/{id}/confirm/` | `ProposalConfirmAPIView` |
 | `/api/doubts/` | `DoubtListAPIView` |
 | `/api/doubts/{doubt_id}/answers/` | `AnswerListAPIView` |
 | `/api/doubts/{doubt_id}/answers/{answer_id}/` | `AnswerReplyAPIView` |
