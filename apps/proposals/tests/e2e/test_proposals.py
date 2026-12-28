@@ -248,21 +248,25 @@ def test_cancel_lar_una_de_pendent_de_cada_tipus(author, make_user, admin, anony
     assert detail(anonymous, shared_refuge) == before
 
 
-def test_eliminar_una_de_revisada_la_treu_de_la_llista_i_no_desfa_res(author, admin, anonymous, make_refuge):
+def test_una_de_rebutjada_es_treu_de_la_llista_i_una_d_aprovada_no(author, admin, anonymous, make_refuge):
     refuge = make_refuge()
     approved, rejected = (propose(author, 'update', refuge_id=refuge, payload={'places': places}, comment='Meu')
                           for places in (31, 32))
     approve(admin, approved)
     assert review(admin, rejected, 'reject', {'reason': 'No es pot comprovar.'}).status_code == 200
-    for proposal in (approved, rejected):
-        url = f"{URL}{proposal['id']}/"
-        assert author.post(f'{url}cancel/').status_code == 409
-        response = author.delete(url)
-        assert (response.status_code, response.content) == (204, b'')
-        assert author.delete(url).status_code == 404
-        assert proposal['id'] not in mine(author)
-        kept = of_refuge(admin, refuge)[proposal['id']]
-        assert (kept['creator_uid'], kept['comment'], kept['payload']) == ('unknown', None, proposal['payload'])
+    url, listed = f"{URL}{approved['id']}/", mine(author)[approved['id']]
+    for response in (author.post(f'{url}cancel/'), author.delete(url)):
+        assert (response.status_code, response.json()) == (409, {'error': 'Proposal is already approved'})
+    assert mine(author)[approved['id']] == listed
+
+    url = f"{URL}{rejected['id']}/"
+    assert author.post(f'{url}cancel/').status_code == 409
+    response = author.delete(url)
+    assert (response.status_code, response.content) == (204, b'')
+    assert author.delete(url).status_code == 404
+    assert rejected['id'] not in mine(author)
+    kept = of_refuge(admin, refuge)[rejected['id']]
+    assert (kept['creator_uid'], kept['comment'], kept['payload']) == ('unknown', None, rejected['payload'])
     assert detail(anonymous, refuge)['places'] == 31
 
 

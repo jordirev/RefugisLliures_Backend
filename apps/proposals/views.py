@@ -91,7 +91,7 @@ ERROR_409_APPROVE = openapi.Response(
     examples={'application/json': {'error': 'Proposal is already approved'}})
 
 ERROR_409_PROPOSAL_PENDING = openapi.Response(
-    description='La proposta encara no està revisada',
+    description='La proposta encara no està revisada (`proposal_pending`) o ja està aprovada',
     examples={'application/json': {'error': 'Proposal is still pending', 'code': 'proposal_pending'}})
 
 _status_param = openapi.Parameter('status', openapi.IN_QUERY, description='Filtre per estat de la proposta',
@@ -222,9 +222,9 @@ class ProposalDetailAPIView(APIView):
 
     @swagger_auto_schema(
         operation_description=(
-            "Elimina de la llista del creador una proposta ja aprovada o rebutjada: en deixa de constar l'autor i el "
-            "comentari, i es conserva la resta com a registre de la revisió. No desfà el canvi al refugi. 404 si no "
-            "existeix o és d'un altre; 409 `proposal_pending` si encara no està revisada (cal cancel·lar-la)."),
+            "Elimina de la llista del creador una proposta rebutjada: en deixa de constar l'autor i el "
+            "comentari, i es conserva la resta com a registre de la revisió. 404 si no existeix o és d'un altre; 409 "
+            "`proposal_pending` si encara no està revisada (cal cancel·lar-la), i 409 si està aprovada (no es retira)."),
         responses={204: openapi.Response(description='Proposta eliminada'), 401: ERROR_401_UNAUTHORIZED,
                    403: ERROR_403_FORBIDDEN, 404: ERROR_404_PROPOSAL_NOT_FOUND, 409: ERROR_409_PROPOSAL_PENDING,
                    500: ERROR_500_INTERNAL_ERROR},
@@ -235,7 +235,7 @@ class ProposalDetailAPIView(APIView):
             services.remove_proposal(proposal_id=proposal_id, creator_uid=request.user_uid)
         except services.ProposalPending as exc:
             return Response({'error': str(exc), 'code': 'proposal_pending'}, status=status.HTTP_409_CONFLICT)
-        except services.ProposalNotFound as exc:
+        except (services.ProposalNotFound, services.ProposalAlreadyReviewed) as exc:
             return _review_error(exc)
         except Exception as exc:
             return server_error(ERR_REMOVE, exc, logger=logger)
