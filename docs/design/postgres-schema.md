@@ -1726,7 +1726,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBL
 | `activity.renovation_participants` | ✔ | ✔ | — | ✔ | |
 | `activity.renovation_expelled` | ✔ | ✔ | — | — | SELECT per fila: l'expulsat només la seva; el creador, les de la seva reforma; l'admin, totes |
 | `activity.doubts`, `activity.answers` | ✔ | ✔ | — | ✔ | |
-| `proposals.refuge_proposals` | ✔ | ✔ | ✔ | — | |
+| `proposals.refuge_proposals` | ✔ | ✔ | ✔ | ✔ | DELETE només la pròpia sense revisar (`proposals.0002`) |
 | `moderation.upload_intents`, `moderation.media_reports` | ✔ | ✔ | ✔ | ✔ | |
 | `moderation.moderation_notices` | ✔ | ✔ | — | ✔ | |
 | `moderation.moderation_hash_blocklist` | — | — | — | — | només `EXECUTE moderation.fn_hash_match(...)` |

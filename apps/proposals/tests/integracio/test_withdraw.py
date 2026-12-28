@@ -70,11 +70,10 @@ def test_cancel_lar_una_de_revisada_409_i_no_canvia_res(client, world, status):
     assert proposal_row(pid) == before
 
 
-@pytest.mark.parametrize('status', ['approved', 'rejected'])
 @pytest.mark.parametrize('action', ['create', 'update', 'delete'])
-def test_eliminar_una_de_revisada_la_desvincula_i_en_conserva_el_registre(client, refuge, action, status):
-    pid = make_proposal(action, refuge=None if action == 'create' else refuge, status=status, comment='Meu',
-                        rejection_reason='No' if status == 'rejected' else None)
+def test_eliminar_una_de_rebutjada_la_desvincula_i_en_conserva_el_registre(client, refuge, action):
+    pid = make_proposal(action, refuge=None if action == 'create' else refuge, status='rejected', comment='Meu',
+                        rejection_reason='No')
     before, state = proposal_row(pid), refuge_state(refuge.pk)
     r = remove(client, pid)
     assert (r.status_code, r.content) == (204, b'')
@@ -84,11 +83,13 @@ def test_eliminar_una_de_revisada_la_desvincula_i_en_conserva_el_registre(client
     assert_not_found(remove(client, pid))
 
 
-def test_eliminar_una_d_aprovada_no_desfa_el_canvi_al_refugi(client, refuge):
-    pid = api_post(client, PROPOSALS, user_claims('u1'), update_body(refuge, {'places': 45})).json()['id']
-    assert api_post(client, approve_url(pid), admin_claims('adm')).status_code == 200
-    assert remove(client, pid).status_code == 204
-    assert refuge_state(refuge.pk)['places'] == 45
+@pytest.mark.parametrize('action', ['create', 'update', 'delete'])
+def test_eliminar_una_d_aprovada_409_i_no_canvia_res(client, refuge, action):
+    pid = make_proposal(action, refuge=None if action == 'create' else refuge, status='approved', comment='Meu')
+    before = proposal_row(pid)
+    r = remove(client, pid)
+    assert (r.status_code, r.json()) == (409, {'error': 'Proposal is already approved'})
+    assert proposal_row(pid) == before and mine(client) == [pid]
 
 
 def test_eliminar_una_de_pendent_409_i_no_canvia_res(client, world):
@@ -143,8 +144,22 @@ def test_la_retirada_surt_de_la_copia_de_les_dades(client, world):
     assert pid not in exported()
 
 
+@pytest.mark.parametrize('act', [cancel, remove])
+def test_reenviar_una_de_retirada_en_crea_una_de_nova(client, world, act):
+    def send(comment):
+        return api_post(client, PROPOSALS, user_claims('u1'), create_body(comment), HTTP_IDEMPOTENCY_KEY=comment)
+    first, other = send('Meu').json()['id'], send('Altra').json()['id']
+    if act is remove:
+        api_post(client, reject_url(first), admin_claims('adm'))
+    assert act(client, first).status_code == 204
+    again = send('Meu')
+    assert send('Altra').json()['id'] == other
+    assert again.status_code == 201 and again.json()['id'] != first
+    assert sorted(mine(client)) == sorted([again.json()['id'], other])
+
+
 def test_retirar_no_avisa_ningu(client, world):
-    pending, reviewed = make_proposal(), make_proposal(status='approved', minutes=1)
+    pending, reviewed = make_proposal(), make_proposal(status='rejected', minutes=1)
     with patch('apps.proposals.services.notify') as notify:
         cancel(client, pending)
         remove(client, reviewed)

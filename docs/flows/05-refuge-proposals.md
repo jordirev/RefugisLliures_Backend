@@ -86,9 +86,9 @@ sequenceDiagram
    - L'escriptura del catàleg la fa el rol `app` amb la RLS `{ADM} OR {SYS}` de `refuges`, `refuge_amenities` i `refuge_links` (migració `proposals.0001`).
 5. **Rebutjar** — `services.reject_proposal`: mateix bloqueig; sense motiu `rejection_reason` queda NULL.
 6. **Cancel·lar** (sense revisar) — `services.cancel_proposal`: bloqueja la fila `FOR UPDATE` i l'esborra de debò; ningú no l'havia revisada i no porta fitxers. Si un admin la revisa alhora, guanya qui bloqueja primer: 409 per a l'autor o 404 per a l'admin.
-7. **Eliminar de la llista** (aprovada o rebutjada) — `services.remove_proposal`: no esborra la fila, la **desvincula** (`creator_uid` i `comment` a NULL, igual que en eliminar el compte), així es conserva el registre de què es va canviar i qui ho va revisar. No desfà el canvi al refugi.
+7. **Eliminar de la llista** (només rebutjada) — `services.remove_proposal`: no esborra la fila, la **desvincula** (`creator_uid` i `comment` a NULL, igual que en eliminar el compte), així es conserva el registre de què es va proposar i qui ho va revisar. Una d'aprovada no es pot cancel·lar ni eliminar (decisió del PO): 409.
 
-Cancel·lar i eliminar no demanen `IsNotBlocked` ni `IsAgeConfirmed` (tothom pot retirar les seves dades) ni avisen ningú. Són dues rutes perquè una cancel·lació que arriba tard no es confongui amb una eliminació.
+Cancel·lar i eliminar no demanen `IsNotBlocked` ni `IsAgeConfirmed` (tothom pot retirar les seves propostes) ni avisen ningú. Són dues rutes perquè una cancel·lació que arriba tard no es confongui amb una eliminació.
 
 Aprovar o rebutjar envia una notificació a qui ha fet la proposta ([flux 16](16-push-notifications.md)).
 
@@ -101,7 +101,7 @@ Aprovar o rebutjar envia una notificació a qui ha fet la proposta ([flux 16](16
 | Sense perfil / bloquejat / edat no confirmada / no admin | 403 | `profile_required` / `user_blocked` / `age_not_confirmed` / el 403 d'`IsFirebaseAdmin` |
 | Proposta inexistent (o ID no UUID); cancel·lar o eliminar la d'un altre | 404 | `{"error":"Proposal not found","code":"proposal_not_found"}` |
 | Eliminar una proposta sense revisar | 409 | `{"error":"Proposal is still pending","code":"proposal_pending"}` |
-| Proposta ja aprovada/rebutjada | 409 | `{"error":"Proposal is already approved"}` (o `rejected`) |
+| Aprovar, rebutjar o cancel·lar una d'aprovada/rebutjada; eliminar una d'aprovada | 409 | `{"error":"Proposal is already approved"}` (o `rejected`) |
 | `create` amb possibles duplicats | 409 | `{"error":"possible_duplicates","code":"possible_duplicates","message":"Hi ha refugis a menys de 500 m amb un nom semblant. Comprova que no sigui el mateix.","possible_duplicates":[{"id","name","distance_m"}]}` |
 | Aprovar amb un enllaç que ja és d'un altre refugi | 409 | `{"error":"A link of the proposal already belongs to another refuge","code":"link_already_used","message":"…"}` |
 | Aprovar quan el refugi ja no existeix (cursa improbable, TECH_DEBT PR9) | 409 | `{"error":"The refuge of the proposal no longer exists","code":"refuge_not_found","message":"…"}` |

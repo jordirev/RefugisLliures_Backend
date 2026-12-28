@@ -12,6 +12,7 @@ from apps.core.db_errors import constraint_name
 from apps.core.db_functions import TransactionNow
 from apps.core.ids import parse_uuid
 from apps.core.rls import system_context
+from apps.idempotency.models import IdempotencyKey
 from apps.notifications.messages import Event
 from apps.notifications.services import notify
 from apps.refuges import selectors as refuge_selectors
@@ -129,6 +130,10 @@ def _lock_own(proposal_id, creator_uid: str) -> RefugeProposal:
     return proposal
 
 
+def _forget_submission(proposal: RefugeProposal) -> None:
+    IdempotencyKey.objects.filter(user_id=proposal.creator_id, response_body__id=str(proposal.pk)).delete()
+
+
 def cancel_proposal(*, proposal_id, creator_uid: str) -> None:
     with transaction.atomic():
         proposal = _lock_own(proposal_id, creator_uid)
@@ -137,15 +142,19 @@ def cancel_proposal(*, proposal_id, creator_uid: str) -> None:
         deleted, _ = RefugeProposal.objects.filter(pk=proposal.pk).delete()
         if not deleted:
             raise ProposalNotFound('Proposal not found')
+        _forget_submission(proposal)
 
 
 def remove_proposal(*, proposal_id, creator_uid: str) -> None:
     with transaction.atomic():
         proposal = _lock_own(proposal_id, creator_uid)
-        if proposal.status not in REVIEWED:
+        if proposal.status == Status.APPROVED:
+            raise ProposalAlreadyReviewed(proposal.status)
+        if proposal.status != Status.REJECTED:
             raise ProposalPending('Proposal is still pending')
         with system_context():
             RefugeProposal.objects.filter(pk=proposal.pk).update(creator=None, comment=None)
+        _forget_submission(proposal)
 
 
 def _notify_review(event: Event, proposal: RefugeProposal, reviewer_uid: str) -> None:
@@ -259,7 +268,7 @@ def _apply_delete(proposal: RefugeProposal, reviewer_uid: str, media_service=Non
 
     def reject_pending():
         pending = RefugeProposal.objects.filter(refuge_id=refuge_id, status=Status.PENDING).exclude(pk=proposal.pk)
-        rejected = list(pending)
+        rejected = list(pending.select_for_update().order_by('pk'))
         pending.update(
             status=Status.REJECTED, reviewed_at=TransactionNow(), rejection_reason=DELETED_REASON, reviewer=None)
         for other in rejected:
