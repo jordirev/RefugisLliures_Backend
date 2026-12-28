@@ -12,7 +12,7 @@ Els usuaris **no modifiquen refugis directament**: creen una *proposta* que un a
 | POST | `/api/refuges-proposals/` | `ProposalCollectionAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | GET | `/api/refuges-proposals/?status=&refuge-id=` | `ProposalCollectionAPIView.get` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | GET | `/api/my-refuges-proposals/?status=` | `MyProposalCollectionAPIView.get` | IsAuthenticated + HasProfile (un admin hi veu només les seves) |
-| POST | `/api/refuges-proposals/{id}/confirm/` (`{region?, departement?, altitude?}`) | `ProposalConfirmAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed (només l'autor: la resta, 404) |
+| POST | `/api/refuges-proposals/{id}/confirm/` (`{payload?, comment?}`) | `ProposalConfirmAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed (només l'autor: la resta, 404) |
 | POST | `/api/refuges-proposals/{id}/cancel/` | `ProposalCancelAPIView.post` | IsAuthenticated + HasProfile; només el creador |
 | DELETE | `/api/refuges-proposals/{id}/` | `ProposalDetailAPIView.delete` | IsAuthenticated + HasProfile; només el creador |
 | POST | `/api/refuges-proposals/{id}/approve/` | `ProposalApproveAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (pot aprovar la seva) |
@@ -81,7 +81,7 @@ sequenceDiagram
    - Municipi i regió: els del refugi més proper a ≤ 5 km (`refuge_selectors.nearest_place`), la mateixa regla que fa servir l'app amb connexió. Si l'usuari n'ha escrit un, l'altre només s'omple quan el veí hi coincideix (a prop d'una frontera no es barregen).
    - Altitud: `refuges.elevation` (Open-Elevation, després Open-Meteo), només amb les coordenades. Si falla, no en té o és fora de 0–8848, queda buida: la proposta no es perd i l'autor la pot escriure.
    - Mai se substitueix el que ha escrit l'usuari. L'autor rep l'avís `PROPOSAL_TO_CHECK`.
-   - **Confirmar** (`services.confirm_proposal`): fila pròpia `FOR UPDATE` amb `system_context()` (la RLS no deixa fer `UPDATE` a l'autor), aplica els canvis d'aquests tres camps i passa a `pending`. És l'únic cop: després, 409.
+   - **Confirmar** (`services.confirm_proposal`): fila pròpia `FOR UPDATE` amb `system_context()` (la RLS no deixa fer `UPDATE` a l'autor), aplica els canvis i passa a `pending`. L'autor pot canviar qualsevol camp del `payload` (les mateixes regles que en crear; el que no s'envia es queda igual) i el `comment`. Si canvia el nom o el punt, es tornen a buscar duplicats (409 `possible_duplicates`, i continua `to_check`). És l'únic cop: després, 409 `proposal_already_confirmed`.
    - Mentre és `to_check`, els admins no la veuen a la llista i aprovar o rebutjar dona 404.
    - Si l'autor no la revisa, `python manage.py release_unchecked_proposals` (workflow diari) la passa a `pending` al cap de `CHECK_PERIOD` (7 dies).
 3. **Llistar** — `selectors.list_proposals` (una consulta, `created_at DESC, id DESC`; sense cache). La RLS filtra: cadascú veu les seves, l'admin totes; `my-refuges-proposals` afegeix `creator_uid = actor`.

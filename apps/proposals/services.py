@@ -147,15 +147,20 @@ def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: O
     return proposal
 
 
-def confirm_proposal(*, proposal_id, creator_uid: str, changes: dict) -> RefugeProposal:
+def confirm_proposal(*, proposal_id, creator_uid: str, payload: dict, **changes) -> RefugeProposal:
     with transaction.atomic():
         proposal = _lock_own(proposal_id, creator_uid)
         if proposal.status != Status.TO_CHECK:
             raise ProposalAlreadyConfirmed('Proposal is already confirmed')
-        proposal.payload = {**proposal.payload, **changes}
+        before, proposal.payload = proposal.payload, {**proposal.payload, **payload}
+        if any(proposal.payload[key] != before[key] for key in ('name', 'coord')):
+            duplicates = find_possible_duplicates(proposal.payload)
+            if duplicates:
+                raise PossibleDuplicates(duplicates)
+        proposal.comment = changes.get('comment', proposal.comment)
         proposal.status = Status.PENDING
         with system_context():
-            proposal.save(update_fields=['payload', 'status'])
+            proposal.save(update_fields=['payload', 'comment', 'status'])
     return proposal
 
 

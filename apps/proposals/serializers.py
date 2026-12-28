@@ -105,6 +105,24 @@ def _sorted_names(names):
     return ', '.join(sorted(names))
 
 
+def _clean_payload(payload):
+    unknown = set(payload) - ALLOWED_REFUGE_FIELDS
+    if unknown:
+        raise serializers.ValidationError({
+            'payload': f'Camps no permesos al payload: {_sorted_names(unknown)}. '
+                       f'Camps permesos: {_sorted_names(ALLOWED_REFUGE_FIELDS)}'})
+    info_comp = payload.get('info_comp')
+    if isinstance(info_comp, dict) and set(info_comp) - ALLOWED_INFO_COMP_FIELDS:
+        bad = _sorted_names(set(info_comp) - ALLOWED_INFO_COMP_FIELDS)
+        raise serializers.ValidationError({'payload': {
+            'info_comp': f'Camps no permesos en info_comp: {bad}. '
+                         f'Camps permesos: {_sorted_names(ALLOWED_INFO_COMP_FIELDS)}'}})
+    serializer = PayloadSerializer(data=payload)
+    if not serializer.is_valid():
+        raise serializers.ValidationError({'payload': serializer.errors})
+    return _plain(serializer.validated_data)
+
+
 class CreateProposalSerializer(serializers.Serializer):
     refuge_id = serializers.CharField(required=False, allow_null=True, help_text='ID del refugi (null per a create)')
     action = serializers.ChoiceField(choices=Action.values, help_text="Tipus d'acció: create, update o delete")
@@ -148,32 +166,20 @@ class CreateProposalSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {'payload': "El camp 'payload' no ha d'estar present per a l'acció 'delete'"})
 
-        data['payload'] = self._clean_payload(payload) if action in (Action.CREATE, Action.UPDATE) else None
+        data['payload'] = _clean_payload(payload) if action in (Action.CREATE, Action.UPDATE) else None
         return data
-
-    @staticmethod
-    def _clean_payload(payload):
-        unknown = set(payload) - ALLOWED_REFUGE_FIELDS
-        if unknown:
-            raise serializers.ValidationError({
-                'payload': f'Camps no permesos al payload: {_sorted_names(unknown)}. '
-                           f'Camps permesos: {_sorted_names(ALLOWED_REFUGE_FIELDS)}'})
-        info_comp = payload.get('info_comp')
-        if isinstance(info_comp, dict) and set(info_comp) - ALLOWED_INFO_COMP_FIELDS:
-            bad = _sorted_names(set(info_comp) - ALLOWED_INFO_COMP_FIELDS)
-            raise serializers.ValidationError({'payload': {
-                'info_comp': f'Camps no permesos en info_comp: {bad}. '
-                             f'Camps permesos: {_sorted_names(ALLOWED_INFO_COMP_FIELDS)}'}})
-        serializer = PayloadSerializer(data=payload)
-        if not serializer.is_valid():
-            raise serializers.ValidationError({'payload': serializer.errors})
-        return _plain(serializer.validated_data)
 
 
 class ConfirmProposalSerializer(serializers.Serializer):
-    region = PayloadSerializer().fields['region']
-    departement = PayloadSerializer().fields['departement']
-    altitude = PayloadSerializer().fields['altitude']
+    payload = serializers.DictField(required=False, default=dict,
+                                    help_text='Només els camps que canvien; `null` buida els opcionals')
+    comment = CreateProposalSerializer().fields['comment']
+
+    def validate_payload(self, value):
+        try:
+            return _clean_payload(value)
+        except serializers.ValidationError as exc:
+            raise serializers.ValidationError(exc.detail['payload']) from exc
 
     def validate(self, data):
         unknown = set(self.initial_data) - set(self.fields)

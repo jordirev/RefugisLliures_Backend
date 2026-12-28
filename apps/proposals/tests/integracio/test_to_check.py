@@ -19,6 +19,7 @@ from apps.refuges.elevation import ElevationUnavailable
 
 ELEVATION = 'apps.proposals.services.elevation.get_elevation'
 HERE = {'lat': LAT, 'long': LONG}
+THERE = {'lat': LAT + 0.02, 'long': LONG}
 FILLED = {'region': 'Benasque', 'departement': 'Aragón', 'altitude': 1855}
 
 http = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
@@ -186,14 +187,47 @@ class TestConfirmar:
     def test_acceptar_amb_canvis_nomes_toca_aquests_camps(self, client):
         pid = to_check(client)
         before = proposal_row(pid)
-        response = confirm(client, pid, {'region': 'Sahún', 'altitude': 1900})
+        response = confirm(client, pid, {'payload': {'region': 'Sahún', 'altitude': 1900}})
         assert response.status_code == 200
         assert response.json()['payload'] == {**before['payload'], 'region': 'Sahún', 'altitude': 1900}
         assert proposal_row(pid)['payload'] == response.json()['payload']
 
+    def test_es_poden_canviar_tots_els_camps_i_s_aproven(self, client):
+        pid = to_check(client)
+        changes = {**new_payload(name='Cabana Vella', coord=north(4000)), 'altitude': 1900, 'region': 'Sahún',
+                   'departement': 'Osca', 'places': 7, 'condition': 2, 'description': 'Al costat del riu',
+                   'links': ['https://exemple.cat/cabana'], 'info_comp': {'bois': 1, 'eau': 0}}
+        response = confirm(client, pid, {'payload': changes, 'comment': 'Ara sí'})
+        assert response.status_code == 200, response.content
+        assert proposal_row(pid)['payload'] == response.json()['payload'] == changes
+        assert proposal_row(pid)['comment'] == response.json()['comment'] == 'Ara sí'
+        assert api_post(client, approve_url(pid), admin_claims('adm')).status_code == 200
+        state = refuge_state(new_refuge_id(pid))
+        assert (state['name'], state['altitude'], state['places']) == ('Cabana Vella', 1900, 7)
+
+    def test_el_comentari_es_pot_treure_i_si_no_s_envia_es_queda(self, client):
+        keep, drop = (send(client, {**offline_body(), 'comment': 'Hi vaig dormir'}).json()['id'] for _ in range(2))
+        assert confirm(client, keep).json()['comment'] == 'Hi vaig dormir'
+        assert confirm(client, drop, {'comment': None}).json()['comment'] is None
+
+    @pytest.mark.parametrize('changes', [{'name': 'Refugi Vell'}, {'coord': THERE}])
+    def test_si_el_canvi_la_fa_igual_que_un_refugi_que_ja_hi_es_409(self, client, changes):
+        make_refuge(name='Refugi Vell', lat=LAT, long=LONG)
+        make_refuge(name='Cabana Nova', **THERE)
+        pid = to_check(client)
+        response = confirm(client, pid, {'payload': changes})
+        assert response.status_code == 409 and response.json()['code'] == 'possible_duplicates'
+        assert len(response.json()['possible_duplicates']) == 1
+        assert proposal_row(pid)['status'] == 'to_check'
+
+    def test_sense_canviar_ni_el_nom_ni_el_punt_no_es_tornen_a_buscar_duplicats(self, client):
+        pid = to_check(client)
+        make_refuge(name='Cabana Nova', lat=LAT, long=LONG)
+        assert confirm(client, pid, {'payload': {'name': 'Cabana Nova', 'altitude': 1}}).status_code == 200
+
     def test_es_pot_buidar_un_camp_i_s_aprova(self, client):
         pid = to_check(client)
-        assert confirm(client, pid, {'altitude': None, 'region': ''}).status_code == 200
+        assert confirm(client, pid, {'payload': {'altitude': None, 'region': ''}}).status_code == 200
         assert api_post(client, approve_url(pid), admin_claims('adm')).status_code == 200
         state = refuge_state(new_refuge_id(pid))
         assert (state['altitude'], state['region'], state['departement']) == (None, None, 'Aragón')
@@ -201,13 +235,13 @@ class TestConfirmar:
     def test_un_cop_acceptada_ja_no_es_pot_tocar(self, client):
         pid = to_check(client)
         confirm(client, pid)
-        response = confirm(client, pid, {'altitude': 1})
+        response = confirm(client, pid, {'payload': {'altitude': 1}})
         assert response.status_code == 409 and response.json()['code'] == 'proposal_already_confirmed'
         assert proposal_row(pid)['payload']['altitude'] == 1855
 
     def test_un_reintent_amb_la_mateixa_clau_torna_la_primera_resposta(self, client):
         pid = to_check(client)
-        first, again = (api_post(client, confirm_url(pid), user_claims('u1'), {'altitude': 1900},
+        first, again = (api_post(client, confirm_url(pid), user_claims('u1'), {'payload': {'altitude': 1900}},
                                  HTTP_IDEMPOTENCY_KEY='c1') for _ in range(2))
         assert first.status_code == again.status_code == 200 and first.json() == again.json()
 
@@ -218,7 +252,7 @@ class TestConfirmar:
     @pytest.mark.parametrize('claims', [user_claims('u2'), admin_claims('adm')])
     def test_nomes_l_autor(self, client, claims):
         pid = to_check(client)
-        assert api_post(client, confirm_url(pid), claims, {'altitude': 1}).status_code == 404
+        assert api_post(client, confirm_url(pid), claims, {'payload': {'altitude': 1}}).status_code == 404
         assert proposal_row(pid)['status'] == 'to_check'
 
     @pytest.mark.parametrize('pid', ['0197b1c2-0000-7000-8000-000000000001', 'xyz'])
@@ -239,8 +273,12 @@ class TestConfirmar:
         assert proposal_row(pid)['status'] == 'to_check'
 
     @pytest.mark.parametrize('body', [
-        {'altitude': -1}, {'altitude': 8849}, {'altitude': 'alt'}, {'region': 'x' * 256}, {'region': 3 * ['a']},
-        {'name': 'Un altre nom'}, {'coord': HERE}, {'status': 'approved'}, ['altitude']])
+        *({'payload': payload} for payload in (
+            {'altitude': -1}, {'altitude': 8849}, {'altitude': 'alt'}, {'region': 'x' * 256}, {'region': 3 * ['a']},
+            {'name': ' '}, {'name': None}, {'coord': None}, {'coord': {'lat': 91, 'long': 0}}, {'type': 'castell'},
+            {'info_comp': {'piscina': 1}}, {'links': ['ftp://a.b']}, {'condition': 4}, {'status': 'approved'},
+            ['altitude'], None)),
+        {'altitude': 1900}, {'action': 'delete'}, {'comment': 'x' * 4001}, ['payload']])
     def test_dades_no_valides_400(self, client, body):
         pid = to_check(client)
         assert confirm(client, pid, body).status_code == 400
@@ -308,7 +346,7 @@ class TestSimultani:
     def job(self, services, pid, altitude):
         def run():
             with rls_context(uid='c0'):
-                return services.confirm_proposal(proposal_id=pid, creator_uid='c0', changes={'altitude': altitude})
+                return services.confirm_proposal(proposal_id=pid, creator_uid='c0', payload={'altitude': altitude})
         return run
 
     def test_de_dues_confirmacions_alhora_nomes_en_val_una(self, commit_world, services, migrator_db,  # noqa: F811
@@ -319,7 +357,7 @@ class TestSimultani:
         with django_db_blocker.unblock():
             try:
                 with transaction.atomic(), rls_context(uid='c0'):
-                    services.confirm_proposal(proposal_id=pid, creator_uid='c0', changes={'altitude': 1})
+                    services.confirm_proposal(proposal_id=pid, creator_uid='c0', payload={'altitude': 1})
                     locktype, finish = start_blocked(connections['default'], self.job(services, pid, 2))
                 kind, error = finish()
             finally:

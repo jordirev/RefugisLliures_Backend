@@ -98,6 +98,13 @@ _status_param = openapi.Parameter('status', openapi.IN_QUERY, description='Filtr
                                   type=openapi.TYPE_STRING, enum=Status.values, required=False)
 
 
+def _duplicates_response(exc: services.PossibleDuplicates) -> Response:
+    return Response({
+        'error': 'possible_duplicates', 'code': 'possible_duplicates',
+        'message': 'Hi ha refugis a menys de 500 m amb un nom semblant. Comprova que no sigui el mateix.',
+        'possible_duplicates': exc.duplicates}, status=status.HTTP_409_CONFLICT)
+
+
 class ProposalCollectionAPIView(APIView):
     parser_classes = [JSONParser]
 
@@ -142,10 +149,7 @@ class ProposalCollectionAPIView(APIView):
         except services.RefugeNotFound:
             return Response({'error': 'Refuge does not exists'}, status=status.HTTP_400_BAD_REQUEST)
         except services.PossibleDuplicates as exc:
-            return Response({
-                'error': 'possible_duplicates', 'code': 'possible_duplicates',
-                'message': 'Hi ha refugis a menys de 500 m amb un nom semblant. Comprova que no sigui el mateix.',
-                'possible_duplicates': exc.duplicates}, status=status.HTTP_409_CONFLICT)
+            return _duplicates_response(exc)
         except Exception as exc:
             return server_error(ERR_CREATE, exc, logger=logger)
         return Response(ProposalSerializer(proposal).data, status=status.HTTP_201_CREATED)
@@ -187,9 +191,10 @@ class ProposalConfirmAPIView(APIView):
 
     @swagger_auto_schema(
         operation_description=(
-            "L'autor accepta una proposta `to_check`, tal com és o canviant-ne `region`, `departement` o `altitude` (els "
-            "que no s'envien es queden igual; `null` els buida). Passa a `pending` i ja no es pot modificar. 404 si no "
-            "existeix o és d'un altre; 409 `proposal_already_confirmed` si no és `to_check`."),
+            "L'autor accepta una proposta `to_check`, tal com és o canviant-ne qualsevol camp del `payload` o el "
+            "`comment` (el que no s'envia es queda igual). Passa a `pending` i ja no es pot modificar. 404 si no existeix "
+            "o és d'un altre; 409 `proposal_already_confirmed` si no és `to_check`, o `possible_duplicates` si el nom o "
+            "el punt nous coincideixen amb els d'un refugi."),
         manual_parameters=[IDEMPOTENCY_KEY_PARAM],
         request_body=ConfirmProposalSerializer,
         responses={200: openapi.Response(description='Proposta confirmada', schema=ProposalSerializer,
@@ -206,9 +211,11 @@ class ProposalConfirmAPIView(APIView):
             return Response({'error': 'Invalid data', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
         try:
             proposal = services.confirm_proposal(
-                proposal_id=proposal_id, creator_uid=request.user_uid, changes=serializer.validated_data)
+                proposal_id=proposal_id, creator_uid=request.user_uid, **serializer.validated_data)
         except services.ProposalNotFound as exc:
             return _review_error(exc)
+        except services.PossibleDuplicates as exc:
+            return _duplicates_response(exc)
         except services.ProposalAlreadyConfirmed:
             return Response(coded_error('proposal_already_confirmed', ALREADY_CONFIRMED),
                             status=status.HTTP_409_CONFLICT)

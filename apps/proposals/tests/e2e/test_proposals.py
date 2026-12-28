@@ -489,19 +489,21 @@ def test_una_proposta_feta_sense_connexio_es_completa_i_l_autor_la_confirma_un_s
 
     assert confirm(make_user(), sent).status_code == confirm(admin, sent).status_code == 404
     assert confirm(anonymous, sent).status_code == 401
-    assert confirm(author, sent, {'name': 'Un altre'}).status_code == 400
-    response = confirm(author, sent, {'region': 'Seed Sahún', 'altitude': 1900})
+    for bad in ({'altitude': 1900}, {'payload': {'name': ''}}, {'payload': {'status': 'approved'}}):
+        assert confirm(author, sent, bad).status_code == 400
+    changes = {'name': f"{payload['name']} bis", 'places': 7, 'region': 'Seed Sahún', 'altitude': 1900}
+    response = confirm(author, sent, {'payload': changes, 'comment': 'Revisada'})
     assert response.status_code == 200, response.text
     confirmed = response.json()
-    assert confirmed == {**sent, 'status': 'pending', 'payload': {**filled, 'region': 'Seed Sahún', 'altitude': 1900}}
-    again = confirm(author, sent, {'altitude': 1})
+    assert confirmed == {**sent, 'status': 'pending', 'comment': 'Revisada', 'payload': {**filled, **changes}}
+    again = confirm(author, sent, {'payload': {'altitude': 1}})
     assert (again.status_code, again.json()['code']) == (409, 'proposal_already_confirmed')
     assert mine(author)[sent['id']] == confirmed
 
     assert sent['id'] in {p['id'] for p in admin.get(URL, params={'status': 'pending'}).json()}
     approve(admin, sent)
     refuge = detail(anonymous, mine(author)[sent['id']]['refuge_id'])
-    assert (refuge['region'], refuge['departement'], refuge['altitude']) == ('Seed Sahún', 'Seed Aragó', 1900)
+    assert {**refuge, **changes, 'departement': 'Seed Aragó'} == refuge
 
 
 def test_una_proposta_completa_o_sense_la_marca_no_s_ha_de_revisar(author):
