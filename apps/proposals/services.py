@@ -142,7 +142,9 @@ def cancel_proposal(*, proposal_id, creator_uid: str) -> None:
 def remove_proposal(*, proposal_id, creator_uid: str) -> None:
     with transaction.atomic():
         proposal = _lock_own(proposal_id, creator_uid)
-        if proposal.status not in REVIEWED:
+        if proposal.status == Status.APPROVED:
+            raise ProposalAlreadyReviewed(proposal.status)
+        if proposal.status != Status.REJECTED:
             raise ProposalPending('Proposal is still pending')
         with system_context():
             RefugeProposal.objects.filter(pk=proposal.pk).update(creator=None, comment=None)
