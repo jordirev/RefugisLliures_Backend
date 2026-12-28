@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 DELETED_REASON = 'refuge has been deleted'
 DUPLICATE_RADIUS_M = 500
 MAX_DUPLICATES = 20
+REVIEWED = (Status.APPROVED, Status.REJECTED)
 
 
 class RefugeNotFound(Exception):
@@ -41,6 +42,10 @@ class ProposalAlreadyReviewed(Exception):
     def __init__(self, status):
         super().__init__(f'Proposal is already {status}')
         self.status = status
+
+
+class ProposalPending(Exception):
+    pass
 
 
 class LinkAlreadyUsed(Exception):
@@ -110,6 +115,37 @@ def _lock_pending(proposal_id) -> RefugeProposal:
     if current is None or current == Status.PENDING:
         raise ProposalNotFound('Proposal not found')
     raise ProposalAlreadyReviewed(current)
+
+
+def _lock_own(proposal_id, creator_uid: str) -> RefugeProposal:
+    pk = parse_uuid(proposal_id)
+    if pk is None or not creator_uid:
+        raise ProposalNotFound('Proposal not found')
+    # `FOR UPDATE` també demana la política d'`UPDATE`, que el creador no té.
+    with system_context():
+        proposal = RefugeProposal.objects.select_for_update().filter(pk=pk, creator_id=creator_uid).first()
+    if proposal is None:
+        raise ProposalNotFound('Proposal not found')
+    return proposal
+
+
+def cancel_proposal(*, proposal_id, creator_uid: str) -> None:
+    with transaction.atomic():
+        proposal = _lock_own(proposal_id, creator_uid)
+        if proposal.status in REVIEWED:
+            raise ProposalAlreadyReviewed(proposal.status)
+        deleted, _ = RefugeProposal.objects.filter(pk=proposal.pk).delete()
+        if not deleted:
+            raise ProposalNotFound('Proposal not found')
+
+
+def remove_proposal(*, proposal_id, creator_uid: str) -> None:
+    with transaction.atomic():
+        proposal = _lock_own(proposal_id, creator_uid)
+        if proposal.status not in REVIEWED:
+            raise ProposalPending('Proposal is still pending')
+        with system_context():
+            RefugeProposal.objects.filter(pk=proposal.pk).update(creator=None, comment=None)
 
 
 def _notify_review(event: Event, proposal: RefugeProposal, reviewer_uid: str) -> None:

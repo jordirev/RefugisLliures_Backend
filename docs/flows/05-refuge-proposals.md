@@ -12,6 +12,8 @@ Els usuaris **no modifiquen refugis directament**: creen una *proposta* que un a
 | POST | `/api/refuges-proposals/` | `ProposalCollectionAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | GET | `/api/refuges-proposals/?status=&refuge-id=` | `ProposalCollectionAPIView.get` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | GET | `/api/my-refuges-proposals/?status=` | `MyProposalCollectionAPIView.get` | IsAuthenticated + HasProfile (un admin hi veu només les seves) |
+| POST | `/api/refuges-proposals/{id}/cancel/` | `ProposalCancelAPIView.post` | IsAuthenticated + HasProfile; només el creador |
+| DELETE | `/api/refuges-proposals/{id}/` | `ProposalDetailAPIView.delete` | IsAuthenticated + HasProfile; només el creador |
 | POST | `/api/refuges-proposals/{id}/approve/` | `ProposalApproveAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (pot aprovar la seva) |
 | POST | `/api/refuges-proposals/{id}/reject/` (`{reason?}`) | `ProposalRejectAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 
@@ -83,6 +85,10 @@ sequenceDiagram
    - Un enllaç del payload que ja és d'un altre refugi (PK de `refuge_links`) → `LinkAlreadyUsed` (409) i tot desfet: la proposta continua pendent.
    - L'escriptura del catàleg la fa el rol `app` amb la RLS `{ADM} OR {SYS}` de `refuges`, `refuge_amenities` i `refuge_links` (migració `proposals.0001`).
 5. **Rebutjar** — `services.reject_proposal`: mateix bloqueig; sense motiu `rejection_reason` queda NULL.
+6. **Cancel·lar** (sense revisar) — `services.cancel_proposal`: bloqueja la fila `FOR UPDATE` i l'esborra de debò; ningú no l'havia revisada i no porta fitxers. Si un admin la revisa alhora, guanya qui bloqueja primer: 409 per a l'autor o 404 per a l'admin.
+7. **Eliminar de la llista** (aprovada o rebutjada) — `services.remove_proposal`: no esborra la fila, la **desvincula** (`creator_uid` i `comment` a NULL, igual que en eliminar el compte), així es conserva el registre de què es va canviar i qui ho va revisar. No desfà el canvi al refugi.
+
+Cancel·lar i eliminar no demanen `IsNotBlocked` ni `IsAgeConfirmed` (tothom pot retirar les seves dades) ni avisen ningú. Són dues rutes perquè una cancel·lació que arriba tard no es confongui amb una eliminació.
 
 Aprovar o rebutjar envia una notificació a qui ha fet la proposta ([flux 16](16-push-notifications.md)).
 
@@ -93,7 +99,8 @@ Aprovar o rebutjar envia una notificació a qui ha fet la proposta ([flux 16](16
 | Filtre `status` invàlid | 400 | `{"error":"Invalid status filter: x. Must be 'pending', 'approved', or 'rejected'"}` |
 | `update`/`delete` d'un refugi inexistent (o ID no UUID) | 400 | `{"error":"Refuge does not exists"}` |
 | Sense perfil / bloquejat / edat no confirmada / no admin | 403 | `profile_required` / `user_blocked` / `age_not_confirmed` / el 403 d'`IsFirebaseAdmin` |
-| Proposta inexistent (o ID no UUID) en aprovar/rebutjar | 404 | `{"error":"Proposal not found"}` |
+| Proposta inexistent (o ID no UUID); cancel·lar o eliminar la d'un altre | 404 | `{"error":"Proposal not found","code":"proposal_not_found"}` |
+| Eliminar una proposta sense revisar | 409 | `{"error":"Proposal is still pending","code":"proposal_pending"}` |
 | Proposta ja aprovada/rebutjada | 409 | `{"error":"Proposal is already approved"}` (o `rejected`) |
 | `create` amb possibles duplicats | 409 | `{"error":"possible_duplicates","code":"possible_duplicates","message":"Hi ha refugis a menys de 500 m amb un nom semblant. Comprova que no sigui el mateix.","possible_duplicates":[{"id","name","distance_m"}]}` |
 | Aprovar amb un enllaç que ja és d'un altre refugi | 409 | `{"error":"A link of the proposal already belongs to another refuge","code":"link_already_used","message":"…"}` |

@@ -298,7 +298,8 @@ ERROR_404_PROPOSAL_NOT_FOUND = openapi.Response(
     schema=ERROR_SCHEMA_SIMPLE,
     examples={
         'application/json': {
-            'error': 'Proposal not found'
+            'error': 'Proposal not found',
+            'code': 'proposal_not_found'
         }
     }
 )

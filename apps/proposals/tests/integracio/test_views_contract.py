@@ -278,10 +278,10 @@ def test_approve_delete_200_el_refugi_desapareix_de_l_api(client, refuge, world)
 
 def test_approve_404_i_409(client, world):
     r = api_post(client, approve_url(uuid.uuid4()), admin_claims('adm'))
-    assert r.status_code == 404 and r.json() == {'error': 'Proposal not found'}
+    assert r.status_code == 404 and r.json() == {'error': 'Proposal not found', 'code': 'proposal_not_found'}
     for bad in ('no-es-uuid', "1'%20OR%20'1'='1"):
         r = api_post(client, approve_url(bad), admin_claims('adm'))
-        assert r.status_code == 404 and r.json() == {'error': 'Proposal not found'}
+        assert r.status_code == 404 and r.json() == {'error': 'Proposal not found', 'code': 'proposal_not_found'}
     for status in ('approved', 'rejected'):
         pid = make_proposal(status=status, minutes=3)
         r = api_post(client, approve_url(pid), admin_claims('adm'))
@@ -351,7 +351,7 @@ def test_reject_motiu_null_400(client, world):
 
 def test_reject_404_i_409(client, world):
     r = api_post(client, reject_url(uuid.uuid4()), admin_claims('adm'), {})
-    assert r.status_code == 404 and r.json() == {'error': 'Proposal not found'}
+    assert r.status_code == 404 and r.json() == {'error': 'Proposal not found', 'code': 'proposal_not_found'}
     assert api_post(client, reject_url('no-es-uuid'), admin_claims('adm'), {}).status_code == 404
     for status in ('approved', 'rejected'):
         pid = make_proposal(status=status, minutes=2)
