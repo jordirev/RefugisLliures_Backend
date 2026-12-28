@@ -1,7 +1,7 @@
 import pytest
 
 from apps.renovations.tests.helpers import (
-    QueryCounter, RENOVATIONS, api_delete, api_get, api_patch, api_post, day, make_refuge, make_renovation, make_user,
+    FINISHED, QueryCounter, RENOVATIONS, api_delete, api_get, api_patch, api_post, day, make_refuge, make_renovation, make_user,
     new_body, reno_url, refuge_reno_url, sql, user_claims)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
@@ -43,6 +43,20 @@ def test_llista_global_constant(client):
     c = counts_for([2, 25], lambda r, ids: api_get(client, RENOVATIONS, user_claims('u2')))
     assert c[0] == c[1], c
     assert c[0] <= 2, c
+
+
+def test_llista_d_acabades_constant(client):
+    def finished(refuge, ids):
+        sql('UPDATE activity.renovations SET ini_date = ini_date - 1000, fin_date = fin_date - 1000')
+        with QueryCounter() as q:
+            resp = api_get(client, FINISHED, user_claims('u2'))
+        assert resp.status_code == 200 and len(resp.json()) == len(ids)
+        return q.count
+    counts = []
+    for size in (2, 25):
+        counts.append(finished(*populate(size)))
+        wipe()
+    assert counts[0] == counts[1] <= 2, counts
 
 
 def test_llista_de_refugi_constant(client):

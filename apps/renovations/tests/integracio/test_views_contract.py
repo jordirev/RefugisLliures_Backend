@@ -3,7 +3,7 @@ import uuid
 import pytest
 
 from apps.renovations.tests.helpers import (
-    BASE_KEYS, FULL_KEYS, LINK, PROFILE_REQUIRED, RENOVATIONS, admin_claims, api_delete, api_get, api_patch, api_post,
+    BASE_KEYS, FINISHED, FULL_KEYS, LINK, PROFILE_REQUIRED, RENOVATIONS, admin_claims, api_delete, api_get, api_patch, api_post,
     count_renovations, day, expelled_of, link_of, make_renovation, make_user, missing_uuid, new_body, participants_of,
     reno_url, refuge_reno_url, renovation_row, sql, user_claims)
 
@@ -45,7 +45,8 @@ def _endpoints(w):
     return [
         ('get', RENOVATIONS), ('post', RENOVATIONS), ('get', reno_url(rid)), ('patch', reno_url(rid)),
         ('delete', reno_url(rid)), ('post', reno_url(rid, 'participants')),
-        ('delete', reno_url(rid, 'participants', 'u2')), ('get', f'/api/refuges/{w.refuge.pk}/renovations/')]
+        ('delete', reno_url(rid, 'participants', 'u2')), ('get', f'/api/refuges/{w.refuge.pk}/renovations/'),
+        ('get', FINISHED)]
 
 
 def _call(client, method, path, uid=None, body=None):
@@ -54,13 +55,13 @@ def _call(client, method, path, uid=None, body=None):
     return fn()
 
 
-@pytest.mark.parametrize('idx', range(8))
+@pytest.mark.parametrize('idx', range(9))
 def test_anonim_401(client, one, idx):
     method, path = _endpoints(one)[idx]
     assert _call(client, method, path, None, {}).status_code == 401
 
 
-@pytest.mark.parametrize('idx', range(8))
+@pytest.mark.parametrize('idx', range(9))
 def test_sense_perfil_403_profile_required(client, one, idx):
     method, path = _endpoints(one)[idx]
     resp = _call(client, method, path, 'sense-perfil', {})
@@ -75,6 +76,7 @@ def test_les_vistes_porten_is_authenticated_i_has_profile_en_aquest_ordre():
     from rest_framework.permissions import IsAuthenticated
     paths = {
         'list': ('/api/renovations/', ['GET', 'POST']),
+        'finished': (FINISHED, ['GET']),
         'detail': (f'/api/renovations/{uuid.uuid4()}/', ['GET', 'PATCH', 'DELETE']),
         'join': (f'/api/renovations/{uuid.uuid4()}/participants/', ['POST']),
         'leave': (f'/api/renovations/{uuid.uuid4()}/participants/u2/', ['DELETE']),
@@ -148,6 +150,53 @@ def test_llista_barreja_enllacos_nomes_de_les_reformes_on_s_es_participant(clien
     b = make_renovation(world.refuge2, 'u2', ini=day(1), fin=day(2), link='https://t.me/B')
     items = {i['id']: i for i in GET(client, RENOVATIONS, 'u3').json()}
     assert items[str(a)]['group_link'] == 'https://t.me/A' and 'group_link' not in items[str(b)]
+
+
+def test_acabades_nomes_les_meves_de_la_mes_recent_a_la_mes_antiga(client, world):
+    old = make_renovation(world.refuge, 'u1', ini=day(-60), fin=day(-50), participants=['u2'])
+    joined = make_renovation(world.refuge2, 'u3', ini=day(-10), fin=day(-8), participants=['u1', 'u2'])
+    yesterday = make_renovation(world.refuge, 'u1', ini=day(-1), fin=day(-1))
+    make_renovation(world.refuge2, 'u3', ini=day(-30), fin=day(-28), expelled=['u1'])
+    make_renovation(world.refuge2, 'u3', ini=day(-40), fin=day(-38), participants=['u4'])
+    data = GET(client, FINISHED, 'u1').json()
+    assert [item['id'] for item in data] == [str(yesterday), str(joined), str(old)]
+    assert all(set(item) == FULL_KEYS for item in data)
+    assert data[1]['participants_uids'] == ['u1', 'u2']
+
+
+def test_acabades_i_vigents_no_se_solapen_ni_deixen_cap_forat(client, world):
+    today = make_renovation(world.refuge, 'u1', ini=day(-3), fin=day(0))
+    future = make_renovation(world.refuge, 'u1', ini=day(2), fin=day(3))
+    ended = make_renovation(world.refuge2, 'u1', ini=day(-3), fin=day(-1))
+    assert [item['id'] for item in GET(client, FINISHED, 'u1').json()] == [str(ended)]
+    assert [item['id'] for item in GET(client, RENOVATIONS, 'u1').json()] == [str(today), str(future)]
+
+
+def test_acabades_un_admin_tambe_nomes_veu_les_seves(client, world):
+    make_renovation(world.refuge, 'u1', ini=day(-3), fin=day(-1))
+    assert GET(client, FINISHED, 'adm').json() == []
+
+
+def test_acabades_ignora_un_uid_a_l_adreca(client, world):
+    make_renovation(world.refuge, 'u1', ini=day(-3), fin=day(-1))
+    assert GET(client, f'{FINISHED}?uid=u1&creator_uid=u1', 'u3').json() == []
+
+
+def test_acabades_d_un_creador_esborrat_segueixen_per_a_qui_hi_va_anar(client, world):
+    make_renovation(world.refuge, None, ini=day(-3), fin=day(-1), participants=['u2'])
+    [item] = GET(client, FINISHED, 'u2').json()
+    assert item['creator_uid'] == 'unknown' and 'group_link' not in item
+
+
+def test_acabades_sortir_de_la_reforma_la_treu(client, world):
+    rid = make_renovation(world.refuge, 'u1', ini=day(-3), fin=day(-1), participants=['u2'])
+    assert DELETE(client, reno_url(rid, 'participants', 'u2'), 'u2').status_code == 200
+    assert GET(client, FINISHED, 'u2').json() == []
+
+
+def test_acabades_nomes_es_poden_llegir(client, world):
+    for method in ('post', 'patch', 'delete'):
+        assert _call(client, method, FINISHED, 'u1', {}).status_code == 405
 
 
 def test_llista_unknown_per_a_reforma_anonima(client, world):

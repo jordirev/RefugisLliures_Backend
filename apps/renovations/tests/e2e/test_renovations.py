@@ -84,6 +84,20 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded, admin):
     assert past in ids(of_refuge(admin, cim)) and past not in ids(of_refuge(admin, cim, active_only='true'))
 
 
+def test_les_acabades_nomes_les_veu_qui_hi_era(seeded, make_user, refuge):
+    past = str(seed_id('reforma-passada'))
+    finished = {name: ids(seeded(name).get(f'{URL}finished/').json()) for name in ('anna', 'biel', 'carla')}
+    detail = seeded('anna').get(f'{URL}{past}/').json()
+    crew = {detail['creator_uid'], *detail['participants_uids']}
+    for name, found in finished.items():
+        assert (past in found) == (seed_uid(name) in crew), name
+        assert str(seed_id('reforma-futura')) not in found
+    newcomer = make_user()
+    current = create(newcomer, refuge, 0, 0)
+    assert newcomer.get(f'{URL}finished/').json() == []
+    assert current['id'] in ids(newcomer.get(URL).json())
+
+
 def test_cicle_complet_amb_l_enllac_nomes_per_a_qui_hi_participa(make_user, refuge, seeded, admin):
     creator, guest, start = make_user(), make_user(), day(10)
     renovation = create(creator, refuge, materials_needed='Fusta 🪵', creator_uid='algu-altre', participants_uids=['x'])

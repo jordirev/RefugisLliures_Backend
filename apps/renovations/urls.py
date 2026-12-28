@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path('', views.RenovationListAPIView.as_view(), name='renovation_list'),
+    path('finished/', views.FinishedRenovationsAPIView.as_view(), name='renovation_finished'),
     path('<str:id>/', views.RenovationAPIView.as_view(), name='renovation_detail'),
     path('<str:id>/participants/', views.RenovationParticipantsAPIView.as_view(), name='renovation_participants'),
     path('<str:id>/participants/<str:uid>/', views.RenovationParticipantDetailAPIView.as_view(),
