@@ -47,7 +47,7 @@ La clau és **per usuari**: dos usuaris poden enviar la mateixa. Del cos se'n co
 - RLS: només la llegeix qui va fer l'enviament, ni tan sols un admin.
 - S'esborra en cascada amb el compte.
 - Caduca als 7 dies, el mateix que l'app conserva la clau. Una clau caducada ja no compta, i cada enviament nou amb clau esborra fins a 100 files caducades de qualsevol usuari. No hi ha cap procés programat: si ningú envia res, les files caducades es queden fins al pròxim enviament.
-- Esborrar un dubte o una experiència no n'esborra la còpia de la resposta: caduca com les altres.
+- Esborrar un dubte o una experiència no n'esborra la còpia de la resposta: caduca com les altres. Cancel·lar o eliminar una proposta sí (`_forget_submission`): si no, tornar a enviar la mateixa diria 201 sense crear res.
 
 ## Endpoint nou
 Si un `POST` nou crea files i repetir-lo en crearia més, posa-hi `@idempotent` (entre `@swagger_auto_schema` i el `def`), `IDEMPOTENCY_KEY_PARAM` i el 422 a Swagger, una fila a la taula de dalt i una entrada a `ENDPOINTS` de `apps/idempotency/tests/integracio/test_idempotency_key.py`. No serveix per a una vista `non_atomic_requests`.

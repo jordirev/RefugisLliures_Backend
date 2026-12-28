@@ -144,6 +144,20 @@ def test_la_retirada_surt_de_la_copia_de_les_dades(client, world):
     assert pid not in exported()
 
 
+@pytest.mark.parametrize('act', [cancel, remove])
+def test_reenviar_una_de_retirada_en_crea_una_de_nova(client, world, act):
+    def send(comment):
+        return api_post(client, PROPOSALS, user_claims('u1'), create_body(comment), HTTP_IDEMPOTENCY_KEY=comment)
+    first, other = send('Meu').json()['id'], send('Altra').json()['id']
+    if act is remove:
+        api_post(client, reject_url(first), admin_claims('adm'))
+    assert act(client, first).status_code == 204
+    again = send('Meu')
+    assert send('Altra').json()['id'] == other
+    assert again.status_code == 201 and again.json()['id'] != first
+    assert sorted(mine(client)) == sorted([again.json()['id'], other])
+
+
 def test_retirar_no_avisa_ningu(client, world):
     pending, reviewed = make_proposal(), make_proposal(status='rejected', minutes=1)
     with patch('apps.proposals.services.notify') as notify:

@@ -88,7 +88,7 @@ ERROR_409_APPROVE = openapi.Response(
     examples={'application/json': {'error': 'Proposal is already approved'}})
 
 ERROR_409_PROPOSAL_PENDING = openapi.Response(
-    description='La proposta encara no està revisada',
+    description='La proposta encara no està revisada (`proposal_pending`) o ja està aprovada',
     examples={'application/json': {'error': 'Proposal is still pending', 'code': 'proposal_pending'}})
 
 _status_param = openapi.Parameter('status', openapi.IN_QUERY, description='Filtre per estat de la proposta',

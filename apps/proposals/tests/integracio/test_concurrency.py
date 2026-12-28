@@ -1,5 +1,6 @@
 import json
 import threading
+from unittest.mock import patch
 
 import pytest
 from django.db import connections, transaction
@@ -272,6 +273,18 @@ def test_aprovar_espera_la_cancel_lacio_en_curs_i_no_crea_el_refugi(commit_world
     assert locktype is not None
     assert type(finish()[1]).__name__ == 'ProposalNotFound'
     assert commit_world.count() == 0
+
+
+def test_aprovar_un_delete_no_avisa_de_la_que_s_estava_cancel_lant(commit_world, migrator_db, services):
+    rid = commit_world.refuge()
+    delete, other = commit_world.proposal('delete', rid), commit_world.proposal('update', rid, {'places': 9})
+    with patch('apps.proposals.services.notify') as notify:
+        with transaction.atomic(using='migrator'):
+            with migrator_db.cursor() as cur:
+                cur.execute('DELETE FROM proposals.refuge_proposals WHERE id = %s', [other])
+            locktype, finish = start_blocked(migrator_db, approve_job(services, delete))
+        assert locktype is not None and finish()[0] == 'ok', finish()
+    assert [call.args[2] for call in notify.call_args_list] == [f'proposta/{delete}']
 
 
 def test_dues_cancel_lacions_a_la_vegada(commit_world, services, django_db_blocker):
