@@ -1,7 +1,7 @@
 from typing import Optional
 
 from django.contrib.postgres.expressions import ArraySubquery
-from django.db.models import F, OuterRef
+from django.db.models import Exists, F, OuterRef, Q
 
 from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import get_madrid_today
@@ -24,6 +24,12 @@ def get_renovation(renovation_id) -> Optional[Renovation]:
 
 def list_active_renovations() -> list:
     return list(annotated().filter(fin_date__gte=get_madrid_today()).order_by('ini_date', 'id'))
+
+
+def list_finished_renovations(uid: str) -> list:
+    joined = Exists(RenovationParticipant.objects.filter(renovation_id=OuterRef('pk'), user_id=uid))
+    return list(annotated().filter(Q(creator_id=uid) | joined, fin_date__lt=get_madrid_today())
+                .order_by('-fin_date', '-id'))
 
 
 def list_refuge_renovations(refuge_id, active_only: bool = False) -> Optional[list]:

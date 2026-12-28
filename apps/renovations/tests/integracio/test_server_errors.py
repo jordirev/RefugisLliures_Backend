@@ -4,7 +4,7 @@ import pytest
 from django.db import DatabaseError, connection
 
 from apps.renovations.tests.helpers import (
-    LINK, RENOVATIONS, api_delete, api_get, api_patch, api_post, count_renovations, day, expelled_of, make_renovation,
+    FINISHED, LINK, RENOVATIONS, api_delete, api_get, api_patch, api_post, count_renovations, day, expelled_of, make_renovation,
     new_body, participants_of, reno_url, refuge_reno_url, renovation_row, user_claims)
 
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
@@ -42,6 +42,11 @@ def scene(world):
 def test_llista_amb_error(client, scene, caplog, exc):
     with connection.execute_wrapper(failing('SELECT', 'renovations', exc)), caplog.at_level(logging.ERROR):
         assert_traced(api_get(client, RENOVATIONS, user_claims('u3')), caplog)
+
+
+def test_acabades_amb_error(client, scene, caplog):
+    with connection.execute_wrapper(failing('SELECT', 'renovations')), caplog.at_level(logging.ERROR):
+        assert_traced(api_get(client, FINISHED, user_claims('u3')), caplog)
 
 
 def test_detall_amb_error(client, scene, caplog):
