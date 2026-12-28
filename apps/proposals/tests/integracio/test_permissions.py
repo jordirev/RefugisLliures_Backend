@@ -113,6 +113,7 @@ def test_les_cinc_rutes_viuen_a_apps_proposals_i_son_les_d_avui():
     assert set(routes) == {'api/refuges-proposals/', 'api/my-refuges-proposals/',
                            'api/refuges-proposals/<str:id>/approve/', 'api/refuges-proposals/<str:id>/reject/'} or \
         set(routes) == {'api/refuges-proposals/', 'api/my-refuges-proposals/',
+                        'api/refuges-proposals/<str:proposal_id>/confirm/',
                         'api/refuges-proposals/<str:proposal_id>/approve/',
                         'api/refuges-proposals/<str:proposal_id>/reject/'}, routes
     for route, cls in routes.items():

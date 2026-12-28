@@ -12,6 +12,7 @@ Avisos al mòbil encara que l'app estigui tancada, amb Firebase Cloud Messaging 
 | `renovation_on_visit` | Es crea una reforma, o en canvien les dates, i cau en una visita | Qui té la visita al refugi | `reforma/<id>` |
 | `renovation_joined` | Algú s'apunta a una reforma | Qui l'ha creada | `reforma/<id>` |
 | `doubt_answers` | Responen un dubte | Qui l'ha preguntat | `refugi/<id>?section=doubts` |
+| `proposals` | Es puja una proposta feta sense connexió i cal revisar-la (`to_check`, [flux 5](05-refuge-proposals.md)) | Qui l'ha enviada | `proposta/<id>` |
 | `proposals` | S'aprova o es rebutja una proposta | Qui l'ha enviada | `proposta/<id>` |
 | `moderation` | Es retira un contingut | L'autor | `avisos` |
 

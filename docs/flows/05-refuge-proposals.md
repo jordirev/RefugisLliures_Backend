@@ -12,12 +12,13 @@ Els usuaris **no modifiquen refugis directament**: creen una *proposta* que un a
 | POST | `/api/refuges-proposals/` | `ProposalCollectionAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | GET | `/api/refuges-proposals/?status=&refuge-id=` | `ProposalCollectionAPIView.get` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 | GET | `/api/my-refuges-proposals/?status=` | `MyProposalCollectionAPIView.get` | IsAuthenticated + HasProfile (un admin hi veu només les seves) |
+| POST | `/api/refuges-proposals/{id}/confirm/` (`{region?, departement?, altitude?}`) | `ProposalConfirmAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed (només l'autor: la resta, 404) |
 | POST | `/api/refuges-proposals/{id}/approve/` | `ProposalApproveAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (pot aprovar la seva) |
 | POST | `/api/refuges-proposals/{id}/reject/` (`{reason?}`) | `ProposalRejectAPIView.post` | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin |
 
 Ordre de les comprovacions: permisos (401/403) → validació (400) → existència (404) → estat (409).
 
-Taula `proposals.refuge_proposals` = `{id (uuid v7), refuge_id (FK SET NULL), action(create|update|delete), status(pending|approved|rejected), payload jsonb, refuge_snapshot jsonb, comment, creator_uid (FK SET NULL), created_at, reviewer_uid (FK SET NULL), reviewed_at, rejection_reason}`. L'API la serialitza amb les mateixes claus que abans; `reviewer_uid` només surt a la llista d'admin (a la resta, `null`: a l'autor no li cal saber qui l'ha revisada); `creator_uid` NULL surt com a `'unknown'`.
+Taula `proposals.refuge_proposals` = `{id (uuid v7), refuge_id (FK SET NULL), action(create|update|delete), status(to_check|pending|approved|rejected), payload jsonb, refuge_snapshot jsonb, comment, creator_uid (FK SET NULL), created_at, reviewer_uid (FK SET NULL), reviewed_at, rejection_reason}`. L'API la serialitza amb les mateixes claus que abans; `reviewer_uid` només surt a la llista d'admin (a la resta, `null`: a l'autor no li cal saber qui l'ha revisada); `creator_uid` NULL surt com a `'unknown'`.
 
 ## Diagrama — crear i aprovar
 
@@ -74,6 +75,13 @@ sequenceDiagram
 
 1. **Validació** (`CreateProposalSerializer`): `create` requereix payload amb `name` i `coord` i cap `refuge_id`; `update` requereix `refuge_id` + payload; `delete` requereix `refuge_id` i cap payload. Claus del payload ⊂ `ALLOWED_REFUGE_FIELDS`; límits que eviten un 500 en aprovar (D39): `name`/`region`/`departement` ≤ 255, `places` ≤ 2³¹−1, `lat`/`long` en rang i no (0,0), `description` ≤ 20.000 bytes, com a molt 10 enllaços, únics, http(s) i ≤ 2048 bytes, `info_comp` 0/1, `type` del catàleg, `comment` ≤ 4000, `reason` ≤ 2000. Es desen **només les claus enviades**, amb tipus coercits (M9).
 2. **Crear** — `services.create_proposal`. `update`/`delete`: `refuge_selectors.get_refuge`; si no existeix, `RefugeNotFound` (400); es desa `refuge_snapshot` (el refugi en forma d'API, sense `visitors` ni mitjans, amb la descripció en l'idioma d'`Accept-Language` de qui proposa). `create`: `find_possible_duplicates` (una consulta, `ST_DWithin` a 500 m + la regla de nom de la cerca: `core.norm_name` + `pg_trgm`/subcadena sobre `name` i `surname`; màxim 20 candidats; calen **les dues** condicions) → si en troba, `PossibleDuplicates` (409) i no es desa res. El `POST` accepta `Idempotency-Key`: reenviar-lo no crea cap duplicat ([flux 13](13-idempotency.md)).
+   Amb `complete_missing: true` (l'app l'envia quan qui proposa no ha pogut veure els suggeriments: sense connexió o amb el servidor caigut), si falta el municipi (`region`), la regió (`departement`) o l'altitud, el servidor els omple i la proposta queda **`to_check`** en lloc de `pending` **[FET]**:
+   - Municipi i regió: els del refugi més proper a ≤ 5 km (`refuge_selectors.nearest_place`), la mateixa regla que fa servir l'app amb connexió. Si l'usuari n'ha escrit un, l'altre només s'omple quan el veí hi coincideix (a prop d'una frontera no es barregen).
+   - Altitud: `refuges.elevation` (Open-Elevation, després Open-Meteo), només amb les coordenades. Si falla, no en té o és fora de 0–8848, queda buida: la proposta no es perd i l'autor la pot escriure.
+   - Mai se substitueix el que ha escrit l'usuari. L'autor rep l'avís `PROPOSAL_TO_CHECK`.
+   - **Confirmar** (`services.confirm_proposal`): fila pròpia `FOR UPDATE` amb `system_context()` (la RLS no deixa fer `UPDATE` a l'autor), aplica els canvis d'aquests tres camps i passa a `pending`. És l'únic cop: després, 409.
+   - Mentre és `to_check`, els admins no la veuen a la llista i aprovar o rebutjar dona 404.
+   - Si l'autor no la revisa, `python manage.py release_unchecked_proposals` (workflow diari) la passa a `pending` al cap de `CHECK_PERIOD` (7 dies).
 3. **Llistar** — `selectors.list_proposals` (una consulta, `created_at DESC, id DESC`; sense cache). La RLS filtra: cadascú veu les seves, l'admin totes; `my-refuges-proposals` afegeix `creator_uid = actor`.
 4. **Aprovar** — `services.approve_proposal`, tot dins `transaction.atomic`:
    - `_lock_pending`: `SELECT … FOR UPDATE … WHERE status = 'pending'`; si no hi és, 404 (inexistent / ID no UUID) o 409 (ja aprovada/rebutjada). La doble aprovació és impossible a la BD ([TECH_DEBT C2](../TECH_DEBT.md)).
@@ -90,10 +98,11 @@ Aprovar o rebutjar envia una notificació a qui ha fet la proposta ([flux 16](16
 | Cas | HTTP | Cos |
 |---|---|---|
 | Validació (acció, payload, `reason`) | 400 | `{"error":"Invalid data","details":{...}}` |
-| Filtre `status` invàlid | 400 | `{"error":"Invalid status filter: x. Must be 'pending', 'approved', or 'rejected'"}` |
+| Filtre `status` invàlid | 400 | `{"error":"Invalid status filter: x. Must be 'to_check', 'pending', 'approved', or 'rejected'"}` |
 | `update`/`delete` d'un refugi inexistent (o ID no UUID) | 400 | `{"error":"Refuge does not exists"}` |
 | Sense perfil / bloquejat / edat no confirmada / no admin | 403 | `profile_required` / `user_blocked` / `age_not_confirmed` / el 403 d'`IsFirebaseAdmin` |
 | Proposta inexistent (o ID no UUID) en aprovar/rebutjar | 404 | `{"error":"Proposal not found"}` |
+| Confirmar una proposta que no és `to_check` | 409 | `{"error":"proposal_already_confirmed","code":"proposal_already_confirmed","message":"…"}` |
 | Proposta ja aprovada/rebutjada | 409 | `{"error":"Proposal is already approved"}` (o `rejected`) |
 | `create` amb possibles duplicats | 409 | `{"error":"possible_duplicates","code":"possible_duplicates","message":"Hi ha refugis a menys de 500 m amb un nom semblant. Comprova que no sigui el mateix.","possible_duplicates":[{"id","name","distance_m"}]}` |
 | Aprovar amb un enllaç que ja és d'un altre refugi | 409 | `{"error":"A link of the proposal already belongs to another refuge","code":"link_already_used","message":"…"}` |

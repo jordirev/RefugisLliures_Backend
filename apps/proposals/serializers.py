@@ -13,6 +13,7 @@ UNKNOWN_CREATOR = 'unknown'
 INT_MAX = 2 ** 31 - 1
 URL_MAX_LENGTH = 2048
 MAX_LINKS = 10
+MAX_ALTITUDE = 8848
 DESCRIPTION_MAX_BYTES = 20_000
 
 ALLOWED_INFO_COMP_FIELDS = frozenset(RefugeAmenities.AMENITY_FIELDS)
@@ -70,7 +71,7 @@ class LinkField(serializers.URLField):
 class PayloadSerializer(serializers.Serializer):
     name = serializers.CharField(required=False, max_length=255)
     coord = CoordSerializer(required=False)
-    altitude = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=8848)
+    altitude = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=MAX_ALTITUDE)
     places = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=INT_MAX)
     info_comp = InfoCompSerializer(required=False)
     description = serializers.CharField(required=False, allow_blank=True, allow_null=True,
@@ -111,6 +112,9 @@ class CreateProposalSerializer(serializers.Serializer):
                                     help_text='Dades del refugi (obligatori per a create i update)')
     comment = serializers.CharField(required=False, allow_null=True, allow_blank=True,
                                     max_length=COMMENT_MAX_LENGTH, help_text='Comentari opcional per als admins')
+    complete_missing = serializers.BooleanField(
+        required=False, default=False,
+        help_text="Només `create`: omple municipi, regió i altitud si falten, i la deixa `to_check`")
 
     def validate(self, data):
         action, refuge_id, payload = data.get('action'), data.get('refuge_id'), data.get('payload')
@@ -164,6 +168,18 @@ class CreateProposalSerializer(serializers.Serializer):
         if not serializer.is_valid():
             raise serializers.ValidationError({'payload': serializer.errors})
         return _plain(serializer.validated_data)
+
+
+class ConfirmProposalSerializer(serializers.Serializer):
+    region = PayloadSerializer().fields['region']
+    departement = PayloadSerializer().fields['departement']
+    altitude = PayloadSerializer().fields['altitude']
+
+    def validate(self, data):
+        unknown = set(self.initial_data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError(f'Camps no permesos: {_sorted_names(unknown)}')
+        return data
 
 
 class RejectProposalSerializer(serializers.Serializer):

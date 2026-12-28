@@ -8,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.auth.permissions import HasProfile, IsAgeConfirmed, IsFirebaseAdmin, IsNotBlocked
+from apps.auth.permissions import HasProfile, IsAgeConfirmed, IsFirebaseAdmin, IsNotBlocked, coded_error
 from apps.core.swagger.error_responses import (
     ERROR_400_INVALID_PARAMS,
     ERROR_401_UNAUTHORIZED,
@@ -28,12 +28,14 @@ from apps.refuges.translations import request_language
 
 from . import selectors, services
 from .models import Status
-from .serializers import CreateProposalSerializer, ProposalSerializer, RejectProposalSerializer
+from .serializers import (
+    ConfirmProposalSerializer, CreateProposalSerializer, ProposalSerializer, RejectProposalSerializer)
 
 logger = logging.getLogger(__name__)
 
 ERR_LIST = 'Error de base de dades en obtenir les propostes'
 ERR_CREATE = 'Error de base de dades en crear la proposta'
+ERR_CONFIRM = 'Error de base de dades en confirmar la proposta'
 ERR_APPROVE = 'Error de base de dades en aprovar la proposta'
 ERR_REJECT = 'Error de base de dades en rebutjar la proposta'
 ERR_R2_DELETE = 'Error en esborrar els fitxers del refugi a R2'
@@ -43,8 +45,9 @@ WRITE_PERMISSIONS = [IsAuthenticated, HasProfile, IsNotBlocked, IsAgeConfirmed]
 ADMIN_PERMISSIONS = [IsAuthenticated, HasProfile, IsNotBlocked, IsFirebaseAdmin]
 
 LINK_ALREADY_USED = 'A link of the proposal already belongs to another refuge'
+ALREADY_CONFIRMED = 'Aquesta proposta ja no es pot modificar'
 REFUGE_GONE = 'The refuge of the proposal no longer exists'
-INVALID_STATUS = "Invalid status filter: {}. Must be 'pending', 'approved', or 'rejected'"
+INVALID_STATUS = "Invalid status filter: {}. Must be 'to_check', 'pending', 'approved', or 'rejected'"
 
 
 def _status_filter(request):
@@ -105,7 +108,9 @@ class ProposalCollectionAPIView(APIView):
             "nom semblant, 409 `possible_duplicates` amb la llista (`id`, `name`, `distance_m`).\n"
             "- `update`: canviar un refugi (`refuge_id` i `payload` amb només els camps canviats; `null` el buida)\n"
             "- `delete`: esborrar un refugi (`refuge_id`, sense `payload`)\n\n"
-            "La proposta queda `pending` fins que un admin l'aprova o la rebutja."),
+            "La proposta queda `pending` fins que un admin l'aprova o la rebutja. Amb `complete_missing` (un `create` "
+            "fet sense connexió), el servidor omple el municipi, la regió i l'altitud que falten segons el punt i la "
+            "deixa `to_check`: els admins no la veuen fins que l'autor la confirma."),
         manual_parameters=[IDEMPOTENCY_KEY_PARAM],
         request_body=CreateProposalSerializer,
         responses={201: openapi.Response(description='Proposta creada', schema=ProposalSerializer,
@@ -125,7 +130,8 @@ class ProposalCollectionAPIView(APIView):
             data = serializer.validated_data
             proposal = services.create_proposal(
                 creator_uid=request.user_uid, action=data['action'], refuge_id=data.get('refuge_id'),
-                payload=data.get('payload'), comment=data.get('comment'), language=request_language(request))
+                payload=data.get('payload'), comment=data.get('comment'), language=request_language(request),
+                complete_missing=data['complete_missing'])
         except services.RefugeNotFound:
             return Response({'error': 'Refuge does not exists'}, status=status.HTTP_400_BAD_REQUEST)
         except services.PossibleDuplicates as exc:
@@ -166,6 +172,42 @@ class MyProposalCollectionAPIView(APIView):
     )
     def get(self, request):
         return _list_response(request, creator_uid=request.user_uid)
+
+
+class ProposalConfirmAPIView(APIView):
+    permission_classes = WRITE_PERMISSIONS
+    parser_classes = [JSONParser]
+
+    @swagger_auto_schema(
+        operation_description=(
+            "L'autor accepta una proposta `to_check`, tal com és o canviant-ne `region`, `departement` o `altitude` (els "
+            "que no s'envien es queden igual; `null` els buida). Passa a `pending` i ja no es pot modificar. 404 si no "
+            "existeix o és d'un altre; 409 `proposal_already_confirmed` si no és `to_check`."),
+        manual_parameters=[IDEMPOTENCY_KEY_PARAM],
+        request_body=ConfirmProposalSerializer,
+        responses={200: openapi.Response(description='Proposta confirmada', schema=ProposalSerializer,
+                                         examples={'application/json': EXAMPLE_REFUGE_PROPOSAL_RESPONSE}),
+                   400: ERROR_400_INVALID_PARAMS, 401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN,
+                   404: ERROR_404_PROPOSAL_NOT_FOUND, 409: ERROR_409_PROPOSAL_ALREADY_REVIEWED,
+                   422: ERROR_422_IDEMPOTENCY_KEY_REUSED, 500: ERROR_500_INTERNAL_ERROR},
+        tags=['Refuge Proposals'],
+    )
+    @idempotent
+    def post(self, request, proposal_id):
+        serializer = ConfirmProposalSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({'error': 'Invalid data', 'details': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            proposal = services.confirm_proposal(
+                proposal_id=proposal_id, creator_uid=request.user_uid, changes=serializer.validated_data)
+        except services.ProposalNotFound as exc:
+            return _review_error(exc)
+        except services.ProposalAlreadyConfirmed:
+            return Response(coded_error('proposal_already_confirmed', ALREADY_CONFIRMED),
+                            status=status.HTTP_409_CONFLICT)
+        except Exception as exc:
+            return server_error(ERR_CONFIRM, exc, logger=logger)
+        return Response(ProposalSerializer(proposal).data)
 
 
 class ProposalApproveAPIView(APIView):

@@ -106,6 +106,7 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `renovations/<id>/participants/<uid>/` | `apps.renovations.views.RenovationParticipantDetailAPIView` | DELETE | IsAuthenticated + HasProfile; service: el propi participant (surt) o el creador (expulsa) |
 | `refuges-proposals/` | `apps.proposals.views.ProposalCollectionAPIView` | POST / GET | IsAuthenticated + HasProfile; POST: + IsNotBlocked + IsAgeConfirmed (409 `possible_duplicates`); GET: + IsNotBlocked + IsFirebaseAdmin |
 | `my-refuges-proposals/` | `apps.proposals.views.MyProposalCollectionAPIView` | GET | IsAuthenticated + HasProfile (un admin hi veu només les seves) |
+| `refuges-proposals/<id>/confirm/` | `apps.proposals.views.ProposalConfirmAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed (només l'autor d'una `to_check`) |
 | `refuges-proposals/<id>/approve/` · `reject/` | `apps.proposals.views.Proposal{Approve,Reject}APIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (un admin pot aprovar la seva; aprovar pot donar 409 per proposta ja revisada o enllaç d'un altre refugi) |
 
 Fora de `/api/`: `admin/` (Django admin), `swagger/`, `swagger.json|yaml`, `redoc/` (`refugis_lliures/urls.py`). Són públiques i l'esquema costa 100-200 ms de CPU: `apps/core/swagger/views.py` el genera un cop per procés i format, sense `host` ni `schemes` (valen els de la URL del document) **[FET]**. El `cache_timeout` de drf-yasg no serviria: la clau inclou la query i les capçaleres.

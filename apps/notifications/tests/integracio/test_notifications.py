@@ -136,6 +136,15 @@ def test_revisar_una_proposta_avisa_l_autor(people, push):
         ('token-u2', "S'ha rebutjat la teva proposta", 'Refugi A', f'proposta/{second.pk}')]
 
 
+def test_una_proposta_feta_sense_connexio_avisa_l_autor_perque_la_revisi(people, push):
+    payload = {'name': 'Cabana Nova', 'coord': {'lat': 41.0, 'long': 1.0}}
+    with patch('apps.proposals.services.elevation.get_elevation', return_value=1855):
+        sent = push('u1', lambda: proposals.create_proposal(
+            creator_uid='u1', action='create', payload=payload, complete_missing=True))
+    assert sent == [('token-u1', "S'ha pujat la teva proposta: revisa-la",
+                     "Cabana Nova: comprova'n el municipi, la regió i l'altitud", f'proposta/{push.result.pk}')]
+
+
 def test_eliminar_un_refugi_avisa_tambe_els_autors_de_les_altres_propostes(people, push):
     delete = propose('u1', 'delete', people)
     other = propose('u2', refuge=people, payload={'altitude': 2000})

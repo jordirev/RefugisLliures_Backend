@@ -79,7 +79,7 @@ def make_proposal(action='create', *, creator='u1', refuge=None, payload=_UNSET,
     if snapshot is _UNSET:
         snapshot = snapshot_of(refuge) if action in ('update', 'delete') else None
     created = created_at or at(minutes)
-    if status != 'pending':
+    if status not in ('pending', 'to_check'):
         reviewed_at = reviewed_at or created + timedelta(minutes=1)
         reviewer = reviewer if reviewer is not None else 'adm'
     refuge_id = getattr(refuge, 'pk', refuge)

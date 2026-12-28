@@ -17,6 +17,7 @@ class Action(models.TextChoices):
 
 
 class Status(models.TextChoices):
+    TO_CHECK = 'to_check'
     PENDING = 'pending'
     APPROVED = 'approved'
     REJECTED = 'rejected'
