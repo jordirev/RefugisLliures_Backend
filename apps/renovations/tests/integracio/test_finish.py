@@ -13,7 +13,7 @@ from apps.renovations import selectors, services
 from apps.renovations.models import Renovation
 from apps.renovations.tests.helpers import (
     FINISHED, PROFILE_REQUIRED, RENOVATIONS, api_get, api_patch, api_post, day, make_renovation, make_user, missing_uuid,
-    new_body, refuge_reno_url, reno_url, renovation_row, sql, user_claims)
+    new_body, participants_of, refuge_reno_url, reno_url, renovation_row, sql, user_claims)
 
 pytestmark = [pytest.mark.django_db, pytest.mark.db_infra, pytest.mark.integration, pytest.mark.real_permissions]
 
@@ -218,6 +218,35 @@ def test_les_dates_d_una_acabada_ja_no_canvien_pero_el_text_si(client, world, en
     assert response.status_code == 409 and response.json()['code'] == 'renovation_finished'
     assert renovation_row(rid) == before
     assert api_patch(client, reno_url(rid), user_claims('u1'), {'description': 'Teulada'}).status_code == 200
+
+
+def join(client, rid, uid):
+    return api_post(client, reno_url(rid, 'participants'), user_claims(uid), {})
+
+
+@pytest.mark.parametrize('ended_by', ['date', 'hand'])
+def test_a_una_d_acabada_ja_no_s_hi_pot_apuntar_ningu(client, phones, delivered, sent, ended_by):
+    fin = day(-1) if ended_by == 'date' else day(3)
+    rid = make_renovation(phones.refuge, 'u1', ini=day(-2), fin=fin, link='https://t.me/+grup', participants=['u2'],
+                          expelled=['u4'])
+    if ended_by == 'hand':
+        assert finish(client, rid).status_code == 200
+    sent.clear()
+
+    response = join(client, rid, 'u3')
+    assert (response.status_code, response.json()['code']) == (409, 'renovation_finished')
+    assert 't.me' not in response.content.decode()
+    assert participants_of(rid) == ['u2']
+    assert sent == []
+    assert ids(api_get(client, FINISHED, user_claims('u3'))) == []
+    assert (join(client, rid, 'u1').status_code, join(client, rid, 'u4').status_code) == (400, 403)
+    assert 'code' not in join(client, rid, 'u2').json()
+
+
+def test_l_ultim_dia_encara_s_hi_pot_apuntar(client, world):
+    rid = make_renovation(world.refuge, 'u1', ini=day(-2), fin=day(0))
+    assert join(client, rid, 'u3').status_code == 200
+    assert participants_of(rid) == ['u3']
 
 
 def test_qui_elimina_el_compte_conserva_la_reforma_acabada_avui_com_a_anonima(client, world):

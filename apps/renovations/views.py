@@ -47,6 +47,7 @@ MSG_NOT_CREATOR_FINISH = 'Només el creador pot donar la reforma per acabada'
 MSG_NOT_CREATOR_DELETE = 'Només el creador pot eliminar la reforma'
 MSG_INVALID_DATES = "La data d'inici no pot ser posterior a la data de finalització"
 MSG_FINISHED = "No es poden canviar les dates d'una reforma acabada"
+MSG_JOIN_FINISHED = "No et pots apuntar a una reforma acabada"
 MSG_NOT_STARTED = 'La reforma encara no ha començat'
 MSG_OVERLAP = 'Hi ha una altra reforma que se solapa temporalment en aquest refugi'
 MSG_CREATOR_CANNOT_JOIN = 'El creador no pot unir-se a la seva pròpia reforma'
@@ -242,7 +243,8 @@ class RenovationParticipantsAPIView(ContentWritePermissionsMixin, APIView):
 
     @swagger_auto_schema(
         tags=TAGS, operation_description="Afegeix l'usuari autenticat com a participant (el creador no pot; un "
-                                         "expulsat no pot tornar-hi).",
+                                         "expulsat no pot tornar-hi; a una d'acabada ja no s'hi apunta ningú: 409 "
+                                         "`renovation_finished`).",
         manual_parameters=[_id_param()],
         responses={200: openapi.Response('Reforma amb el nou participant', RenovationSerializer,
                                          examples={'application/json': EXAMPLE_RENOVATION_WITH_PARTICIPANTS}),
@@ -260,6 +262,8 @@ class RenovationParticipantsAPIView(ContentWritePermissionsMixin, APIView):
             return Response({'error': MSG_EXPELLED}, status=status.HTTP_403_FORBIDDEN)
         except services.AlreadyParticipant:
             return Response({'error': MSG_ALREADY_PARTICIPANT}, status=status.HTTP_409_CONFLICT)
+        except services.RenovationFinished:
+            return Response(coded_error('renovation_finished', MSG_JOIN_FINISHED), status=status.HTTP_409_CONFLICT)
         except Exception as exc:
             return server_error(ERR_JOIN, exc, logger=logger)
         return _json(renovation)

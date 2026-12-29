@@ -290,6 +290,8 @@ def test_acabar_la_i_penjar_hi_fotos(make_user, refuge, upload):
         assert ids(client.get(f'{URL}finished/').json()) == [renovation['id']]
     frozen = creator.patch(one(renovation), {'fin_date': day(9)})
     assert (frozen.status_code, frozen.json()['code']) == (409, 'renovation_finished')
+    late = join(visitor, renovation)
+    assert (late.status_code, late.json()['code']) == (409, 'renovation_finished')
 
     first = upload(guest, 'renovation', renovation_id=renovation['id']).json()['uploaded'][0]
     second = upload(creator, 'renovation', renovation_id=renovation['id'], refuge_id=refuge).json()['uploaded'][0]
