@@ -2,11 +2,13 @@ from typing import Optional
 
 from apps.core.ids import parse_uuid
 
-from .models import RefugeProposal
+from .models import RefugeProposal, Status
 
 
 def list_proposals(*, status: Optional[str] = None, refuge_id=None, creator_uid: Optional[str] = None) -> list:
     queryset = RefugeProposal.objects.all()
+    if not creator_uid:
+        queryset = queryset.exclude(status=Status.TO_CHECK)
     if status:
         queryset = queryset.filter(status=status)
     if refuge_id is not None:

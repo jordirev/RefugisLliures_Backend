@@ -13,6 +13,7 @@ class Event(Enum):
     RENOVATION_JOINED = Kind.RENOVATION_JOINED, 'joined'
     RENOVATION_FINISHED = Kind.RENOVATION_FINISHED, 'finished'
     DOUBT_ANSWERED = Kind.DOUBT_ANSWERS, 'answered'
+    PROPOSAL_TO_CHECK = Kind.PROPOSALS, 'to_check'
     PROPOSAL_APPROVED = Kind.PROPOSALS, 'approved'
     PROPOSAL_REJECTED = Kind.PROPOSALS, 'rejected'
     CONTENT_REMOVED = Kind.MODERATION, 'removed'
@@ -82,6 +83,16 @@ TEXTS = {
         'gl': ('Responderon á túa dúbida', '{refuge}'),
         'oc': ('An responut ath tòn dobte', '{refuge}'),
         'pt': ('Responderam à tua dúvida', '{refuge}'),
+    },
+    Event.PROPOSAL_TO_CHECK: {
+        'ca': ("S'ha pujat la teva proposta: revisa-la", "{refuge}: comprova'n el municipi, la regió i l'altitud"),
+        'es': ('Se ha subido tu propuesta: revísala', '{refuge}: comprueba el municipio, la región y la altitud'),
+        'en': ('Your proposal is uploaded: check it', '{refuge}: check the town, region and altitude'),
+        'fr': ('Ta proposition est envoyée : vérifie-la', "{refuge} : vérifie la commune, la région et l'altitude"),
+        'eu': ('Zure proposamena igo da: berrikusi', '{refuge}: egiaztatu udalerria, eskualdea eta altitudea'),
+        'gl': ('Subiuse a túa proposta: revísaa', '{refuge}: comproba o concello, a rexión e a altitude'),
+        'oc': ("S'a pujat era tua proposta: repassa-la", "{refuge}: compròva eth municipi, era region e era altitud"),
+        'pt': ('A tua proposta foi enviada: revê-a', '{refuge}: verifica o município, a região e a altitude'),
     },
     Event.PROPOSAL_APPROVED: {
         'ca': ("S'ha aprovat la teva proposta", '{refuge}'),

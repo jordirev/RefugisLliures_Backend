@@ -117,7 +117,7 @@ def test_les_rutes_viuen_a_apps_proposals():
             routes[route] = cls
     one = 'api/refuges-proposals/<str:proposal_id>/'
     assert set(routes) == {'api/refuges-proposals/', 'api/my-refuges-proposals/', one, f'{one}approve/',
-                           f'{one}reject/', f'{one}cancel/'}, routes
+                           f'{one}reject/', f'{one}cancel/', f'{one}confirm/'}, routes
     for route, cls in routes.items():
         assert cls.__module__ == 'apps.proposals.views', (route, cls)
 

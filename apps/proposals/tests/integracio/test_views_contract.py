@@ -13,7 +13,7 @@ from apps.proposals.tests.helpers import (
 pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration,
               pytest.mark.real_permissions]
 
-INVALID_STATUS = "Invalid status filter: {}. Must be 'pending', 'approved', or 'rejected'"
+INVALID_STATUS = "Invalid status filter: {}. Must be 'to_check', 'pending', 'approved', or 'rejected'"
 ISO_MADRID = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?\+0[12]:00$')
 
 
