@@ -82,7 +82,7 @@ def test_columnes(migrator_db):
     c = _columns(migrator_db)
     assert set(c) == {'id', 'user_uid', 'target', 'content_type', 'size', 'quarantine_key', 'refuge_id',
                       'experience_id', 'external_source_url', 'taken_at', 'status', 'rights_confirmed_at', 'created_at',
-                      'expire_at', 'result_key', 'failure_reason'}
+                      'expire_at', 'result_key', 'failure_reason', 'renovation_id'}
     assert (c['taken_at'][1], c['taken_at'][2]) == ('timestamptz', 'YES')
     assert (c['id'][1], c['id'][2]) == ('uuid', 'NO') and c['id'][3].lower().startswith('uuidv7()')
     assert (c['user_uid'][1], c['user_uid'][2], c['user_uid'][4]) == ('varchar', 'NO', 128)
@@ -139,7 +139,8 @@ def test_unique_quarantine_key(migrator_db):
 
 
 @pytest.mark.parametrize('column,target', [('user_uid', 'users.users'), ('refuge_id', 'refuges.refuges'),
-                                           ('experience_id', 'activity.experiences')])
+                                           ('experience_id', 'activity.experiences'),
+                                           ('renovation_id', 'activity.renovations')])
 def test_fk_real_cascade_diferible_amb_el_nom_del_disseny(migrator_db, column, target):
     fks = [f for f in _fks(migrator_db) if f[5] == [column]]
     assert len(fks) == 1, f'falta la FK upload_intents.{column} (db_constraint=False + RunSQL, §6.3)'
@@ -148,8 +149,8 @@ def test_fk_real_cascade_diferible_amb_el_nom_del_disseny(migrator_db, column, t
     assert name == f'upload_intents_{column}_fk'
 
 
-def test_nomes_hi_ha_les_tres_fk_del_disseny(migrator_db):
-    assert len(_fks(migrator_db)) == 3
+def test_nomes_hi_ha_les_quatre_fk_del_disseny(migrator_db):
+    assert len(_fks(migrator_db)) == 4
 
 
 def test_indexs(migrator_db):
@@ -159,6 +160,7 @@ def test_indexs(migrator_db):
     assert 'user_uid, created_at DESC' in cols, idx
     assert 'refuge_id' in cols and 'refuge_id IS NOT NULL' in cols['refuge_id'], idx
     assert 'experience_id' in cols and 'experience_id IS NOT NULL' in cols['experience_id'], idx
+    assert 'renovation_id' in cols and 'renovation_id IS NOT NULL' in cols['renovation_id'], idx
 
 
 def test_cap_index_like_de_django(migrator_db):

@@ -21,6 +21,7 @@ class Renovation(models.Model):
     description = models.TextField()
     materials_needed = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(db_default=TransactionNow())
+    finished_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'activity"."renovations'

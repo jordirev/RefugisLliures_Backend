@@ -499,6 +499,7 @@ Substitueix el *map* `media_metadata` del document del refugi. Un mitjà és una
 | `refuge_id` | `uuid` | NO | — | FK → `refuges.refuges` `CASCADE` |
 | `creator_uid` | `varchar(128)` | NO | — | FK → `users.users` `CASCADE` (les fotos d'un usuari s'esborren amb ell) |
 | `experience_id` | `uuid` | SÍ | — | FK → `activity.experiences` `CASCADE` (la columna i la FK s'afegeixen al chunk 7; **chunk 7 (implementat)**: `refuges.0002`, FK `refuge_media_experience_id_fk` i índex parcial `refuge_media_experience_idx`) |
+| `renovation_id` | `uuid` | SÍ | — | FK → `activity.renovations` **`SET NULL`** (la foto és del refugi: sobreviu a la reforma). `refuges.0011`, índex parcial `refuge_media_renovation_idx`; `media_insert` exigeix que la reforma sigui de l'usuari o que hi estigui apuntat |
 | `media_type` | `varchar(5)` | NO | — | `image`/`video` |
 | `content_type` | `varchar(100)` | NO | — | |
 | `status` | `varchar(24)` | NO | `'visible'` | `visible`/`hidden_pending_review`/`removed` |
@@ -654,6 +655,7 @@ Grants: `SELECT, INSERT, DELETE` i `UPDATE (num_visitors)` (cap altra columna).
 
 Restriccions:
 - `renovations_dates_ck`: **`ini_date <= fin_date`** (decisió del PO: es permeten reformes d'un sol dia; **la mateixa regla** al serializer (`validate_dates` ja rebutja només `ini > fin`) i al `__post_init__` del model, que avui exigeix `<` → es tanca A1)
+- `finished_at` (`timestamptz`, NULL; `renovations.0002`): quan es va donar per acabada i es va avisar. La migració l'omple a les que ja havien passat, perquè no enviïn avisos vells.
 - `renovations_description_ck`: `btrim(description) <> ''`
 
 
@@ -1003,6 +1005,8 @@ Intents de pujada directa (URL PUT prefirmada a `quarantine/{id}`). TTL funciona
 
 `external_source_url` (`text`, NULL; `uploads.0002`): es copia a `refuge_media.external_source_url` en confirmar; mateix `CHECK` (`upload_intents_external_source_url_ck`).
 `taken_at` (`timestamptz`, NULL; `uploads.0003`): quan es va fer la foto segons l'app; es copia a `refuge_media.taken_at` en confirmar si el fitxer no porta la data.
+
+`renovation_id` (`uuid`, NULL, FK → `activity.renovations` `CASCADE`; `uploads.0004`): només amb `target='renovation'`, que demana també `refuge_id`; `intents_insert` hi aplica la mateixa regla que `media_insert`.
 
 Restriccions: `upload_intents_target_ck`, `_status_ck`, `_failure_reason_ck` (§3);
 `upload_intents_shape_ck`: `(target='avatar' AND refuge_id IS NULL AND experience_id IS NULL) OR (target='refuge' AND refuge_id IS NOT NULL AND experience_id IS NULL) OR (target='experience' AND refuge_id IS NOT NULL AND experience_id IS NOT NULL)` (és `UploadIntent.__post_init__`);

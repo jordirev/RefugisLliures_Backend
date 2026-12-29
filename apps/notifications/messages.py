@@ -11,6 +11,7 @@ class Event(Enum):
     RENOVATION_CANCELLED = Kind.RENOVATION_CHANGES, 'cancelled'
     RENOVATION_ON_VISIT = Kind.RENOVATION_ON_VISIT, 'on_visit'
     RENOVATION_JOINED = Kind.RENOVATION_JOINED, 'joined'
+    RENOVATION_FINISHED = Kind.RENOVATION_FINISHED, 'finished'
     DOUBT_ANSWERED = Kind.DOUBT_ANSWERS, 'answered'
     PROPOSAL_APPROVED = Kind.PROPOSALS, 'approved'
     PROPOSAL_REJECTED = Kind.PROPOSALS, 'rejected'
@@ -61,6 +62,16 @@ TEXTS = {
         'gl': ('{person} apuntouse á túa reforma', '{refuge}: {dates}'),
         'oc': ("{person} s'a apuntat ara tua reforma", '{refuge}: {dates}'),
         'pt': ('{person} juntou-se à tua renovação', '{refuge}: {dates}'),
+    },
+    Event.RENOVATION_FINISHED: {
+        'ca': ('La reforma ha acabat', '{refuge}: tens fotos de com ha quedat? Penja-les'),
+        'es': ('La reforma ha terminado', '{refuge}: ¿tienes fotos de cómo ha quedado? Súbelas'),
+        'en': ('The repair is finished', '{refuge}: got photos of how it turned out? Add them'),
+        'fr': ('Les travaux sont terminés', '{refuge} : tu as des photos du résultat ? Ajoute-les'),
+        'eu': ('Auzolana amaitu da', '{refuge}: nola geratu den erakusten duen argazkirik baduzu? Igo'),
+        'gl': ('A reforma rematou', '{refuge}: tes fotos de como quedou? Súbeas'),
+        'oc': ('Era reforma a acabat', '{refuge}: as fòtos de com a demorat? Penja-les'),
+        'pt': ('A renovação terminou', '{refuge}: tens fotos de como ficou? Partilha-as'),
     },
     Event.DOUBT_ANSWERED: {
         'ca': ('Han respost el teu dubte', '{refuge}'),

@@ -72,7 +72,7 @@ def export_user_data(uid: str, presign) -> Dict[str, Any]:
             'answers': own(Answer, 'creator_id', 'id', 'doubt_id', 'parent_answer_id', 'message', 'created_at',
                            refuge_name=F('doubt__refuge__name')),
             'renovations_created': own(Renovation, 'creator_id', 'id', 'refuge_id', 'ini_date', 'fin_date',
-                                       'description', 'materials_needed', 'created_at',
+                                       'description', 'materials_needed', 'created_at', 'finished_at',
                                        group_link=F('group_link_row__group_link'), **refuge),
             'renovations_joined': own(RenovationParticipant, 'user_id', 'renovation_id', 'created_at', **renovation),
             'renovations_expelled': own(RenovationExpelled, 'user_id', 'renovation_id', 'expelled_at',
@@ -81,8 +81,8 @@ def export_user_data(uid: str, presign) -> Dict[str, Any]:
                              'comment', 'created_at', 'reviewed_at', 'rejection_reason', **refuge),
         }
         avatar = own(UserAvatar, 'user_id', *MEDIA_FIELDS, order=['uploaded_at'])
-        media = own(RefugeMedia, 'creator_id', *MEDIA_FIELDS, 'refuge_id', 'experience_id', 'media_type', 'status',
-                    'taken_at', 'rights_confirmed_at', 'external_source_url', order=['uploaded_at'], **refuge)
+        media = own(RefugeMedia, 'creator_id', *MEDIA_FIELDS, 'refuge_id', 'experience_id', 'renovation_id', 'media_type',
+                    'status', 'taken_at', 'rights_confirmed_at', 'external_source_url', order=['uploaded_at'], **refuge)
         uploads = own(UploadIntent, 'user_id', 'id', 'target', 'content_type', 'size', 'status', 'taken_at',
                       'rights_confirmed_at', 'created_at')
         moderation = {

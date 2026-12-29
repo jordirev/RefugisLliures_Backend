@@ -1,13 +1,16 @@
 import logging
+from datetime import timedelta
 from typing import Optional
 
 from django.db import IntegrityError, connection, transaction
 
 from apps.core.db_errors import constraint_name, fk_checked_now
+from apps.core.db_functions import TransactionNow
 from apps.core.ids import parse_uuid
+from apps.core.rls import system_context
 from apps.core.timezone_utils import get_madrid_today
 from apps.notifications.messages import Event
-from apps.notifications.services import notify
+from apps.notifications.services import deliver, notify
 from apps.refuges import selectors as refuge_selectors
 from apps.visits.models import VisitParticipant
 
@@ -17,6 +20,7 @@ from .models import Renovation, RenovationExpelled, RenovationGroupLink, Renovat
 logger = logging.getLogger(__name__)
 
 ERASED_TEXT = '-'
+END_NOTICE_DAYS = 7
 
 OVERLAP_CONSTRAINT = 'renovations_no_overlap'
 EXPELLED_CONSTRAINT = 'renovation_participants_not_expelled_ck'
@@ -39,6 +43,14 @@ class NotRenovationCreator(Exception):
 
 
 class InvalidDates(Exception):
+    pass
+
+
+class RenovationFinished(Exception):
+    pass
+
+
+class RenovationNotStarted(Exception):
     pass
 
 
@@ -109,9 +121,9 @@ def _overlap_error(refuge_id, ini_date, fin_date, exclude_id=None) -> Overlappin
     return OverlappingRenovation(selectors.find_overlapping(refuge_id, ini_date, fin_date, exclude_id))
 
 
-def _notify(event: Event, renovation: Renovation, uids, **values) -> None:
+def _notify(event: Event, renovation: Renovation, uids, send=notify, **values) -> None:
     path = 'reformes' if event == Event.RENOVATION_CANCELLED else f'reforma/{renovation.pk}'
-    notify(event, uids, path, refuge_id=renovation.refuge_id, dates=(renovation.ini_date, renovation.fin_date), **values)
+    send(event, uids, path, refuge_id=renovation.refuge_id, dates=(renovation.ini_date, renovation.fin_date), **values)
 
 
 def _notify_visitors(renovation: Renovation, previous_dates=None) -> None:
@@ -166,6 +178,8 @@ def update_renovation(renovation_id, uid: str, **fields) -> Renovation:
             raise InvalidDates()
         previous_dates = (renovation.ini_date, renovation.fin_date)
         if (ini_date, fin_date) != previous_dates:
+            if has_ended(renovation):
+                raise RenovationFinished()
             _lock_refuge_calendar(renovation.refuge_id)
             overlap = selectors.find_overlapping(renovation.refuge_id, ini_date, fin_date, exclude_id=pk)
             if overlap is not None:
@@ -190,8 +204,65 @@ def update_renovation(renovation_id, uid: str, **fields) -> Renovation:
         return updated
 
 
+def has_ended(renovation: Renovation) -> bool:
+    return renovation.finished_at is not None or renovation.fin_date < get_madrid_today()
+
+
+def _people(renovation: Renovation) -> list:
+    return [renovation.creator_id, *renovation.participants_uids]
+
+
+def is_member(renovation: Renovation, uid: str) -> bool:
+    return uid in _people(renovation)
+
+
+def finish_renovation(renovation_id, uid: str) -> Renovation:
+    pk = _renovation_pk(renovation_id)
+    with transaction.atomic():
+        if _creator_of(pk) != uid:
+            raise NotRenovationCreator()
+        renovation = Renovation.objects.select_for_update().filter(pk=pk).first()
+        if renovation is None:
+            raise RenovationNotFound()
+        if has_ended(renovation):
+            return selectors.get_renovation(pk)
+        today = get_madrid_today()
+        if renovation.ini_date > today:
+            raise RenovationNotStarted()
+        Renovation.objects.filter(pk=pk).update(fin_date=today, finished_at=TransactionNow())
+        finished = selectors.get_renovation(pk)
+        _notify(Event.RENOVATION_FINISHED, finished, _people(finished))
+        return finished
+
+
+def _close_ended(pk) -> bool:
+    with system_context():
+        if not Renovation.objects.select_for_update(skip_locked=True).filter(pk=pk, finished_at__isnull=True).exists():
+            return False
+        Renovation.objects.filter(pk=pk).update(finished_at=TransactionNow())
+        renovation = selectors.get_renovation(pk)
+        if renovation.fin_date >= get_madrid_today() - timedelta(days=END_NOTICE_DAYS):
+            _notify(Event.RENOVATION_FINISHED, renovation, _people(renovation), send=deliver)
+    return True
+
+
+def close_ended_renovations() -> tuple[int, int]:
+    """Tanca les que han passat de data i n'avisa. Si un avís falla, aquella queda oberta per a la propera vegada."""
+    with system_context():
+        pending = list(Renovation.objects.filter(finished_at__isnull=True, fin_date__lt=get_madrid_today())
+                       .order_by('fin_date', 'id').values_list('pk', flat=True))
+    closed = failed = 0
+    for pk in pending:
+        try:
+            closed += _close_ended(pk)
+        except Exception:
+            logger.exception("No s'ha pogut tancar la reforma %s", pk)
+            failed += 1
+    return closed, failed
+
+
 def _delete_and_notify(renovations) -> int:
-    upcoming = list(selectors.annotated().filter(pk__in=renovations.values('pk'), fin_date__gte=get_madrid_today()))
+    upcoming = list(selectors.annotated().filter(selectors.is_current(), pk__in=renovations.values('pk')))
     deleted = renovations.delete()[0]
     for renovation in upcoming:
         _notify(Event.RENOVATION_CANCELLED, renovation, renovation.participants_uids)
@@ -257,9 +328,9 @@ def remove_participant(renovation_id, participant_uid: str, requester_uid: str) 
 
 
 def delete_current_by_creator(uid: str) -> int:
-    return _delete_and_notify(Renovation.objects.filter(creator_id=uid, fin_date__gte=get_madrid_today()))
+    return _delete_and_notify(Renovation.objects.filter(selectors.is_current(), creator_id=uid))
 
 
 def clear_past_texts(uid: str) -> None:
-    Renovation.objects.filter(creator_id=uid, fin_date__lt=get_madrid_today()).update(
+    Renovation.objects.filter(selectors.is_ended(), creator_id=uid).update(
         description=ERASED_TEXT, materials_needed=None)

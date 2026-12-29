@@ -113,7 +113,7 @@ def test_llista_forma_per_a_un_alie_sense_enllac_ni_expulsats(client, world):
     assert item == {'id': str(rid), 'creator_uid': 'u1', 'refuge_id': str(world.refuge.pk),
                     'ini_date': day(5).isoformat(), 'fin_date': day(9).isoformat(),
                     'description': 'Pintar la cabana', 'materials_needed': 'Fusta',
-                    'participants_uids': ['u2', 'u3']}
+                    'finished_at': None, 'participants_uids': ['u2', 'u3']}
 
 
 def test_llista_nomes_actives_inclou_la_que_acaba_avui_i_ordena_per_inici(client, world):
@@ -275,7 +275,7 @@ def test_detall_forma_i_valors(client, world):
     assert r.json() == {'id': str(rid), 'creator_uid': 'u1', 'refuge_id': str(world.refuge.pk),
                         'ini_date': day(5).isoformat(), 'fin_date': day(9).isoformat(),
                         'description': 'Pintar la cabana', 'materials_needed': None,
-                        'participants_uids': ['u3', 'u2'], 'group_link': LINK}
+                        'finished_at': None, 'participants_uids': ['u3', 'u2'], 'group_link': LINK}
 
 
 def test_detall_d_una_reforma_acabada_tambe_es_veu(client, world):

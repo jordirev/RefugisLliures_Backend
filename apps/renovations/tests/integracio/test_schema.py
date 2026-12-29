@@ -84,7 +84,8 @@ def test_taula_amb_rls_sense_force_i_propietat_del_migrator(migrator_db, table):
 def test_columnes_de_renovations(migrator_db):
     c = _columns(migrator_db, REN)
     assert set(c) == {'id', 'refuge_id', 'creator_uid', 'ini_date', 'fin_date', 'description', 'materials_needed',
-                      'created_at'}
+                      'created_at', 'finished_at'}
+    assert (c['finished_at'][1], c['finished_at'][2]) == ('timestamptz', 'YES')
     assert (c['id'][1], c['id'][2]) == ('uuid', 'NO') and 'uuidv7()' in c['id'][3]
     assert (c['refuge_id'][1], c['refuge_id'][2]) == ('uuid', 'NO')
     assert (c['creator_uid'][1], c['creator_uid'][2], c['creator_uid'][4]) == ('varchar', 'YES', 128)

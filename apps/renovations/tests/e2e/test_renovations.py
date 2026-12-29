@@ -72,7 +72,7 @@ def test_les_dades_de_les_seeds_es_llegeixen_per_l_api(seeded, admin):
     expected = {
         'id': future, 'creator_uid': seed_uid('anna'), 'refuge_id': llac, 'ini_date': day(20), 'fin_date': day(25),
         'description': 'Reforma de prova «reforma-futura»', 'materials_needed': 'Fusta i claus',
-        'participants_uids': [seed_uid('biel')]}
+        'finished_at': None, 'participants_uids': [seed_uid('biel')]}
     for reader in (seeded('anna'), seeded('biel'), admin):
         assert reader.get(f'{URL}{future}/').json() == {
             **expected, 'group_link': 'https://seed.invalid/grup/reforma-futura'}
@@ -103,7 +103,8 @@ def test_cicle_complet_amb_l_enllac_nomes_per_a_qui_hi_participa(make_user, refu
     renovation = create(creator, refuge, materials_needed='Fusta 🪵', creator_uid='algu-altre', participants_uids=['x'])
     assert renovation == {
         'id': renovation['id'], 'creator_uid': creator.uid, 'refuge_id': refuge, 'ini_date': start, 'fin_date': day(12),
-        'description': 'Teulada nova', 'materials_needed': 'Fusta 🪵', 'participants_uids': [], 'group_link': LINK}
+        'description': 'Teulada nova', 'materials_needed': 'Fusta 🪵', 'finished_at': None,
+        'participants_uids': [], 'group_link': LINK}
     for reader in (creator, admin):
         assert reader.get(one(renovation)).json() == renovation
     for reader in (guest, seeded('bloquejat'), seeded('sense-edat')):
@@ -266,11 +267,69 @@ def test_nomes_el_creador_edita_i_esborra(creator, guest, admin, editable):
     assert creator.get(one(editable)).json() == editable
 
 
+def photos_of(client, refuge):
+    return [(photo['key'], photo['creator_uid'], photo['renovation_id'])
+            for photo in client.get(f'/refuges/{refuge}/media/').json()['media']]
+
+
+def test_acabar_la_i_penjar_hi_fotos(make_user, refuge, upload):
+    creator, guest, visitor = make_user(), make_user(), make_user()
+    renovation = create(creator, refuge, 0, 5)
+    assert join(guest, renovation).status_code == 200
+    ask = {'target': 'renovation', 'rights_confirmed': True, 'renovation_id': renovation['id'],
+           'files': [{'content_type': 'image/jpeg', 'size': 9}]}
+    early = guest.post('/media/upload-intents/', ask)
+    assert (early.status_code, early.json()['code']) == (409, 'renovation_not_finished')
+
+    assert guest.post(one(renovation, 'finish')).status_code == 403
+    finished = creator.post(one(renovation, 'finish')).json()
+    assert (finished['fin_date'], finished['participants_uids']) == (day(0), [guest.uid]) and finished['finished_at']
+    assert creator.post(one(renovation, 'finish')).json() == finished
+    assert renovation['id'] not in ids(creator.get(URL).json())
+    for client in (creator, guest):
+        assert ids(client.get(f'{URL}finished/').json()) == [renovation['id']]
+    frozen = creator.patch(one(renovation), {'fin_date': day(9)})
+    assert (frozen.status_code, frozen.json()['code']) == (409, 'renovation_finished')
+
+    first = upload(guest, 'renovation', renovation_id=renovation['id']).json()['uploaded'][0]
+    second = upload(creator, 'renovation', renovation_id=renovation['id'], refuge_id=refuge).json()['uploaded'][0]
+    plain = upload(visitor, 'refuge', refuge_id=refuge).json()['uploaded'][0]
+    outsider = visitor.post('/media/upload-intents/', ask)
+    assert (outsider.status_code, outsider.json()['code']) == (403, 'not_participant')
+    assert sorted(photos_of(visitor, refuge)) == sorted([
+        (first['key'], guest.uid, renovation['id']), (second['key'], creator.uid, renovation['id'])]
+        + [(plain['key'], visitor.uid, None)])
+
+    assert create(visitor, refuge, 1, 2)['ini_date'] == day(1)
+    assert guest.delete(f'/users/{guest.uid}/').status_code == 204
+    assert first['key'] not in [key for key, *_ in photos_of(visitor, refuge)]
+    assert creator.delete(one(renovation)).status_code == 204
+    assert (second['key'], creator.uid, None) in photos_of(visitor, refuge)
+
+
+def test_una_que_encara_no_ha_comencat_no_es_pot_acabar(creator, refuge):
+    renovation = create(creator, refuge, 1, 2)
+    response = creator.post(one(renovation, 'finish'))
+    assert (response.status_code, response.json()['code']) == (409, 'renovation_not_started')
+    assert creator.get(one(renovation)).json() == renovation
+
+
+def test_el_proces_diari_tanca_les_que_han_passat_de_data(seeded, manage):
+    past, future = (f'{URL}{seed_id(name)}/' for name in ('reforma-passada', 'reforma-futura'))
+    for _ in range(2):
+        result = manage('close_ended_renovations')
+        assert result.returncode == 0, result.stderr
+    closed = seeded('biel').get(past).json()
+    assert closed['finished_at'] and closed['fin_date'] == day(-20)
+    assert seeded('biel').get(future).json()['finished_at'] is None
+
+
 def test_reforma_o_refugi_inexistents(creator):
     for wrong in (UNKNOWN, 'no-es-un-uuid', 'Xk29fjQ0aZ', '%00'):
         missing = {'id': wrong}
         for response in (creator.get(one(missing)), creator.patch(one(missing), {'description': 'x'}),
-                         creator.delete(one(missing)), join(creator, missing), remove(creator, missing, creator.uid)):
+                         creator.delete(one(missing)), creator.post(one(missing, 'finish')),
+                         join(creator, missing), remove(creator, missing, creator.uid)):
             assert (response.status_code, response.json()) == (404, {'error': NOT_FOUND})
         response = creator.get(f'/refuges/{wrong}/renovations/')
         assert (response.status_code, response.json()) == (404, {'error': REFUGE_NOT_FOUND})
@@ -282,7 +341,7 @@ def test_reforma_o_refugi_inexistents(creator):
 def test_cal_token_i_perfil(anonymous, login, editable, shared_refuge):
     stranger = login(seed_uid('sense-perfil'))
     calls = [('GET', URL), ('POST', URL), ('GET', one(editable)), ('PATCH', one(editable)), ('DELETE', one(editable)),
-             ('POST', one(editable, 'participants')), ('DELETE', one(editable, 'participants', stranger.uid)),
+             ('POST', one(editable, 'finish')), ('POST', one(editable, 'participants')), ('DELETE', one(editable, 'participants', stranger.uid)),
              ('GET', f'/refuges/{shared_refuge}/renovations/')]
     for method, path in calls:
         assert anonymous.request(method, path).status_code == 401, (method, path)
@@ -294,7 +353,7 @@ def test_cal_token_i_perfil(anonymous, login, editable, shared_refuge):
 def test_qui_no_pot_escriure_si_que_pot_llegir_i_esborrar(seeded, editable, shared_refuge, who, error):
     client = seeded(who)
     for response in (client.post(URL, body_for(shared_refuge)), client.post(URL, {}), join(client, editable),
-                     client.patch(one(editable), {'description': 'x'})):
+                     client.post(one(editable, 'finish')), client.patch(one(editable), {'description': 'x'})):
         assert (response.status_code, response.json()['code']) == (403, error)
     for path in (URL, one(editable), f'/refuges/{shared_refuge}/renovations/'):
         assert client.get(path).status_code == 200
@@ -305,6 +364,6 @@ def test_qui_no_pot_escriure_si_que_pot_llegir_i_esborrar(seeded, editable, shar
 
 def test_metodes_no_permesos(creator, editable):
     for method, path in (('PUT', URL), ('DELETE', URL), ('POST', one(editable)), ('PUT', one(editable)),
-                         ('GET', one(editable, 'participants')), ('GET', one(editable, 'participants', 'x')),
+                         ('GET', one(editable, 'finish')), ('GET', one(editable, 'participants')), ('GET', one(editable, 'participants', 'x')),
                          ('POST', f"/refuges/{editable['refuge_id']}/renovations/")):
         assert creator.request(method, path, json={}).status_code == 405, (method, path)

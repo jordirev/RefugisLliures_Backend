@@ -7,6 +7,7 @@ class Kind(models.TextChoices):
     RENOVATION_CHANGES = 'renovation_changes'
     RENOVATION_ON_VISIT = 'renovation_on_visit'
     RENOVATION_JOINED = 'renovation_joined'
+    RENOVATION_FINISHED = 'renovation_finished'
     DOUBT_ANSWERS = 'doubt_answers'
     PROPOSALS = 'proposals'
     MODERATION = 'moderation'

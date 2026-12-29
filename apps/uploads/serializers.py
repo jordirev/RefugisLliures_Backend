@@ -28,6 +28,7 @@ class MediaItemSerializer(serializers.Serializer):
     uploaded_at = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     taken_at = serializers.CharField(required=False, allow_null=True)
     experience_id = serializers.CharField(required=False, allow_null=True)
+    renovation_id = serializers.CharField(required=False, allow_null=True)
     external_source_url = serializers.CharField(required=False, allow_null=True)
 
 
@@ -82,6 +83,7 @@ class UploadIntentCreateSerializer(serializers.Serializer):
     target = serializers.ChoiceField(choices=list(UploadTarget.values))
     refuge_id = serializers.CharField(required=False, allow_blank=False, max_length=100)
     experience_id = serializers.CharField(required=False, allow_blank=False, max_length=100)
+    renovation_id = serializers.CharField(required=False, allow_blank=False, max_length=100)
     rights_confirmed = serializers.BooleanField(required=True)
     external_source_url = serializers.URLField(required=False, max_length=2048)
     files = UploadFileSpecSerializer(many=True, allow_empty=False)
@@ -102,6 +104,8 @@ class UploadIntentCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError({'refuge_id': "refuge_id és obligatori per a target=refuge"})
         if target == UploadTarget.EXPERIENCE and not attrs.get('experience_id'):
             raise serializers.ValidationError({'experience_id': "experience_id és obligatori per a target=experience"})
+        if target == UploadTarget.RENOVATION and not attrs.get('renovation_id'):
+            raise serializers.ValidationError({'renovation_id': "renovation_id és obligatori per a target=renovation"})
         if attrs.get('external_source_url') and target != UploadTarget.REFUGE:
             raise serializers.ValidationError({
                 'external_source_url': "external_source_url només s'admet per a target=refuge"})
