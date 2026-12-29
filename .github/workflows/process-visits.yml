@@ -40,6 +40,11 @@ jobs:
           PRODUCTION: 'true'
         run: python manage.py process_yesterday_visits --verbosity=1
 
+      - name: Release unchecked proposals
+        if: ${{ !cancelled() }}
+        env: *django
+        run: python manage.py release_unchecked_proposals
+
       # Esborren dades caducades de producció: apagades fins que es creï la variable de repositori PURGES_ENABLED=true.
       # Cada una és un pas a part perquè la fallada d'una no aturi les altres.
       # Els passos que també esborren fitxers d'R2 reben les R2_* (GitHub no admet `<<: *django`).

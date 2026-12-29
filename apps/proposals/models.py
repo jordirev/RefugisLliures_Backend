@@ -1,3 +1,4 @@
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
 from django.db.models.lookups import LessThanOrEqual
@@ -17,6 +18,7 @@ class Action(models.TextChoices):
 
 
 class Status(models.TextChoices):
+    TO_CHECK = 'to_check'
     PENDING = 'pending'
     APPROVED = 'approved'
     REJECTED = 'rejected'
@@ -45,6 +47,7 @@ class RefugeProposal(models.Model):
         db_column='reviewer_uid', related_name='+')
     reviewed_at = models.DateTimeField(null=True, blank=True)
     rejection_reason = models.TextField(null=True, blank=True)
+    fields_to_check = ArrayField(models.TextField(), null=True, blank=True)
 
     class Meta:
         db_table = 'proposals"."refuge_proposals'

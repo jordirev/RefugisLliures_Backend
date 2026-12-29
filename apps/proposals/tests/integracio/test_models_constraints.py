@@ -204,3 +204,9 @@ def test_model_crea_amb_defaults_de_la_bd(PM, world):
                                              payload={'name': 'x', 'coord': {'lat': 1, 'long': 1}})
         p.refresh_from_db()
     assert uuid7_ok(str(p.pk)) and p.status == 'pending' and p.created_at is not None
+
+
+def test_nomes_una_alta_sense_revisar_pot_ser_per_revisar(world):
+    make_proposal(status='to_check')
+    violates('refuge_proposals_review_ck', status='to_check', reviewer='adm')
+    violates('refuge_proposals_review_ck', action='update', refuge=world[0], status='to_check')

@@ -1,4 +1,5 @@
 import logging
+from datetime import timedelta
 from typing import Optional
 
 from django.contrib.gis.db.models.functions import Distance
@@ -15,19 +16,21 @@ from apps.core.rls import system_context
 from apps.idempotency.models import IdempotencyKey
 from apps.notifications.messages import Event
 from apps.notifications.services import notify
-from apps.refuges import selectors as refuge_selectors
+from apps.refuges import elevation, selectors as refuge_selectors
 from apps.refuges.models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia
 from apps.refuges.serializers import RefugiSerializer, refuge_to_dict
 from apps.refuges.translations import BASE_LANGUAGE
 
 from .models import Action, RefugeProposal, Status
-from .serializers import MAX_LINKS
+from .serializers import MAX_ALTITUDE, MAX_LINKS
 
 logger = logging.getLogger(__name__)
 
 DELETED_REASON = 'refuge has been deleted'
 DUPLICATE_RADIUS_M = 500
 MAX_DUPLICATES = 20
+PLACE_RADIUS_M = 5000
+CHECK_PERIOD = timedelta(days=7)
 REVIEWED = (Status.APPROVED, Status.REJECTED)
 
 
@@ -43,6 +46,10 @@ class ProposalAlreadyReviewed(Exception):
     def __init__(self, status):
         super().__init__(f'Proposal is already {status}')
         self.status = status
+
+
+class ProposalAlreadyConfirmed(Exception):
+    pass
 
 
 class ProposalPending(Exception):
@@ -67,9 +74,12 @@ def _snapshot(refuge: Refuge, language: str) -> dict:
     return dict(RefugiSerializer(refuge_to_dict(refuge, language=language)).data)
 
 
+def _point(coord: dict) -> Point:
+    return Point(coord['long'], coord['lat'], srid=4326)
+
+
 def find_possible_duplicates(payload: dict) -> list:
-    coord = payload['coord']
-    point = Point(coord['long'], coord['lat'], srid=4326)
+    point = _point(payload['coord'])
     queryset = refuge_selectors.filter_name_similar(Refuge.objects.all(), payload['name'].strip())
     # `ST_DWithin` (amb 1 m de marge) usa l'índex GiST; el tall exacte és `ST_Distance <= 500` (a la vora, `ST_DWithin` i
     # `ST_Distance` poden discrepar en 1e-13 m).
@@ -79,13 +89,43 @@ def find_possible_duplicates(payload: dict) -> list:
     return [{'id': str(pk), 'name': name, 'distance_m': round(distance.m)} for pk, name, distance in rows]
 
 
+def _missing_place(payload: dict) -> dict:
+    typed = {key: payload[key] for key in ('region', 'departement') if payload.get(key)}
+    if len(typed) == 2:
+        return {}
+    nearest = refuge_selectors.nearest_place(_point(payload['coord']), PLACE_RADIUS_M)
+    found = {key: value for key, value in zip(('region', 'departement'), nearest or ()) if value}
+    if any(value.casefold() != found.get(key, '').casefold() for key, value in typed.items()):
+        return {}
+    return {key: value for key, value in found.items() if key not in typed}
+
+
+def _missing_altitude(payload: dict) -> dict:
+    if payload.get('altitude') is not None:
+        return {}
+    try:
+        metres = elevation.get_elevation(payload['coord']['lat'], payload['coord']['long'])
+    except elevation.ElevationUnavailable:
+        return {}
+    return {'altitude': metres} if metres is not None and 0 <= metres <= MAX_ALTITUDE else {}
+
+
+def _missing_fields(payload: dict) -> list:
+    return [key for key in ('region', 'departement', 'altitude') if payload.get(key) in (None, '')]
+
+
 def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: Optional[dict] = None,
-                    comment: Optional[str] = None, language: str = BASE_LANGUAGE) -> RefugeProposal:
-    snapshot = None
+                    comment: Optional[str] = None, language: str = BASE_LANGUAGE,
+                    complete_missing: bool = False) -> RefugeProposal:
+    snapshot, status, missing = None, Status.PENDING, None
     if action == Action.CREATE:
         duplicates = find_possible_duplicates(payload)
         if duplicates:
             raise PossibleDuplicates(duplicates)
+        missing = (complete_missing and _missing_fields(payload)) or None
+        if missing:
+            payload = {**payload, **_missing_place(payload), **_missing_altitude(payload)}
+            status = Status.TO_CHECK
         refuge_id = None
     else:
         refuge = refuge_selectors.get_refuge(refuge_id)
@@ -96,13 +136,39 @@ def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: O
             payload = None
     try:
         with transaction.atomic():
-            return RefugeProposal.objects.create(
-                creator_id=creator_uid, action=action, refuge_id=refuge_id, payload=payload,
-                refuge_snapshot=snapshot, comment=comment)
+            proposal = RefugeProposal.objects.create(
+                creator_id=creator_uid, action=action, status=status, refuge_id=refuge_id, payload=payload,
+                refuge_snapshot=snapshot, comment=comment, fields_to_check=missing)
     except IntegrityError as exc:
         if constraint_name(exc) == 'refuge_proposals_refuge_id_fk':
             raise RefugeNotFound('Refuge does not exists') from exc
         raise
+    if status == Status.TO_CHECK:
+        notify(Event.PROPOSAL_TO_CHECK, [creator_uid], f'proposta/{proposal.pk}', refuge_name=payload['name'])
+    return proposal
+
+
+def confirm_proposal(*, proposal_id, creator_uid: str, payload: dict, **changes) -> RefugeProposal:
+    with transaction.atomic():
+        proposal = _lock_own(proposal_id, creator_uid)
+        if proposal.status != Status.TO_CHECK:
+            raise ProposalAlreadyConfirmed('Proposal is already confirmed')
+        before, proposal.payload = proposal.payload, {**proposal.payload, **payload}
+        if any(proposal.payload[key] != before[key] for key in ('name', 'coord')):
+            duplicates = find_possible_duplicates(proposal.payload)
+            if duplicates:
+                raise PossibleDuplicates(duplicates)
+        proposal.comment = changes.get('comment', proposal.comment)
+        proposal.status = Status.PENDING
+        with system_context():
+            proposal.save(update_fields=['payload', 'comment', 'status'])
+    return proposal
+
+
+def release_unchecked() -> int:
+    with system_context():
+        return RefugeProposal.objects.filter(
+            status=Status.TO_CHECK, created_at__lte=TransactionNow() - CHECK_PERIOD).update(status=Status.PENDING)
 
 
 def _lock_pending(proposal_id) -> RefugeProposal:
@@ -113,7 +179,7 @@ def _lock_pending(proposal_id) -> RefugeProposal:
     if proposal is not None:
         return proposal
     current = RefugeProposal.objects.filter(pk=pk).values_list('status', flat=True).first()
-    if current is None or current == Status.PENDING:
+    if current in (None, Status.PENDING, Status.TO_CHECK):
         raise ProposalNotFound('Proposal not found')
     raise ProposalAlreadyReviewed(current)
 
@@ -179,7 +245,7 @@ def _refuge_columns(payload: dict) -> dict:
     if 'type' in payload:
         columns['type_id'] = payload['type']
     if 'coord' in payload:
-        columns['coord'] = Point(payload['coord']['long'], payload['coord']['lat'], srid=4326)
+        columns['coord'] = _point(payload['coord'])
     if 'description' in payload:
         columns['description'] = payload['description'] or ''
     for key in ('region', 'departement'):

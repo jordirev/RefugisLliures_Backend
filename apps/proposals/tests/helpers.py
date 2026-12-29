@@ -13,7 +13,7 @@ MINE = '/api/my-refuges-proposals/'
 REFUGES = '/api/refuges/'
 
 PROPOSAL_KEYS = {'id', 'refuge_id', 'refuge_snapshot', 'action', 'payload', 'comment', 'status', 'creator_uid',
-                 'created_at', 'reviewer_uid', 'reviewed_at', 'rejection_reason'}
+                 'created_at', 'reviewer_uid', 'reviewed_at', 'rejection_reason', 'fields_to_check'}
 ALLOWED_REFUGE_FIELDS = ['altitude', 'condition', 'coord', 'departement', 'description', 'info_comp', 'links', 'name',
                          'places', 'region', 'type']
 INFO_COMP_FIELDS = ['manque_un_mur', 'cheminee', 'poele', 'couvertures', 'latrines', 'bois', 'eau', 'matelas',
@@ -87,7 +87,7 @@ def make_proposal(action='create', *, creator='u1', refuge=None, payload=_UNSET,
     if snapshot is _UNSET:
         snapshot = snapshot_of(refuge) if action in ('update', 'delete') else None
     created = created_at or at(minutes)
-    if status != 'pending':
+    if status not in ('pending', 'to_check'):
         reviewed_at = reviewed_at or created + timedelta(minutes=1)
         reviewer = reviewer if reviewer is not None else 'adm'
     refuge_id = getattr(refuge, 'pk', refuge)

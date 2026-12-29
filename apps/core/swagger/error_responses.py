@@ -304,6 +304,17 @@ ERROR_404_PROPOSAL_NOT_FOUND = openapi.Response(
     }
 )
 
+ERROR_409_PROPOSAL_ALREADY_CONFIRMED = openapi.Response(
+    description="La proposta no està pendent que l'autor la revisi",
+    schema=ERROR_SCHEMA_SIMPLE,
+    examples={
+        'application/json': {
+            'error': 'proposal_already_confirmed',
+            'code': 'proposal_already_confirmed'
+        }
+    }
+)
+
 ERROR_409_PROPOSAL_ALREADY_REVIEWED = openapi.Response(
     description='La proposta ja ha estat revisada',
     schema=ERROR_SCHEMA_SIMPLE,

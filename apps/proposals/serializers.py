@@ -13,6 +13,7 @@ UNKNOWN_CREATOR = 'unknown'
 INT_MAX = 2 ** 31 - 1
 URL_MAX_LENGTH = 2048
 MAX_LINKS = 10
+MAX_ALTITUDE = 8848
 DESCRIPTION_MAX_BYTES = 20_000
 
 ALLOWED_INFO_COMP_FIELDS = frozenset(RefugeAmenities.AMENITY_FIELDS)
@@ -70,7 +71,7 @@ class LinkField(serializers.URLField):
 class PayloadSerializer(serializers.Serializer):
     name = serializers.CharField(required=False, max_length=255)
     coord = CoordSerializer(required=False)
-    altitude = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=8848)
+    altitude = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=MAX_ALTITUDE)
     places = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=INT_MAX)
     info_comp = InfoCompSerializer(required=False)
     description = serializers.CharField(required=False, allow_blank=True, allow_null=True,
@@ -104,6 +105,24 @@ def _sorted_names(names):
     return ', '.join(sorted(names))
 
 
+def _clean_payload(payload):
+    unknown = set(payload) - ALLOWED_REFUGE_FIELDS
+    if unknown:
+        raise serializers.ValidationError({
+            'payload': f'Camps no permesos al payload: {_sorted_names(unknown)}. '
+                       f'Camps permesos: {_sorted_names(ALLOWED_REFUGE_FIELDS)}'})
+    info_comp = payload.get('info_comp')
+    if isinstance(info_comp, dict) and set(info_comp) - ALLOWED_INFO_COMP_FIELDS:
+        bad = _sorted_names(set(info_comp) - ALLOWED_INFO_COMP_FIELDS)
+        raise serializers.ValidationError({'payload': {
+            'info_comp': f'Camps no permesos en info_comp: {bad}. '
+                         f'Camps permesos: {_sorted_names(ALLOWED_INFO_COMP_FIELDS)}'}})
+    serializer = PayloadSerializer(data=payload)
+    if not serializer.is_valid():
+        raise serializers.ValidationError({'payload': serializer.errors})
+    return _plain(serializer.validated_data)
+
+
 class CreateProposalSerializer(serializers.Serializer):
     refuge_id = serializers.CharField(required=False, allow_null=True, help_text='ID del refugi (null per a create)')
     action = serializers.ChoiceField(choices=Action.values, help_text="Tipus d'acció: create, update o delete")
@@ -111,6 +130,9 @@ class CreateProposalSerializer(serializers.Serializer):
                                     help_text='Dades del refugi (obligatori per a create i update)')
     comment = serializers.CharField(required=False, allow_null=True, allow_blank=True,
                                     max_length=COMMENT_MAX_LENGTH, help_text='Comentari opcional per als admins')
+    complete_missing = serializers.BooleanField(
+        required=False, default=False,
+        help_text="Només `create`: omple municipi, regió i altitud si falten, i la deixa `to_check`")
 
     def validate(self, data):
         action, refuge_id, payload = data.get('action'), data.get('refuge_id'), data.get('payload')
@@ -144,26 +166,26 @@ class CreateProposalSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {'payload': "El camp 'payload' no ha d'estar present per a l'acció 'delete'"})
 
-        data['payload'] = self._clean_payload(payload) if action in (Action.CREATE, Action.UPDATE) else None
+        data['payload'] = _clean_payload(payload) if action in (Action.CREATE, Action.UPDATE) else None
         return data
 
-    @staticmethod
-    def _clean_payload(payload):
-        unknown = set(payload) - ALLOWED_REFUGE_FIELDS
+
+class ConfirmProposalSerializer(serializers.Serializer):
+    payload = serializers.DictField(required=False, default=dict,
+                                    help_text='Només els camps que canvien; `null` buida els opcionals')
+    comment = CreateProposalSerializer().fields['comment']
+
+    def validate_payload(self, value):
+        try:
+            return _clean_payload(value)
+        except serializers.ValidationError as exc:
+            raise serializers.ValidationError(exc.detail['payload']) from exc
+
+    def validate(self, data):
+        unknown = set(self.initial_data) - set(self.fields)
         if unknown:
-            raise serializers.ValidationError({
-                'payload': f'Camps no permesos al payload: {_sorted_names(unknown)}. '
-                           f'Camps permesos: {_sorted_names(ALLOWED_REFUGE_FIELDS)}'})
-        info_comp = payload.get('info_comp')
-        if isinstance(info_comp, dict) and set(info_comp) - ALLOWED_INFO_COMP_FIELDS:
-            bad = _sorted_names(set(info_comp) - ALLOWED_INFO_COMP_FIELDS)
-            raise serializers.ValidationError({'payload': {
-                'info_comp': f'Camps no permesos en info_comp: {bad}. '
-                             f'Camps permesos: {_sorted_names(ALLOWED_INFO_COMP_FIELDS)}'}})
-        serializer = PayloadSerializer(data=payload)
-        if not serializer.is_valid():
-            raise serializers.ValidationError({'payload': serializer.errors})
-        return _plain(serializer.validated_data)
+            raise serializers.ValidationError(f'Camps no permesos: {_sorted_names(unknown)}')
+        return data
 
 
 class RejectProposalSerializer(serializers.Serializer):
@@ -184,6 +206,8 @@ class ProposalSerializer(serializers.Serializer):
     reviewer_uid = serializers.CharField(allow_null=True)
     reviewed_at = serializers.CharField(allow_null=True)
     rejection_reason = serializers.CharField(allow_null=True)
+    fields_to_check = serializers.ListField(
+        child=serializers.CharField(), help_text="Els que faltaven en enviar-la i l'autor ha de repassar")
 
     def to_representation(self, instance):
         return {
@@ -199,4 +223,5 @@ class ProposalSerializer(serializers.Serializer):
             'reviewer_uid': instance.reviewer_id if self.context.get('show_reviewer') else None,
             'reviewed_at': isoformat_madrid(instance.reviewed_at),
             'rejection_reason': instance.rejection_reason,
+            'fields_to_check': instance.fields_to_check or [],
         }
