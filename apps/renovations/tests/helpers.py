@@ -12,7 +12,7 @@ FINISHED = f'{RENOVATIONS}finished/'
 LINK = 'https://chat.whatsapp.com/abc123'
 
 BASE_KEYS = {'id', 'creator_uid', 'refuge_id', 'ini_date', 'fin_date', 'description', 'materials_needed',
-             'participants_uids'}
+             'participants_uids', 'finished_at'}
 FULL_KEYS = BASE_KEYS | {'group_link'}
 
 T = {'renovations': 'activity.renovations', 'links': 'activity.renovation_group_links',

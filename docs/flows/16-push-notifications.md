@@ -11,11 +11,12 @@ Avisos al mòbil encara que l'app estigui tancada, amb Firebase Cloud Messaging 
 | `renovation_changes` | S'anul·la una reforma | Els apuntats | `reformes` |
 | `renovation_on_visit` | Es crea una reforma, o en canvien les dates, i cau en una visita | Qui té la visita al refugi | `reforma/<id>` |
 | `renovation_joined` | Algú s'apunta a una reforma | Qui l'ha creada | `reforma/<id>` |
+| `renovation_finished` | S'acaba una reforma, a mà o per data ([flux 7](07-renovations.md)); demana fotos de com ha quedat | Qui l'ha creada i els apuntats | `reforma/<id>` |
 | `doubt_answers` | Responen un dubte | Qui l'ha preguntat | `refugi/<id>?section=doubts` |
 | `proposals` | S'aprova o es rebutja una proposta | Qui l'ha enviada | `proposta/<id>` |
 | `moderation` | Es retira un contingut | L'autor | `avisos` |
 
-Ningú rep avisos del que fa ell mateix, i les reformes passades no n'envien.
+Ningú rep avisos del que fa ell mateix, llevat de `renovation_finished`, que també va a qui l'acaba: li demana les fotos. Les reformes passades no n'envien cap més.
 
 ## Endpoints [FET]
 `IsAuthenticated + HasProfile + IsSameUser`.
@@ -29,6 +30,8 @@ Ningú rep avisos del que fa ell mateix, i les reformes passades no n'envien.
 - `path` ha de ser una ruta de `src/shell/navigation/linking.ts` de l'app.
 - Un token que Firebase dona per mort (`Unregistered`, `SenderIdMismatch`) s'esborra.
 - No hi ha reintents ni cua: si el procés es reinicia mentre envia, l'avís es perd. El contingut continua a l'app.
+
+Una comanda no pot fer servir `notify`: el fil a part moriria amb el procés. `close_ended_renovations` crida `deliver`, que envia abans de tornar **[FET]**.
 
 ## En eliminar el compte
 L'esborrat treu els tokens i, després, `forget_installations` demana a Firebase que esborri la instal·lació de cada mòbil del compte (`instance_id.delete_instance_id`), en un fil a part. L'app ja ho fa amb el mòbil des d'on s'elimina ([flux 13 de l'app](https://github.com/jordirev/RefugisLliures_Frontend/blob/develop/docs/flows/13-push-notifications.md)); això cobreix els altres. Si l'identificador ja no hi és, no passa res **[FET]**.

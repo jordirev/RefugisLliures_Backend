@@ -228,6 +228,17 @@ ERROR_409_USER_EXISTS = openapi.Response(
     }
 )
 
+ERROR_409_RENOVATION_NOT_STARTED = openapi.Response(
+    description='La reforma encara no ha començat',
+    examples={
+        "application/json": {
+            "error": "renovation_not_started",
+            "code": "renovation_not_started",
+            "message": "La reforma encara no ha començat"
+        }
+    }
+)
+
 ERROR_409_OVERLAP = openapi.Response(
     description="Solapament temporal amb altra renovation",
     schema=ERROR_SCHEMA_OVERLAP,

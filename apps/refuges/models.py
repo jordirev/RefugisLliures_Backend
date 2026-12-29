@@ -157,6 +157,9 @@ class RefugeMedia(models.Model):
     experience = models.ForeignKey(
         'experiences.Experience', null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False,
         db_index=False, db_column='experience_id', related_name='media')
+    renovation = models.ForeignKey(
+        'renovations.Renovation', null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False,
+        db_index=False, db_column='renovation_id', related_name='+')
     external_source_url = models.TextField(null=True, blank=True)
 
     class Meta:
@@ -182,4 +185,6 @@ class RefugeMedia(models.Model):
             models.Index(fields=['creator', 'uploaded_at'], name='refuge_media_creator_idx'),
             models.Index(fields=['experience'], name='refuge_media_experience_idx',
                          condition=Q(experience__isnull=False)),
+            models.Index(fields=['renovation'], name='refuge_media_renovation_idx',
+                         condition=Q(renovation__isnull=False)),
         ]

@@ -94,6 +94,7 @@ def avatar_to_dict(data, uid, presign):
         'taken_at': None,
         'external_source_url': None,
         'experience_id': None,
+        'renovation_id': None,
     }
 
 

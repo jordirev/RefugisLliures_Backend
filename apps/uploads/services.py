@@ -26,6 +26,8 @@ from apps.moderation import services as moderation_services
 from apps.refuges import selectors as refuge_selectors
 from apps.refuges.models import RefugeMedia
 from apps.refuges.serializers import media_to_dict
+from apps.renovations import selectors as renovation_selectors
+from apps.renovations import services as renovation_services
 
 from .models import UploadIntent, UploadStatus, UploadTarget
 
@@ -47,6 +49,18 @@ class ExperienceNotFound(Exception):
 
 
 class NotOwner(Exception):
+    pass
+
+
+class RenovationNotFound(Exception):
+    pass
+
+
+class NotParticipant(Exception):
+    pass
+
+
+class RenovationNotFinished(Exception):
     pass
 
 
@@ -77,11 +91,23 @@ def _check_pending_quota(uid: str, new_count: int) -> None:
         raise TooManyPendingUploads()
 
 
+def _refuge_of_renovation(renovation_id, uid: str, is_admin: bool):
+    renovation = renovation_selectors.get_renovation(renovation_id)
+    if renovation is None:
+        raise RenovationNotFound('Reforma no trobada')
+    if not is_admin and not renovation_services.is_member(renovation, uid):
+        raise NotParticipant()
+    if not renovation_services.has_ended(renovation):
+        raise RenovationNotFinished()
+    return renovation.refuge_id, renovation.pk
+
+
 def create_upload_intents(*, uid: str, target: str, files: List[Dict[str, Any]], refuge_id=None, experience_id=None,
-                          is_admin: bool = False, external_source_url: Optional[str] = None) -> Dict[str, Any]:
+                          renovation_id=None, is_admin: bool = False,
+                          external_source_url: Optional[str] = None) -> Dict[str, Any]:
     if external_source_url and not is_admin:
         raise SourceNotAllowed()
-    refuge_pk = experience_pk = None
+    refuge_pk = experience_pk = renovation_pk = None
     if target == UploadTarget.EXPERIENCE:
         experience = experience_selectors.get_experience(experience_id)
         if experience is None:
@@ -91,6 +117,10 @@ def create_upload_intents(*, uid: str, target: str, files: List[Dict[str, Any]],
         if not is_admin and experience.creator_id != uid:
             raise NotOwner('No ets el creador')
         refuge_pk, experience_pk = experience.refuge_id, experience.pk
+    elif target == UploadTarget.RENOVATION:
+        refuge_pk, renovation_pk = _refuge_of_renovation(renovation_id, uid, is_admin)
+        if refuge_id and str(parse_uuid(refuge_id)) != str(refuge_pk):
+            raise InvalidRefuge('refuge_id no correspon a la reforma')
     elif target == UploadTarget.REFUGE:
         refuge_pk = parse_uuid(refuge_id)
         if refuge_pk is None or not refuge_selectors.refuge_exists(refuge_pk):
@@ -107,14 +137,15 @@ def create_upload_intents(*, uid: str, target: str, files: List[Dict[str, Any]],
         put_url = service.generate_presigned_put_url(quarantine, content_type, size, INTENT_EXPIRES_IN)
         intents.append(UploadIntent(
             id=upload_id, user_id=uid, target=target, content_type=content_type, size=size,
-            quarantine_key=quarantine, refuge_id=refuge_pk, experience_id=experience_pk,
+            quarantine_key=quarantine, refuge_id=refuge_pk, experience_id=experience_pk, renovation_id=renovation_pk,
             external_source_url=external_source_url, rights_confirmed_at=TransactionNow(),
             taken_at=None if target == UploadTarget.AVATAR else spec.get('taken_at')))
         uploads.append({'upload_id': str(upload_id), 'put_url': put_url,
                         'headers': {'Content-Type': content_type}, 'expires_in': INTENT_EXPIRES_IN})
     UploadIntent.objects.bulk_create(intents)
 
-    audit.audit_log_service.log(uid, audit.ACTION_UPLOAD_INTENT, target, experience_pk or refuge_pk,
+    audit.audit_log_service.log(uid, audit.ACTION_UPLOAD_INTENT, target,
+                                experience_pk or renovation_pk or refuge_pk,
                                 {'count': len(intents), 'upload_ids': [u['upload_id'] for u in uploads]})
     return {'uploads': uploads}
 
@@ -203,7 +234,7 @@ def _confirm_one(uid: str, intent: Optional[UploadIntent],
 
     item, reason = process_and_publish(
         data=data, declared_content_type=intent.content_type, target=intent.target, uid=uid,
-        refuge_id=intent.refuge_id, experience_id=intent.experience_id,
+        refuge_id=intent.refuge_id, experience_id=intent.experience_id, renovation_id=intent.renovation_id,
         rights_confirmed_at=intent.rights_confirmed_at, external_source_url=intent.external_source_url,
         taken_at=intent.taken_at, upload_id=str(intent.pk))
     if item is None:
@@ -214,7 +245,8 @@ def _confirm_one(uid: str, intent: Optional[UploadIntent],
     audit.audit_log_service.log(uid, audit.ACTION_UPLOAD_CONFIRM, intent.target, item['key'],
                                 {'upload_id': str(intent.pk),
                                  'refuge_id': str(intent.refuge_id) if intent.refuge_id else None,
-                                 'experience_id': str(intent.experience_id) if intent.experience_id else None})
+                                 'experience_id': str(intent.experience_id) if intent.experience_id else None,
+                                 'renovation_id': str(intent.renovation_id) if intent.renovation_id else None})
     return item, None
 
 
@@ -239,8 +271,8 @@ def _discard_quarantine(service, q_key: str) -> None:
 
 
 def process_and_publish(*, data: bytes, declared_content_type: Optional[str], target: str, uid: str, upload_id: str,
-                        refuge_id=None, experience_id=None, rights_confirmed_at=None, external_source_url=None,
-                        taken_at: Optional[datetime] = None) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+                        refuge_id=None, experience_id=None, renovation_id=None, rights_confirmed_at=None,
+                        external_source_url=None, taken_at: Optional[datetime] = None) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     try:
         processed = image_processing_service.process(data, declared_content_type, avatar=(target == UploadTarget.AVATAR))
     except MediaRejected as exc:
@@ -264,8 +296,10 @@ def process_and_publish(*, data: bytes, declared_content_type: Optional[str], ta
 
     if target == UploadTarget.AVATAR:
         return _publish_avatar(uid, processed)
-    return _publish_refuge_media(uid, processed, refuge_id, experience_id, rights_confirmed_at, external_source_url,
-                                 _taken_at(processed.taken_at) or taken_at)
+    return _publish_refuge_media(
+        uid, processed, refuge_id=refuge_id, experience_id=experience_id, renovation_id=renovation_id,
+        rights_confirmed_at=rights_confirmed_at, external_source_url=external_source_url,
+        taken_at=_taken_at(processed.taken_at) or taken_at)
 
 
 def _taken_at(value: Optional[str]) -> Optional[datetime]:
@@ -275,8 +309,7 @@ def _taken_at(value: Optional[str]) -> Optional[datetime]:
     return taken if taken.tzinfo else taken.replace(tzinfo=get_madrid_timezone())
 
 
-def _publish_refuge_media(uid: str, processed: ProcessedMedia, refuge_id, experience_id, rights_confirmed_at,
-                          external_source_url=None, taken_at=None):
+def _publish_refuge_media(uid: str, processed: ProcessedMedia, *, refuge_id, **fields):
     service = r2_media_service.get_refugi_media_service()
     media_id = str(uuid.uuid4())
     key = service.build_media_key(str(refuge_id), processed.extension, media_id=media_id)
@@ -300,11 +333,10 @@ def _publish_refuge_media(uid: str, processed: ProcessedMedia, refuge_id, experi
         # diferibles: es comproven ara perquè un refugi o experiència esborrats alhora siguin un error d'aquí.
         with transaction.atomic():
             media = RefugeMedia.objects.create(
-                key=key, refuge_id=refuge_id, creator_id=uid, experience_id=experience_id,
+                key=key, refuge_id=refuge_id, creator_id=uid,
                 media_type=processed.media_type, content_type=processed.content_type, width=processed.width,
                 height=processed.height, size_bytes=processed.size, thumb_key=thumb_key, blurhash=processed.blurhash,
-                taken_at=taken_at, rights_confirmed_at=rights_confirmed_at,
-                external_source_url=external_source_url)
+                **fields)
             with connection.cursor() as cursor:
                 cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
     except Exception:

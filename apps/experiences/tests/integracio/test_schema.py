@@ -201,7 +201,7 @@ def test_columna_experience_id_a_refuge_media(migrator_db):
     c = _columns(migrator_db, 'refuges', 'refuge_media')
     assert set(c) == {'key', 'refuge_id', 'creator_uid', 'experience_id', 'media_type', 'content_type', 'status',
                       'uploaded_at', 'taken_at', 'width', 'height', 'size_bytes', 'thumb_key', 'blurhash',
-                      'rights_confirmed_at', 'external_source_url'}
+                      'rights_confirmed_at', 'external_source_url', 'renovation_id'}
     assert (c['experience_id'][1], c['experience_id'][2]) == ('uuid', 'YES')
 
 
@@ -220,7 +220,7 @@ def test_index_parcial_d_experience_id(migrator_db):
 
 def test_les_fk_i_indexs_anteriors_de_refuge_media_es_conserven(migrator_db):
     assert {f[5][0] for f in _fks(migrator_db, 'refuges.refuge_media')} == {'refuge_id', 'creator_uid',
-                                                                           'experience_id'}
+                                                                           'experience_id', 'renovation_id'}
     cols = {c for _, c, _ in _indexes(migrator_db, 'refuges', 'refuge_media').values()}
     assert {'refuge_id, uploaded_at, key', 'creator_uid, uploaded_at'} <= cols
 
