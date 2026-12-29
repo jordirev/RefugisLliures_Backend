@@ -1,3 +1,4 @@
+from django.contrib.postgres.fields import ArrayField
 from django.db import migrations, models
 
 from apps.core.migration_utils import PostgresRunSQL, drop_policy_sql
@@ -24,6 +25,9 @@ class Migration(migrations.Migration):
     dependencies = [('proposals', '0002_creator_delete')]
 
     operations = [
+        migrations.AddField(
+            model_name='refugeproposal', name='fields_to_check',
+            field=ArrayField(base_field=models.TextField(), blank=True, null=True)),
         migrations.RemoveConstraint(model_name='refugeproposal', name='refuge_proposals_status_ck'),
         migrations.AlterField(
             model_name='refugeproposal', name='status',

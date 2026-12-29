@@ -904,6 +904,7 @@ Grants: `SELECT, INSERT, DELETE`.
 | `reviewer_uid` | `varchar(128)` | SÍ | — | FK → `users.users` **`SET NULL`** (admin; `NULL` també en el rebuig automàtic per esborrat del refugi) |
 | `reviewed_at` | `timestamptz` | SÍ | — | |
 | `rejection_reason` | `text` | SÍ | — | `CHECK (char_length(rejection_reason) <= 2000)` |
+| `fields_to_check` | `text[]` | SÍ | — | `region`, `departement` i `altitude` que faltaven en enviar-la amb `complete_missing`; NULL a la resta |
 
 `CHECK`s (**`RunSQL`**: l'ORM no sap expressar `jsonb - text[]` ni `?`; `Meta.constraints` només n'ha de portar els simples):
 ```sql
@@ -1421,7 +1422,7 @@ GRANT SELECT ON activity.refuge_visit_totals TO app;
 | **Reforma** `{id, creator_uid, refuge_id, ini_date, fin_date, description, materials_needed, group_link?, participants_uids[]}` | `renovations` + `ArraySubquery` de participants; `creator_uid` `NULL` → `'unknown'`; `group_link` ← `LEFT JOIN renovation_group_links` (només creador/participants; **clau absent** per als altres); **`expelled_uids` no s'emet mai** | `group_link` opcional, `expelled_uids` absent |
 | **Experiència** `{id, refuge_id, creator_uid, modified_at, comment, condition, visited_on, images_metadata[]}` | `experiences` + `refuge_media` per `experience_id` visibles per a l'espectador | **nou `condition`** (0–3; obligatori en crear) |
 | **Dubte** `{id, refuge_id, creator_uid, message, created_at, answers_count, answers[{id, creator_uid, message, created_at, parent_answer_id}]}` | `doubts` + `Prefetch('answers')` ordenat `created_at, id`; l'arbre el munta el client amb `parent_answer_id` com ara | idèntic |
-| **Proposta** `{id, refuge_id, refuge_snapshot, action, payload, comment, status, creator_uid, created_at, reviewer_uid, reviewed_at, rejection_reason}` | columnes directes; `creator_uid` `NULL` → `'unknown'` | `created_at`/`reviewed_at` amb offset `Europe/Madrid` |
+| **Proposta** `{id, refuge_id, refuge_snapshot, action, payload, comment, status, creator_uid, created_at, reviewer_uid, reviewed_at, rejection_reason, fields_to_check}` | columnes directes; `creator_uid` `NULL` → `'unknown'` | `created_at`/`reviewed_at` amb offset `Europe/Madrid` |
 | **MediaItem** `{key, url, thumb_url, media_type, width, height, blurhash, creator_uid, uploaded_at, taken_at, experience_id, external_source_url}` | `refuge_media` + `R2MediaService.generate_presigned_url(key)`; `thumb_url = presign(thumb_key) or url` | idèntic |
 | **Denúncia / avís** | columnes homònimes; `uid` ← `user_uid`; `reporter_uid` `NULL` → `'system'`; `media` de la llista d'admin ← `LEFT JOIN refuge_media` | l'`id` de denúncia passa a UUID |
 
@@ -2188,6 +2189,7 @@ classDiagram
             varchar128 reviewer_uid FK
             timestamptz reviewed_at
             text rejection_reason
+            text[] fields_to_check
             CHECK action in create update delete
             CHECK status in to_check pending approved rejected
             CHECK payload and snapshot shape by action

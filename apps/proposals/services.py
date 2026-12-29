@@ -110,19 +110,20 @@ def _missing_altitude(payload: dict) -> dict:
     return {'altitude': metres} if metres is not None and 0 <= metres <= MAX_ALTITUDE else {}
 
 
-def _is_complete(payload: dict) -> bool:
-    return bool(payload.get('region') and payload.get('departement')) and payload.get('altitude') is not None
+def _missing_fields(payload: dict) -> list:
+    return [key for key in ('region', 'departement', 'altitude') if payload.get(key) in (None, '')]
 
 
 def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: Optional[dict] = None,
                     comment: Optional[str] = None, language: str = BASE_LANGUAGE,
                     complete_missing: bool = False) -> RefugeProposal:
-    snapshot, status = None, Status.PENDING
+    snapshot, status, missing = None, Status.PENDING, None
     if action == Action.CREATE:
         duplicates = find_possible_duplicates(payload)
         if duplicates:
             raise PossibleDuplicates(duplicates)
-        if complete_missing and not _is_complete(payload):
+        missing = (complete_missing and _missing_fields(payload)) or None
+        if missing:
             payload = {**payload, **_missing_place(payload), **_missing_altitude(payload)}
             status = Status.TO_CHECK
         refuge_id = None
@@ -137,7 +138,7 @@ def create_proposal(*, creator_uid: str, action: str, refuge_id=None, payload: O
         with transaction.atomic():
             proposal = RefugeProposal.objects.create(
                 creator_id=creator_uid, action=action, status=status, refuge_id=refuge_id, payload=payload,
-                refuge_snapshot=snapshot, comment=comment)
+                refuge_snapshot=snapshot, comment=comment, fields_to_check=missing)
     except IntegrityError as exc:
         if constraint_name(exc) == 'refuge_proposals_refuge_id_fk':
             raise RefugeNotFound('Refuge does not exists') from exc

@@ -13,7 +13,7 @@ MINE = '/api/my-refuges-proposals/'
 REFUGES = '/api/refuges/'
 
 PROPOSAL_KEYS = {'id', 'refuge_id', 'refuge_snapshot', 'action', 'payload', 'comment', 'status', 'creator_uid',
-                 'created_at', 'reviewer_uid', 'reviewed_at', 'rejection_reason'}
+                 'created_at', 'reviewer_uid', 'reviewed_at', 'rejection_reason', 'fields_to_check'}
 ALLOWED_REFUGE_FIELDS = ['altitude', 'condition', 'coord', 'departement', 'description', 'info_comp', 'links', 'name',
                          'places', 'region', 'type']
 INFO_COMP_FIELDS = ['manque_un_mur', 'cheminee', 'poele', 'couvertures', 'latrines', 'bois', 'eau', 'matelas',

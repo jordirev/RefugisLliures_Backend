@@ -96,7 +96,7 @@ def test_cicle_complet_crear_canviar_i_buidar(author, admin, anonymous):
         'id': created['id'], 'refuge_id': None, 'refuge_snapshot': None, 'action': 'create',
         'payload': {**payload, 'altitude': 1800}, 'comment': 'Trobat d’excursió', 'status': 'pending',
         'creator_uid': author.uid, 'created_at': created['created_at'], 'reviewer_uid': None, 'reviewed_at': None,
-        'rejection_reason': None}
+        'rejection_reason': None, 'fields_to_check': []}
     assert datetime.fromisoformat(created['created_at']).utcoffset() in (timedelta(hours=1), timedelta(hours=2))
     assert mine(author, status='pending')[created['id']] == created
 
@@ -478,7 +478,7 @@ def test_una_proposta_feta_sense_connexio_es_completa_i_l_autor_la_confirma_un_s
     near = detail(anonymous, make_refuge(region='Seed Benasque', departement='Seed Aragó'))['coord']
     payload = new_payload(coord={'lat': near['lat'] + 0.01, 'long': near['long']}, places=4)
     sent = propose(author, 'create', payload=payload, complete_missing=True)
-    assert sent['status'] == 'to_check'
+    assert sent['status'] == 'to_check' and sent['fields_to_check'] == ['region', 'departement', 'altitude']
     filled = sent['payload']
     assert {**filled, 'altitude': None} == {
         **payload, 'region': 'Seed Benasque', 'departement': 'Seed Aragó', 'altitude': None}

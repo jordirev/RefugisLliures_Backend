@@ -81,6 +81,7 @@ class TestCompletar:
         assert data['status'] == 'to_check'
         assert data['payload'] == {**new_payload(name='Cabana Nova', coord=HERE), **FILLED}
         assert proposal_row(data['id'])['payload'] == data['payload']
+        assert data['fields_to_check'] == ['region', 'departement', 'altitude']
         event, uids, path = notify.call_args.args
         assert (event.name, uids, path) == ('PROPOSAL_TO_CHECK', ['u1'], f"proposta/{data['id']}")
         assert notify.call_args.kwargs == {'refuge_name': 'Cabana Nova'}
@@ -96,8 +97,10 @@ class TestCompletar:
     def test_altitud_escrita_i_lloc_en_blanc(self, client, get_elevation):
         body = offline_body(region='', departement=None)
         body['payload']['altitude'] = 1200
-        payload = send(client, body).json()['payload']
+        response = send(client, body).json()
+        payload = response['payload']
         assert (payload['region'], payload['departement'], payload['altitude']) == ('Benasque', 'Aragón', 1200)
+        assert response['fields_to_check'] == ['region', 'departement']
         get_elevation.assert_not_called()
 
     @pytest.mark.parametrize('typed, expected', [
@@ -125,6 +128,7 @@ class TestCompletar:
             [f"SRID=4326;POINT({LONG} {north(5100)['lat']})"])
         response = send(client, offline_body()).json()
         assert response['status'] == 'to_check' and response['payload']['altitude'] == 1855
+        assert response['fields_to_check'] == ['region', 'departement', 'altitude']
         assert not {'region', 'departement'} & set(response['payload'])
 
     def test_tria_el_vei_mes_proper_que_digui_on_es(self, client):
@@ -147,6 +151,7 @@ class TestCompletar:
         del body['complete_missing']
         response = send(client, body).json()
         assert response['status'] == 'pending' and response['payload'] == body['payload']
+        assert response['fields_to_check'] == []
         get_elevation.assert_not_called()
         notify.assert_not_called()
 

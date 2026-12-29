@@ -206,6 +206,8 @@ class ProposalSerializer(serializers.Serializer):
     reviewer_uid = serializers.CharField(allow_null=True)
     reviewed_at = serializers.CharField(allow_null=True)
     rejection_reason = serializers.CharField(allow_null=True)
+    fields_to_check = serializers.ListField(
+        child=serializers.CharField(), help_text="Els que faltaven en enviar-la i l'autor ha de repassar")
 
     def to_representation(self, instance):
         return {
@@ -221,4 +223,5 @@ class ProposalSerializer(serializers.Serializer):
             'reviewer_uid': instance.reviewer_id if self.context.get('show_reviewer') else None,
             'reviewed_at': isoformat_madrid(instance.reviewed_at),
             'rejection_reason': instance.rejection_reason,
+            'fields_to_check': instance.fields_to_check or [],
         }

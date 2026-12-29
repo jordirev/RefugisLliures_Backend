@@ -20,7 +20,7 @@ Els usuaris **no modifiquen refugis directament**: creen una *proposta* que un a
 
 Ordre de les comprovacions: permisos (401/403) → validació (400) → existència (404) → estat (409).
 
-Taula `proposals.refuge_proposals` = `{id (uuid v7), refuge_id (FK SET NULL), action(create|update|delete), status(to_check|pending|approved|rejected), payload jsonb, refuge_snapshot jsonb, comment, creator_uid (FK SET NULL), created_at, reviewer_uid (FK SET NULL), reviewed_at, rejection_reason}`. L'API la serialitza amb les mateixes claus que abans; `reviewer_uid` només surt a la llista d'admin (a la resta, `null`: a l'autor no li cal saber qui l'ha revisada); `creator_uid` NULL surt com a `'unknown'`.
+Taula `proposals.refuge_proposals` = `{id (uuid v7), refuge_id (FK SET NULL), action(create|update|delete), status(to_check|pending|approved|rejected), payload jsonb, refuge_snapshot jsonb, comment, creator_uid (FK SET NULL), created_at, reviewer_uid (FK SET NULL), reviewed_at, rejection_reason, fields_to_check text[]}`. L'API la serialitza amb les mateixes claus que abans; `reviewer_uid` només surt a la llista d'admin (a la resta, `null`: a l'autor no li cal saber qui l'ha revisada); `creator_uid` NULL surt com a `'unknown'`.
 
 ## Diagrama — crear i aprovar
 
@@ -80,6 +80,7 @@ sequenceDiagram
    Amb `complete_missing: true` (l'app l'envia quan qui proposa no ha pogut veure els suggeriments: sense connexió o amb el servidor caigut), si falta el municipi (`region`), la regió (`departement`) o l'altitud, el servidor els omple i la proposta queda **`to_check`** en lloc de `pending` **[FET]**:
    - Municipi i regió: els del refugi més proper a ≤ 5 km (`refuge_selectors.nearest_place`), la mateixa regla que fa servir l'app amb connexió. Si l'usuari n'ha escrit un, l'altre només s'omple quan el veí hi coincideix (a prop d'una frontera no es barregen).
    - Altitud: `refuges.elevation` (Open-Elevation, després Open-Meteo), només amb les coordenades. Si falla, no en té o és fora de 0–8848, queda buida: la proposta no es perd i l'autor la pot escriure.
+   - `fields_to_check` diu quins faltaven (omplerts o no), perquè l'app els destaqui; `[]` a la resta de propostes.
    - Mai se substitueix el que ha escrit l'usuari. L'autor rep l'avís `PROPOSAL_TO_CHECK`.
    - **Confirmar** (`services.confirm_proposal`): fila pròpia `FOR UPDATE` amb `system_context()` (la RLS no deixa fer `UPDATE` a l'autor), aplica els canvis i passa a `pending`. L'autor pot canviar qualsevol camp del `payload` (les mateixes regles que en crear; el que no s'envia es queda igual) i el `comment`. Si canvia el nom o el punt, es tornen a buscar duplicats (409 `possible_duplicates`, i continua `to_check`). És l'únic cop: després, 409 `proposal_already_confirmed`.
    - Mentre és `to_check`, els admins no la veuen a la llista i aprovar o rebutjar dona 404.
