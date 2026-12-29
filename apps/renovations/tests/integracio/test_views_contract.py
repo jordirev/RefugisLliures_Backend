@@ -1,4 +1,6 @@
 import uuid
+from datetime import datetime
+from unittest.mock import patch
 
 import pytest
 
@@ -153,15 +155,16 @@ def test_llista_barreja_enllacos_nomes_de_les_reformes_on_s_es_participant(clien
 
 
 def test_acabades_nomes_les_meves_de_la_mes_recent_a_la_mes_antiga(client, world):
+    yesterday = make_renovation(world.refuge, 'u1', ini=day(-1), fin=day(-1))
     old = make_renovation(world.refuge, 'u1', ini=day(-60), fin=day(-50), participants=['u2'])
     joined = make_renovation(world.refuge2, 'u3', ini=day(-10), fin=day(-8), participants=['u1', 'u2'])
-    yesterday = make_renovation(world.refuge, 'u1', ini=day(-1), fin=day(-1))
+    same_day = make_renovation(world.refuge, 'u1', ini=day(-9), fin=day(-8))
     make_renovation(world.refuge2, 'u3', ini=day(-30), fin=day(-28), expelled=['u1'])
     make_renovation(world.refuge2, 'u3', ini=day(-40), fin=day(-38), participants=['u4'])
     data = GET(client, FINISHED, 'u1').json()
-    assert [item['id'] for item in data] == [str(yesterday), str(joined), str(old)]
+    assert [item['id'] for item in data] == [str(yesterday), str(same_day), str(joined), str(old)]
     assert all(set(item) == FULL_KEYS for item in data)
-    assert data[1]['participants_uids'] == ['u1', 'u2']
+    assert data[2]['participants_uids'] == ['u1', 'u2']
 
 
 def test_acabades_i_vigents_no_se_solapen_ni_deixen_cap_forat(client, world):
@@ -170,6 +173,19 @@ def test_acabades_i_vigents_no_se_solapen_ni_deixen_cap_forat(client, world):
     ended = make_renovation(world.refuge2, 'u1', ini=day(-3), fin=day(-1))
     assert [item['id'] for item in GET(client, FINISHED, 'u1').json()] == [str(ended)]
     assert [item['id'] for item in GET(client, RENOVATIONS, 'u1').json()] == [str(today), str(future)]
+
+
+@pytest.mark.parametrize('now, finished', [
+    ('2027-07-10T21:59:59+00:00', False), ('2027-07-10T22:00:00+00:00', True),
+    ('2027-01-10T22:59:59+00:00', False), ('2027-01-10T23:00:00+00:00', True),
+])
+def test_acabades_el_dia_s_acaba_a_mitjanit_de_madrid(client, world, now, finished):
+    moment = datetime.fromisoformat(now)
+    rid = make_renovation(world.refuge, 'u1', ini=moment.date(), fin=moment.date())
+    with patch('django.utils.timezone.now', return_value=moment):
+        ended, active = (GET(client, url, 'u1').json() for url in (FINISHED, RENOVATIONS))
+    assert [item['id'] for item in (ended if finished else active)] == [str(rid)]
+    assert (active if finished else ended) == []
 
 
 def test_acabades_un_admin_tambe_nomes_veu_les_seves(client, world):
