@@ -3,6 +3,9 @@ from typing import Iterable, Optional
 from django.contrib.postgres.expressions import ArraySubquery
 from django.contrib.postgres.search import TrigramSimilarity
 from django.contrib.gis.db.models import GeometryField
+from django.contrib.gis.db.models.functions import Distance
+from django.contrib.gis.geos import Point
+from django.contrib.gis.measure import D
 from django.db.models import (
     Case, CharField, F, FloatField, Func, IntegerField, OuterRef, Prefetch, Q, QuerySet, Value, When)
 from django.db.models.functions import Cast
@@ -46,6 +49,12 @@ def get_refuge(refuge_id) -> Optional[Refuge]:
     if pk is None:
         return None
     return _with_links(Refuge.objects.filter(pk=pk)).first()
+
+
+def nearest_place(point: Point, radius_m: int) -> Optional[tuple]:
+    return (Refuge.objects.filter(coord__dwithin=(point, D(m=radius_m))).filter(Q(region__gt='') | Q(departement__gt=''))
+            .annotate(distance=Distance('coord', point)).order_by('distance', 'id')
+            .values_list('region', 'departement').first())
 
 
 def refuge_exists(refuge_id) -> bool:

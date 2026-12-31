@@ -501,7 +501,8 @@ EXAMPLE_REFUGE_PROPOSAL_RESPONSE = {
     'created_at': '2025-12-10',
     'reviewer_uid': None,
     'reviewed_at': None,
-    'rejection_reason': None
+    'rejection_reason': None,
+    'fields_to_check': []
 }
 
 EXAMPLE_REFUGE_PROPOSALS_LIST = [
@@ -520,7 +521,8 @@ EXAMPLE_REFUGE_PROPOSALS_LIST = [
         'created_at': '2025-12-08',
         'reviewer_uid': 'admin_uid_789',
         'reviewed_at': '2025-12-09',
-        'rejection_reason': None
+        'rejection_reason': None,
+        'fields_to_check': []
     },
     {
         'id': 'proposal_ghi789',
@@ -533,7 +535,8 @@ EXAMPLE_REFUGE_PROPOSALS_LIST = [
         'created_at': '2025-12-07',
         'reviewer_uid': 'admin_uid_789',
         'reviewed_at': '2025-12-08',
-        'rejection_reason': 'Necessitem més evidències abans d\'eliminar el refugi'
+        'rejection_reason': 'Necessitem més evidències abans d\'eliminar el refugi',
+        'fields_to_check': []
     }
 ]
 

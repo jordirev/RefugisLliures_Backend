@@ -81,6 +81,17 @@ def test_insert_amb_creator_u1(world, ctx):
         assert sql('SELECT count(*) FROM proposals.refuge_proposals') == [(0,)]
 
 
+@pytest.mark.parametrize('ctx', sorted(ALL_CTX))
+def test_inserir_i_canviar_una_proposta_per_revisar(world, ctx):
+    def insert():
+        return _run(ctx, INSERT, ['to_check', PAYLOAD, 'u1'])
+
+    insert() if INSERT_AS_U1[ctx] else _denied(insert)
+    pid = make_proposal(status='to_check')
+    changed = _run(ctx, "UPDATE proposals.refuge_proposals SET status = 'pending' WHERE id = %s", [pid])
+    assert changed == (1 if ctx in WRITERS else 0)
+
+
 def test_l_admin_pot_proposar_en_nom_propi(world):
     _run('admin', INSERT, ['pending', PAYLOAD, 'adm'])
 

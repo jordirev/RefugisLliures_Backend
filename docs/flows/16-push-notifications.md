@@ -13,6 +13,7 @@ Avisos al mòbil encara que l'app estigui tancada, amb Firebase Cloud Messaging 
 | `renovation_joined` | Algú s'apunta a una reforma | Qui l'ha creada | `reforma/<id>` |
 | `renovation_finished` | S'acaba una reforma, a mà o per data ([flux 7](07-renovations.md)); demana fotos de com ha quedat | Qui l'ha creada i els apuntats | `reforma/<id>` |
 | `doubt_answers` | Responen un dubte | Qui l'ha preguntat | `refugi/<id>?section=doubts` |
+| `proposals` | Es puja una proposta feta sense connexió i cal revisar-la (`to_check`, [flux 5](05-refuge-proposals.md)) | Qui l'ha enviada | `proposta/<id>` |
 | `proposals` | S'aprova o es rebutja una proposta | Qui l'ha enviada | `proposta/<id>` |
 | `moderation` | Es retira un contingut | L'autor | `avisos` |
 

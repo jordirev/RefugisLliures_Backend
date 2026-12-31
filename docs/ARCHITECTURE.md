@@ -108,6 +108,7 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `renovations/<id>/participants/<uid>/` | `apps.renovations.views.RenovationParticipantDetailAPIView` | DELETE | IsAuthenticated + HasProfile; service: el propi participant (surt) o el creador (expulsa) |
 | `refuges-proposals/` | `apps.proposals.views.ProposalCollectionAPIView` | POST / GET | IsAuthenticated + HasProfile; POST: + IsNotBlocked + IsAgeConfirmed (409 `possible_duplicates`); GET: + IsNotBlocked + IsFirebaseAdmin |
 | `my-refuges-proposals/` | `apps.proposals.views.MyProposalCollectionAPIView` | GET | IsAuthenticated + HasProfile (un admin hi veu només les seves) |
+| `refuges-proposals/<id>/confirm/` | `apps.proposals.views.ProposalConfirmAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed (només l'autor d'una `to_check`) |
 | `refuges-proposals/<id>/` | `apps.proposals.views.ProposalDetailAPIView` | DELETE | IsAuthenticated + HasProfile; només el creador (404 si no) i rebutjada (409 si està aprovada, 409 `proposal_pending` si no està revisada) |
 | `refuges-proposals/<id>/cancel/` | `apps.proposals.views.ProposalCancelAPIView` | POST | IsAuthenticated + HasProfile; només el creador (404 si no) i sense revisar (409) |
 | `refuges-proposals/<id>/approve/` · `reject/` | `apps.proposals.views.Proposal{Approve,Reject}APIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsFirebaseAdmin (un admin pot aprovar la seva; aprovar pot donar 409 per proposta ja revisada o enllaç d'un altre refugi) |

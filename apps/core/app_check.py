@@ -25,6 +25,7 @@ PROTECTED = frozenset({
     ('POST', 'refuge_visit_detail'),
     ('PATCH', 'refuge_visit_detail'),
     ('POST', 'refuge_proposal_collection'),
+    ('POST', 'refuge_proposal_confirm'),
     ('POST', 'refuge_proposal_approve'),
     ('POST', 'refuge_proposal_reject'),
     ('POST', 'media_reports'),

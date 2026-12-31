@@ -96,7 +96,7 @@ def test_cicle_complet_crear_canviar_i_buidar(author, admin, anonymous):
         'id': created['id'], 'refuge_id': None, 'refuge_snapshot': None, 'action': 'create',
         'payload': {**payload, 'altitude': 1800}, 'comment': 'Trobat d’excursió', 'status': 'pending',
         'creator_uid': author.uid, 'created_at': created['created_at'], 'reviewer_uid': None, 'reviewed_at': None,
-        'rejection_reason': None}
+        'rejection_reason': None, 'fields_to_check': []}
     assert datetime.fromisoformat(created['created_at']).utcoffset() in (timedelta(hours=1), timedelta(hours=2))
     assert mine(author, status='pending')[created['id']] == created
 
@@ -338,7 +338,7 @@ def test_llistar_i_filtrar(author, make_user, admin, shared_refuge):
             response = client.get(path, params={'status': status})
             assert response.status_code == 400
             assert response.json() == {'error': f'Invalid status filter: {status}. '
-                                                "Must be 'pending', 'approved', or 'rejected'"}
+                                                "Must be 'to_check', 'pending', 'approved', or 'rejected'"}
         assert client.get(path, params={'status': ''}).status_code == 200
 
 
@@ -467,3 +467,47 @@ def test_un_refugi_amb_el_maxim_de_text_encara_admet_propostes(author, admin, ma
     approve(admin, propose(author, 'update', refuge_id=refuge, payload={'links': links}))
     response = send(author, 'delete', refuge_id=refuge)
     assert response.status_code == 201, response.text
+
+
+def confirm(client, proposal, body=None, **headers):
+    return client.post(f"{URL}{proposal['id']}/confirm/", body or {}, **headers)
+
+
+def test_una_proposta_feta_sense_connexio_es_completa_i_l_autor_la_confirma_un_sol_cop(
+        author, admin, anonymous, make_refuge, make_user):
+    near = detail(anonymous, make_refuge(region='Seed Benasque', departement='Seed Aragó'))['coord']
+    payload = new_payload(coord={'lat': near['lat'] + 0.01, 'long': near['long']}, places=4)
+    sent = propose(author, 'create', payload=payload, complete_missing=True)
+    assert sent['status'] == 'to_check' and sent['fields_to_check'] == ['region', 'departement', 'altitude']
+    filled = sent['payload']
+    assert {**filled, 'altitude': None} == {
+        **payload, 'region': 'Seed Benasque', 'departement': 'Seed Aragó', 'altitude': None}
+    assert mine(author)[sent['id']] == sent
+    assert sent['id'] not in {p['id'] for p in admin.get(URL).json()}
+    for verdict in ('approve', 'reject'):
+        assert review(admin, sent, verdict).status_code == 404
+
+    assert confirm(make_user(), sent).status_code == confirm(admin, sent).status_code == 404
+    assert confirm(anonymous, sent).status_code == 401
+    for bad in ({'altitude': 1900}, {'payload': {'name': ''}}, {'payload': {'status': 'approved'}}):
+        assert confirm(author, sent, bad).status_code == 400
+    changes = {'name': f"{payload['name']} bis", 'places': 7, 'region': 'Seed Sahún', 'altitude': 1900}
+    response = confirm(author, sent, {'payload': changes, 'comment': 'Revisada'})
+    assert response.status_code == 200, response.text
+    confirmed = response.json()
+    assert confirmed == {**sent, 'status': 'pending', 'comment': 'Revisada', 'payload': {**filled, **changes}}
+    again = confirm(author, sent, {'payload': {'altitude': 1}})
+    assert (again.status_code, again.json()['code']) == (409, 'proposal_already_confirmed')
+    assert mine(author)[sent['id']] == confirmed
+
+    assert sent['id'] in {p['id'] for p in admin.get(URL, params={'status': 'pending'}).json()}
+    approve(admin, sent)
+    refuge = detail(anonymous, mine(author)[sent['id']]['refuge_id'])
+    assert {**refuge, **changes, 'departement': 'Seed Aragó'} == refuge
+
+
+def test_una_proposta_completa_o_sense_la_marca_no_s_ha_de_revisar(author):
+    complete = {'region': 'Seed A', 'departement': 'Seed B', 'altitude': 1000}
+    assert propose(author, 'create', payload=new_payload(**complete), complete_missing=True)['status'] == 'pending'
+    assert propose(author, 'create', payload=new_payload())['status'] == 'pending'
+    assert send(author, 'create', payload=new_payload(), complete_missing='potser').status_code == 400

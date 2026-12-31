@@ -218,6 +218,16 @@ def test_les_dates_d_una_acabada_ja_no_canvien_pero_el_text_si(client, world, en
     assert response.status_code == 409 and response.json()['code'] == 'renovation_finished'
     assert renovation_row(rid) == before
     assert api_patch(client, reno_url(rid), user_claims('u1'), {'description': 'Teulada'}).status_code == 200
+    assert renovation_row(rid)['description'] == 'Teulada'
+
+
+@pytest.mark.parametrize('uid', ['u2', 'u3'])
+def test_que_es_va_fer_nomes_ho_escriu_qui_l_organitzava(client, world, uid):
+    rid = make_renovation(world.refuge, 'u1', ini=day(-5), fin=day(-1), participants=['u2'])
+    before = renovation_row(rid)
+    assert api_patch(client, reno_url(rid), user_claims(uid), {'description': 'Hack'}).status_code == 403
+    assert api_patch(client, reno_url(rid), user_claims('u1'), {'description': ' '}).status_code == 400
+    assert renovation_row(rid) == before
 
 
 def join(client, rid, uid):

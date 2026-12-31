@@ -54,6 +54,13 @@ def test_la_foto_queda_al_refugi_amb_qui_l_ha_feta_i_la_reforma(client, world, r
         result['uploaded'][0]['key'], uid, str(ended), None)
 
 
+def test_quan_ja_n_hi_ha_tots_dos_en_poden_penjar_mes_i_ningu_mes(client, world, r2store, ended):
+    for uid in ('org', 'part', 'org', 'part'):
+        assert publish(client, r2store, ended, uid)['failed'] == []
+    assert sorted(item['creator_uid'] for item in media_of(client, world[0])) == ['org', 'org', 'part', 'part']
+    assert ask(client, ended, 'fora').status_code == 403
+
+
 def test_les_altres_fotos_no_tenen_reforma(client, world, r2store, ended):
     with system_context():
         RefugeMedia.objects.create(key='k/a.webp', refuge=world[0], creator_id='org', media_type='image',
