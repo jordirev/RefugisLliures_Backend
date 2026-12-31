@@ -121,6 +121,7 @@ EXAMPLE_RENOVATION_1 = {
     'description': 'Reparació del sostre i millora de l\'aïllament',
     'materials_needed': 'Teules, aïllant tèrmic, cargols',
     'group_link': 'https://wa.me/group/abc123',
+    'finished_at': None,
     'participants_uids': ['uid_def456', 'uid_ghi789']
 }
 
@@ -133,6 +134,7 @@ EXAMPLE_RENOVATION_2 = {
     'description': 'Pintura exterior i arranjament de finestres',
     'materials_needed': 'Pintura, brotxes, segellant finestres',
     'group_link': 'https://t.me/+xyz456',
+    'finished_at': None,
     'participants_uids': ['uid_mno345']
 }
 
@@ -145,6 +147,7 @@ EXAMPLE_RENOVATION_CREATE = {
     'description': 'Renovació completa de la cuina i instal·lació d\'estanteries',
     'materials_needed': 'Fusta, claus, estanteries, eines diverses',
     'group_link': 'https://wa.me/group/def789',
+    'finished_at': None,
     'participants_uids': []
 }
 
@@ -157,6 +160,7 @@ EXAMPLE_RENOVATION_UPDATED = {
     'description': 'Reparació del sostre, millora de l\'aïllament i pintura interior',
     'materials_needed': 'Teules, aïllant tèrmic, cargols, pintura',
     'group_link': 'https://wa.me/group/abc123',
+    'finished_at': None,
     'participants_uids': ['uid_efg123', 'uid_hij456']
 }
 
@@ -169,6 +173,7 @@ EXAMPLE_RENOVATION_WITH_PARTICIPANTS = {
     'description': 'Reparació del sostre i millora de l\'aïllament',
     'materials_needed': 'Teules, aïllant tèrmic, cargols',
     'group_link': 'https://wa.me/group/abc123',
+    'finished_at': None,
     'participants_uids': ['uid_nop012', 'uid_qrs345', 'uid_tuv678']
 }
 
@@ -181,6 +186,7 @@ EXAMPLE_RENOVATION_PARTICIPANT_REMOVED = {
     'description': 'Reparació del sostre i millora de l\'aïllament',
     'materials_needed': 'Teules, aïllant tèrmic, cargols',
     'group_link': 'https://wa.me/group/abc123',
+    'finished_at': None,
     'participants_uids': ['uid_zab234']
 }
 
@@ -237,6 +243,7 @@ EXAMPLE_MEDIA_ITEM_IMAGE = {
     'uploaded_at': '2025-12-09T14:45:00+01:00',
     'taken_at': '2025-08-14T09:12:33+02:00',
     'experience_id': None,
+    'renovation_id': None,
     'external_source_url': None,
 }
 
@@ -267,6 +274,7 @@ EXAMPLE_MEDIA_ITEM_LEGACY = {
     'uploaded_at': '2025-06-01T10:30:00+02:00',
     'taken_at': None,
     'experience_id': None,
+    'renovation_id': None,
     'external_source_url': None,
 }
 

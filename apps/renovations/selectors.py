@@ -1,7 +1,7 @@
 from typing import Optional
 
 from django.contrib.postgres.expressions import ArraySubquery
-from django.db.models import F, OuterRef
+from django.db.models import F, OuterRef, Q
 
 from apps.core.ids import parse_uuid
 from apps.core.timezone_utils import get_madrid_today
@@ -17,19 +17,27 @@ def annotated():
     return Renovation.objects.annotate(participants_uids=participants, group_link=F('group_link_row__group_link'))
 
 
+def is_ended() -> Q:
+    return Q(finished_at__isnull=False) | Q(fin_date__lt=get_madrid_today())
+
+
+def is_current() -> Q:
+    return Q(finished_at__isnull=True, fin_date__gte=get_madrid_today())
+
+
 def get_renovation(renovation_id) -> Optional[Renovation]:
     pk = parse_uuid(renovation_id)
     return annotated().filter(pk=pk).first() if pk else None
 
 
 def list_active_renovations() -> list:
-    return list(annotated().filter(fin_date__gte=get_madrid_today()).order_by('ini_date', 'id'))
+    return list(annotated().filter(is_current()).order_by('ini_date', 'id'))
 
 
 def list_finished_renovations(uid: str) -> list:
     joined = RenovationParticipant.objects.filter(user_id=uid).values_list('renovation_id', flat=True)
     organised = Renovation.objects.filter(creator_id=uid).values_list('pk', flat=True)
-    return list(annotated().filter(pk__in=joined.union(organised), fin_date__lt=get_madrid_today())
+    return list(annotated().filter(is_ended(), pk__in=joined.union(organised))
                 .order_by('-fin_date', '-id'))
 
 
@@ -39,7 +47,7 @@ def list_refuge_renovations(refuge_id, active_only: bool = False) -> Optional[li
         return None
     qs = annotated().filter(refuge_id=pk)
     if active_only:
-        qs = qs.filter(fin_date__gte=get_madrid_today())
+        qs = qs.filter(is_current())
     return list(qs.order_by('ini_date', 'id'))
 
 

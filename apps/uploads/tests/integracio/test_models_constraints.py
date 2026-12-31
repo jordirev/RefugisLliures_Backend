@@ -30,7 +30,7 @@ def test_db_table_pk_i_fk(UM):
 
 
 def test_textchoices_amb_els_valors_del_disseny(UM):
-    assert set(UM.UploadTarget.values) == {'refuge', 'experience', 'avatar'}
+    assert set(UM.UploadTarget.values) == {'refuge', 'experience', 'renovation', 'avatar'}
     assert set(UM.UploadStatus.values) == {'pending', 'confirmed', 'failed'}
     assert set(UM.UploadFailureReason.values) == {'missing_object', 'too_large', 'invalid_type', 'processing_error',
                                                   'moderation_blocked'}

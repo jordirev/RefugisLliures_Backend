@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile
+from apps.auth.permissions import ContentWritePermissionsMixin, HasProfile, coded_error
 from apps.core.swagger.error_responses import (
     ERROR_400_ALREADY_PARTICIPANT,
     ERROR_400_CREATOR_CANNOT_JOIN,
@@ -17,6 +17,7 @@ from apps.core.swagger.error_responses import (
     ERROR_403_NOT_CREATOR,
     ERROR_404_RENOVATION_NOT_FOUND,
     ERROR_409_OVERLAP,
+    ERROR_409_RENOVATION_NOT_STARTED,
     ERROR_422_IDEMPOTENCY_KEY_REUSED,
     ERROR_500_INTERNAL_ERROR,
     SUCCESS_204_NO_CONTENT,
@@ -42,8 +43,11 @@ TAGS = ['Renovations']
 MSG_RENOVATION_NOT_FOUND = 'Reforma no trobada'
 MSG_REFUGE_NOT_FOUND = 'Refugi no trobat'
 MSG_NOT_CREATOR_EDIT = 'Només el creador pot editar la reforma'
+MSG_NOT_CREATOR_FINISH = 'Només el creador pot donar la reforma per acabada'
 MSG_NOT_CREATOR_DELETE = 'Només el creador pot eliminar la reforma'
 MSG_INVALID_DATES = "La data d'inici no pot ser posterior a la data de finalització"
+MSG_FINISHED = "No es poden canviar les dates d'una reforma acabada"
+MSG_NOT_STARTED = 'La reforma encara no ha començat'
 MSG_OVERLAP = 'Hi ha una altra reforma que se solapa temporalment en aquest refugi'
 MSG_CREATOR_CANNOT_JOIN = 'El creador no pot unir-se a la seva pròpia reforma'
 MSG_EXPELLED = "Has estat expulsat d'aquesta reforma i no pots tornar a unir-t'hi"
@@ -57,6 +61,7 @@ ERR_REFUGE_LIST = 'Error de base de dades en obtenir les reformes del refugi'
 ERR_DETAIL = 'Error de base de dades en obtenir la reforma'
 ERR_CREATE = 'Error de base de dades en crear la reforma'
 ERR_UPDATE = 'Error de base de dades en actualitzar la reforma'
+ERR_FINISH = 'Error de base de dades en donar la reforma per acabada'
 ERR_DELETE = 'Error de base de dades en esborrar la reforma'
 ERR_JOIN = 'Error de base de dades en afegir el participant'
 ERR_LEAVE = 'Error de base de dades en treure el participant'
@@ -180,6 +185,8 @@ class RenovationAPIView(ContentWritePermissionsMixin, APIView):
             return Response({'error': MSG_NOT_CREATOR_EDIT}, status=status.HTTP_403_FORBIDDEN)
         except services.InvalidDates:
             return Response({'error': MSG_INVALID_DATES}, status=status.HTTP_400_BAD_REQUEST)
+        except services.RenovationFinished:
+            return Response(coded_error('renovation_finished', MSG_FINISHED), status=status.HTTP_409_CONFLICT)
         except services.OverlappingRenovation as exc:
             return _overlap_response(exc)
         except Exception as exc:
@@ -200,6 +207,33 @@ class RenovationAPIView(ContentWritePermissionsMixin, APIView):
         except Exception as exc:
             return server_error(ERR_DELETE, exc, logger=logger)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class RenovationFinishAPIView(ContentWritePermissionsMixin, APIView):
+    permission_classes = [IsAuthenticated, HasProfile]
+    write_methods = ('POST',)
+
+    @swagger_auto_schema(
+        tags=TAGS,
+        operation_description="Dona per acabada una reforma que ja ha començat (només el creador). `fin_date` passa a "
+                              "ser avui i s'avisa el creador i els participants. Si ja era acabada, no fa res.",
+        manual_parameters=[_id_param()],
+        responses={200: openapi.Response('Reforma acabada', RenovationSerializer,
+                                         examples={'application/json': EXAMPLE_RENOVATION_1}),
+                   401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_NOT_CREATOR, 404: ERROR_404_RENOVATION_NOT_FOUND,
+                   409: ERROR_409_RENOVATION_NOT_STARTED, 500: ERROR_500_INTERNAL_ERROR})
+    def post(self, request, id):
+        try:
+            renovation = services.finish_renovation(id, request.user_uid)
+        except services.RenovationNotFound:
+            return not_found(MSG_RENOVATION_NOT_FOUND)
+        except services.NotRenovationCreator:
+            return Response({'error': MSG_NOT_CREATOR_FINISH}, status=status.HTTP_403_FORBIDDEN)
+        except services.RenovationNotStarted:
+            return Response(coded_error('renovation_not_started', MSG_NOT_STARTED), status=status.HTTP_409_CONFLICT)
+        except Exception as exc:
+            return server_error(ERR_FINISH, exc, logger=logger)
+        return _json(renovation)
 
 
 class RenovationParticipantsAPIView(ContentWritePermissionsMixin, APIView):

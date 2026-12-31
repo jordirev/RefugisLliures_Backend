@@ -47,7 +47,8 @@ def test_les_fotos_van_de_l_experiencia_a_la_galeria_i_desapareixen_amb_ella(mak
     for photo in photos:
         assert {k: v for k, v in photo.items() if k not in ('url', 'thumb_url', 'blurhash', 'uploaded_at')} == {
             'key': photo['key'], 'media_type': 'image', 'width': 120, 'height': 80, 'creator_uid': author.uid,
-            'taken_at': None, 'experience_id': experience['id'], 'external_source_url': None}
+            'taken_at': None, 'experience_id': experience['id'], 'renovation_id': None,
+            'external_source_url': None}
         assert is_stored(photo)
     newest_first = sorted(photos, key=lambda photo: (photo['uploaded_at'], photo['key']), reverse=True)
 

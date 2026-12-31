@@ -9,6 +9,7 @@ from apps.accounts.models import UserAccount
 from apps.core.db_functions import UUIDV7, TransactionNow
 from apps.experiences.models import Experience
 from apps.refuges.models import Refuge
+from apps.renovations.models import Renovation
 
 RETENTION = timedelta(days=1)       # el mateix que el lifecycle de `quarantine/` a R2
 
@@ -16,6 +17,7 @@ RETENTION = timedelta(days=1)       # el mateix que el lifecycle de `quarantine/
 class UploadTarget(models.TextChoices):
     REFUGE = 'refuge'
     EXPERIENCE = 'experience'
+    RENOVATION = 'renovation'
     AVATAR = 'avatar'
 
 
@@ -34,11 +36,12 @@ class UploadFailureReason(models.TextChoices):
 
 
 def _shape_check():
-    no_refuge, no_experience = Q(refuge__isnull=True), Q(experience__isnull=True)
+    refuge, experience, renovation = (Q(**{f'{name}__isnull': False}) for name in ('refuge', 'experience', 'renovation'))
     return (
-        (Q(target=UploadTarget.AVATAR) & no_refuge & no_experience)
-        | (Q(target=UploadTarget.REFUGE) & Q(refuge__isnull=False) & no_experience)
-        | (Q(target=UploadTarget.EXPERIENCE) & Q(refuge__isnull=False) & Q(experience__isnull=False)))
+        (Q(target=UploadTarget.AVATAR) & ~refuge & ~experience & ~renovation)
+        | (Q(target=UploadTarget.REFUGE) & refuge & ~experience & ~renovation)
+        | (Q(target=UploadTarget.EXPERIENCE) & refuge & experience & ~renovation)
+        | (Q(target=UploadTarget.RENOVATION) & refuge & ~experience & renovation))
 
 
 def _state_check():
@@ -63,6 +66,9 @@ class UploadIntent(models.Model):
     experience = models.ForeignKey(
         Experience, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
         db_column='experience_id', related_name='+')
+    renovation = models.ForeignKey(
+        Renovation, null=True, blank=True, on_delete=models.DO_NOTHING, db_constraint=False, db_index=False,
+        db_column='renovation_id', related_name='+')
     status = models.CharField(max_length=9, choices=UploadStatus.choices, db_default=UploadStatus.PENDING)
     external_source_url = models.TextField(null=True, blank=True)
     taken_at = models.DateTimeField(null=True, blank=True)
@@ -94,6 +100,8 @@ class UploadIntent(models.Model):
             models.Index(fields=['refuge'], name='upload_intents_refuge_idx', condition=Q(refuge__isnull=False)),
             models.Index(fields=['experience'], name='upload_intents_experience_idx',
                          condition=Q(experience__isnull=False)),
+            models.Index(fields=['renovation'], name='upload_intents_renovation_idx',
+                         condition=Q(renovation__isnull=False)),
         ]
 
     def __str__(self):

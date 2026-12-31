@@ -103,6 +103,7 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `renovations/` | `apps.renovations.views.RenovationListAPIView` | GET (vigents), POST | IsAuthenticated + HasProfile; POST: + IsNotBlocked + IsAgeConfirmed (D35) |
 | `renovations/finished/` | `apps.renovations.views.FinishedRenovationsAPIView` | GET (acabades, només les de l'usuari) | IsAuthenticated + HasProfile |
 | `renovations/<id>/` | `apps.renovations.views.RenovationAPIView` | GET, PATCH, DELETE | IsAuthenticated + HasProfile; PATCH: + IsNotBlocked + IsAgeConfirmed; PATCH/DELETE només el creador (service + RLS; un admin tampoc: 403) |
+| `renovations/<id>/finish/` | `apps.renovations.views.RenovationFinishAPIView` | POST (donar-la per acabada i avisar) | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed; només el creador (service + RLS); abans de començar → 409 |
 | `renovations/<id>/participants/` | `apps.renovations.views.RenovationParticipantsAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed (unir-se; creador: 400; expulsat: 403; ja participant: 409) |
 | `renovations/<id>/participants/<uid>/` | `apps.renovations.views.RenovationParticipantDetailAPIView` | DELETE | IsAuthenticated + HasProfile; service: el propi participant (surt) o el creador (expulsa) |
 | `refuges-proposals/` | `apps.proposals.views.ProposalCollectionAPIView` | POST / GET | IsAuthenticated + HasProfile; POST: + IsNotBlocked + IsAgeConfirmed (409 `possible_duplicates`); GET: + IsNotBlocked + IsFirebaseAdmin |

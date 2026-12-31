@@ -28,6 +28,7 @@ Variables (noms) a `env/.env.development` i `env/.env.production`: `SECRET_KEY, 
 | `docker.yml` | PR i push a `migration` que toquin la imatge | Construeix i arrenca la imatge en arm64, sense publicar-la ([docker.md](docker.md)) |
 | `ping-website.yml` | cron `*/9 * * * *` + manual | `curl` a `/swagger/`; falla si no és 200/301/302 |
 | `process-visits.yml` | cron `0 3 * * *` (UTC) + manual | GDAL + `pip install -r requirements.txt` → `python manage.py process_yesterday_visits`, `release_unchecked_proposals` i, si la variable `PURGES_ENABLED` és `true`, les tres purgues; secrets `DATABASE_URL_APP`, `FIREBASE_SERVICE_ACCOUNT_KEY` i `PRODUCTION='true'`; només `purge_upload_intents` rep també `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` i `R2_BUCKET_NAME` |
+| `close-renovations.yml` | cron `7 8 * * *` (UTC) + manual | GDAL + `pip install -r requirements.txt` → `python manage.py close_ended_renovations`: tanca les reformes passades de data i n'avisa ([flux 7](../flows/07-renovations.md)); secrets `DATABASE_URL_APP` i `FIREBASE_SERVICE_ACCOUNT_KEY`. GitHub només executa els cron de la branca per defecte **[FET]**; que els secrets hi siguin i apuntin a la BD de l'API **[NO VERIFICAT]** |
 
 Les accions de tercers van fixades al SHA d'un commit, amb la versió al comentari (una etiqueta es pot moure i el codi nou llegiria els secrets), i el `GITHUB_TOKEN` és de només lectura (`ping-website.yml`, sense cap permís) **[FET]**. No hi ha Dependabot: per pujar-ne una, busca el SHA amb `gh api repos/<owner>/<repo>/commits/<etiqueta> --jq .sha`.
 

@@ -39,6 +39,8 @@ ERR_CREATE = 'Error en crear els intents de pujada'
 ERR_CONFIRM = 'Error en confirmar les pujades'
 
 NOT_OWNER_MESSAGE = "No ets el creador d'aquesta experiència"
+NOT_PARTICIPANT_MESSAGE = "Només qui ha organitzat la reforma o s'hi ha apuntat hi pot afegir fotos"
+NOT_FINISHED_MESSAGE = 'Les fotos s\'hi poden afegir quan la reforma ha acabat'
 SOURCE_ADMIN_MESSAGE = "Només un administrador pot indicar d'on ve una foto"
 TOO_MANY_PENDING_MESSAGE = (
     'Tens massa pujades pendents. Espera que acabin (o que caduquin) abans de començar-ne de noves')
@@ -56,6 +58,8 @@ class UploadIntentsAPIView(APIView):
             "Límits: imatge ≤ 15 MB (jpeg/png/webp/heic/heif), vídeo ≤ 50 MB (mp4/quicktime/webm); "
             "l'avatar només accepta una imatge.\n\n"
             "Requereix autenticació, edat confirmada i compte no bloquejat.\n\n"
+            "`target=renovation` amb `renovation_id`: fotos de com ha quedat el refugi. Només per a qui l'ha organitzada "
+            "o hi participa, i quan ja ha acabat. Surten també a les fotos del refugi.\n\n"
             "`external_source_url` (opcional, només admins i `target=refuge`): pàgina d'on venen les fotos.\n\n"
             "`files[].taken_at` (opcional, ISO 8601; sense desplaçament, hora de Madrid): quan es va fer la foto. "
             "Només es fa servir si el fitxer no porta la data a l'EXIF; una data impossible o futura s'ignora.\n\n"
@@ -71,6 +75,7 @@ class UploadIntentsAPIView(APIView):
             401: ERROR_401_UNAUTHORIZED,
             403: ERROR_403_UPLOAD_FORBIDDEN,
             404: ERROR_404_REFUGI_NOT_FOUND,
+            409: 'La reforma encara no ha acabat (`renovation_not_finished`, només `target=renovation`)',
             429: 'Massa intents de pujada pendents (`too_many_pending_uploads`) o massa fotos (`rate_limited`)',
             500: ERROR_500_INTERNAL_ERROR,
         },
@@ -91,13 +96,19 @@ class UploadIntentsAPIView(APIView):
                        for f in data['files']],
                 refuge_id=data.get('refuge_id'),
                 experience_id=data.get('experience_id'),
+                renovation_id=data.get('renovation_id'),
                 is_admin=is_firebase_admin(request),
                 external_source_url=data.get('external_source_url'),
             )
-        except (services.RefugeNotFound, services.ExperienceNotFound) as exc:
+        except (services.RefugeNotFound, services.ExperienceNotFound, services.RenovationNotFound) as exc:
             return not_found(str(exc))
         except services.NotOwner:
             return Response(coded_error('not_owner', NOT_OWNER_MESSAGE), status=status.HTTP_403_FORBIDDEN)
+        except services.NotParticipant:
+            return Response(coded_error('not_participant', NOT_PARTICIPANT_MESSAGE), status=status.HTTP_403_FORBIDDEN)
+        except services.RenovationNotFinished:
+            return Response(coded_error('renovation_not_finished', NOT_FINISHED_MESSAGE),
+                            status=status.HTTP_409_CONFLICT)
         except services.SourceNotAllowed:
             return Response(coded_error('admin_required', SOURCE_ADMIN_MESSAGE), status=status.HTTP_403_FORBIDDEN)
         except services.InvalidRefuge as exc:

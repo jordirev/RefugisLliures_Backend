@@ -1,7 +1,7 @@
 from django.core.validators import URLValidator
 from rest_framework import serializers
 
-from apps.core.timezone_utils import get_madrid_today
+from apps.core.timezone_utils import get_madrid_today, isoformat_madrid
 
 GROUP_LINK_MAX_LENGTH = 2048
 _http_url = URLValidator(schemes=['http', 'https'])
@@ -74,6 +74,7 @@ class RenovationSerializer(serializers.Serializer):
             'fin_date': instance.fin_date.isoformat(),
             'description': instance.description,
             'materials_needed': instance.materials_needed,
+            'finished_at': isoformat_madrid(instance.finished_at),
             'participants_uids': list(getattr(instance, 'participants_uids', None) or []),
         }
         group_link = getattr(instance, 'group_link', None)
