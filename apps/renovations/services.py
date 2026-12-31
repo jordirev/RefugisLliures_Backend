@@ -299,6 +299,8 @@ def add_participant(renovation_id, uid: str) -> Renovation:
         if not inserted:
             raise AlreadyParticipant()
         renovation = selectors.get_renovation(pk)
+        if has_ended(renovation):
+            raise RenovationFinished()
         _notify(Event.RENOVATION_JOINED, renovation, [renovation.creator_id], person_uid=uid)
         return renovation
 

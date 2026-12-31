@@ -112,7 +112,7 @@ def test_una_reforma_passada_no_avisa(people, push):
         [people.pk, day(-3), 'u2'])
     assert push('u1', lambda: create(people, -5, -2)) == []
     pk = push.result.pk
-    push('u3', lambda: renovations.add_participant(pk, 'u3'))
+    sql('INSERT INTO activity.renovation_participants (renovation_id, user_uid) VALUES (%s, %s)', [pk, 'u3'])
     assert push('u1', lambda: renovations.delete_renovation(pk, 'u1')) == []
 
 

@@ -76,7 +76,7 @@ Una reforma és acabada si té `finished_at` **o** si `fin_date < avui` (Madrid)
 - **Crear** (`services.create_renovation`): refugi existent (si no, 404) → bloqueig del calendari del refugi → comprovació de solapament (409) → `INSERT` reforma + `INSERT` enllaç dins un *savepoint* → relectura anotada. 201.
 - **Editar** (`update_renovation`): `transaction.atomic`; només el creador (si no, 403; **un admin tampoc**, perquè és la RLS d'`UPDATE` i el service que comparen `creator_uid`); `SELECT … FOR UPDATE` (404 si s'ha esborrat entremig); les dates noves es **combinen amb les desades** abans de validar (`ini > fin` → 400 «La data d'inici no pot ser posterior…»; resol [TECH_DEBT M2](../TECH_DEBT.md), abans PATCH amb una sola data donava 500); si les dates canvien, s'agafa el bloqueig del calendari i es torna a comprovar el solapament excloent la pròpia reforma (409). `group_link` s'actualitza a la seva taula. Al PATCH, `ini_date` ha de ser ≥ avui (Madrid). Canviar les dates d'una d'acabada és un 409 `renovation_finished`; els textos i l'enllaç es poden editar.
 - **Esborrar** (`delete_renovation`): només el creador; la BD cascadeja participants, expulsats i enllaç. 204.
-- **Unir-se** (`add_participant`): el creador no pot (400); `INSERT … ON CONFLICT DO NOTHING` (la PK resol la carrera: [TECH_DEBT A3](../TECH_DEBT.md), resolt a reformes); si el *trigger* diu «expulsat» → 403; si no s'insereix res → 409 (ja participant). **Unir-se a una reforma ja acabada continua permès** (D35). 200 amb la reforma.
+- **Unir-se** (`add_participant`): el creador no pot (400); `INSERT … ON CONFLICT DO NOTHING` (la PK resol la carrera: [TECH_DEBT A3](../TECH_DEBT.md), resolt a reformes); si el *trigger* diu «expulsat» → 403; si no s'insereix res → 409 (ja participant). Si ja és acabada (`has_ended`, per data o a mà) → 409 `renovation_finished` i no es desa res: entrar-hi donaria l'enllaç del grup i dret a penjar-hi fotos (substitueix el que deia D35). 200 amb la reforma.
 - **Sortir / expulsar** (`remove_participant`): el propi participant surt (pot tornar) o el creador l'expulsa (`DELETE` de participants + `INSERT` d'expulsats a la mateixa transacció). Un tercer → 403 «No tens permís…». Si no és participant → 403 «L'usuari no és participant…» i **no es crea cap expulsió**.
 - **Comptador del perfil**: `num_renovated_refuges` = subconsulta `selectors.RENOVATED_REFUGES_SQL`: reformes creades **+** reformes on participa, passades incloses; els expulsats no compten. La calcula `apps/accounts/selectors.get_profile_counts` en la mateixa consulta que les experiències; el perfil propi fa 3 consultes com a màxim (D35) **[FET]**.
 - **Esborrat d'usuari**: vegeu sota i [deep-dive](../deep-dives/user-deletion.md).
@@ -94,7 +94,7 @@ Crear, canviar de dates, anul·lar, acabar o apuntar-se envia notificacions ([fl
 | No és el creador (PATCH/DELETE, també un admin) / no pot treure aquest participant / no és participant / expulsat | 403 | `{error}` |
 | Reforma, refugi o ID no UUID inexistents | 404 | `{error}` |
 | Solapament (`EXCLUDE`) / ja participant | 409 | `{error[, overlapping_renovation]}` |
-| Acabar-la abans de començar / canviar les dates d'una d'acabada | 409 | `{error, code, message}` (`renovation_not_started` / `renovation_finished`) |
+| Acabar-la abans de començar / canviar les dates d'una d'acabada o apuntar-s'hi | 409 | `{error, code, message}` (`renovation_not_started` / `renovation_finished`) |
 | Error intern | 500 | `{error, error_id}` (`server_error`, mai `str(e)`) |
 | DELETE reforma OK | 204 | |
 
