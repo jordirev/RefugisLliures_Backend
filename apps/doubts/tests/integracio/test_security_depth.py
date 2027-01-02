@@ -14,6 +14,8 @@ def _deep_chain(doubt_id, depth=DEPTH):
            SELECT t.id, %s, 'u2', t.parent, 'm'
            FROM unnest(%s::uuid[], %s::uuid[]) AS t(id, parent)''',
         [doubt_id, ids, [None] + ids[:-1]])
+    sql('SET LOCAL enable_seqscan = off')
+    sql('DISCARD PLANS')
     return ids
 
 
