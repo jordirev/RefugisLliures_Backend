@@ -1,4 +1,7 @@
+import glob
 import hashlib
+import importlib.machinery
+import importlib.util
 import io
 import logging
 import os
@@ -10,8 +13,10 @@ import time
 import warnings
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from typing import Optional, Tuple
 
+import numpy as np
 from PIL import Image, ImageOps
 
 from apps.core.timezone_utils import make_madrid_aware
@@ -163,7 +168,9 @@ def _to_rgb(img: Image.Image) -> Image.Image:
 
 def _strip_metadata(img: Image.Image) -> Image.Image:
     img = _to_rgb(img)
-    return Image.frombytes(img.mode, img.size, img.tobytes())
+    clean = Image.new(img.mode, img.size)
+    clean.paste(img)
+    return clean
 
 
 def _encode_webp(img: Image.Image) -> bytes:
@@ -179,14 +186,16 @@ def _fit(size: Tuple[int, int], max_edge: int) -> Tuple[int, int]:
 
 def _resized(img: Image.Image, max_edge: int) -> Image.Image:
     """
-    RGB o RGBA reduïda al costat llarg `max_edge`. El canvi de mode i la reducció horitzontal es fan per franges: a mida
-    original només hi ha `img`. No s'usa `thumbnail()`: redueix *in situ* i un HEIF amb diverses imatges torna a la mida
-    original al següent `load()`.
+    RGB o RGBA reduïda al costat llarg `max_edge`. Si cal canviar el mode, es fa per franges amb la reducció horitzontal:
+    a mida original només hi ha `img`. No s'usa `thumbnail()`: redueix *in situ* i un HEIF amb diverses imatges torna a
+    la mida original al següent `load()`.
     """
     width, height = img.size
     size = _fit(img.size, max_edge)
     if size == img.size:
         return _to_rgb(img)
+    if img.mode == 'RGB':
+        return img.resize(size, Image.Resampling.LANCZOS)
     rows, narrow = max(1, BAND_PIXELS // width), None
     for top in range(0, height, rows):
         band = _to_rgb(img.crop((0, top, width, min(top + rows, height))))
@@ -214,9 +223,33 @@ def compute_blurhash(img: Image.Image) -> Optional[str]:
         return None
 
 
+@lru_cache(maxsize=1)
+def _scipy_dct():
+    """
+    La DCT compilada de SciPy sense importar el paquet, que costa mig segon de CPU i 36 MB. Ha de ser la mateixa: a les
+    imatges planes o simètriques, l'arrodoniment d'una altra canvia bits del pHash. `None` si SciPy l'ha canviada de lloc.
+    """
+    try:
+        [root] = importlib.util.find_spec('scipy').submodule_search_locations
+        [path] = glob.glob(f'{root}/fft/_duccfft/pyduccfft.*')
+        loader = importlib.machinery.ExtensionFileLoader('pyduccfft', path)
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(module)
+        return module.dct
+    except Exception:
+        logger.warning("No s'ha trobat la DCT de SciPy: el pHash es calcula amb imagehash", exc_info=True)
+        return None
+
+
 def compute_phash(img: Image.Image) -> str:
-    import imagehash
-    return str(imagehash.phash(img.convert('RGB')))
+    dct = _scipy_dct()
+    if dct is None:
+        import imagehash
+        return str(imagehash.phash(img.convert('RGB')))
+    small = img.convert('RGB').convert('L').resize((32, 32), Image.Resampling.LANCZOS)
+    columns = dct(np.asarray(small, float), 2, (0,), 0, None, 1, None)
+    lowest = dct(columns, 2, (1,), 0, None, 1, None)[:8, :8]
+    return np.packbits(lowest > np.median(lowest)).tobytes().hex()
 
 
 # Marcador JPEG amb segment (i el final, EOI). Els altres no porten longitud: farciment, TEM, RSTn, SOI i els reservats

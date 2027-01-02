@@ -172,7 +172,7 @@ def test_imatge_d_un_pixel_d_amplada():
 
 
 def test_si_no_es_pot_calcular_el_phash_no_es_publica():
-    with patch('imagehash.phash', side_effect=RuntimeError('dependència trencada')):
+    with patch.object(ips, '_scipy_dct', side_effect=RuntimeError('dependència trencada')):
         with pytest.raises(MediaRejected) as exc:
             image_processing_service.process(make_png(), 'image/png')
     assert exc.value.reason == 'processing_error'
