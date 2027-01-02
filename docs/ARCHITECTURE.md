@@ -11,7 +11,7 @@
 | Autenticació | Firebase Auth (ID tokens JWT) + custom claim `role`; `firebase-admin` s'usa **només** per a Auth (Firestore eliminat al chunk 11, D43) | `apps/auth/middleware.py`, `apps/auth/permissions.py` |
 | Media | Cloudflare R2 (API S3) via `boto3` | `apps/uploads/media/r2_config.py`, `apps/uploads/media/r2_media_service.py` |
 | Cache | Cap cache de dades; `CACHES` = `LocMemCache` per defecte (Redis eliminat al chunk 11, D43) | `refugis_lliures/settings.py` (`CACHES`) |
-| Docs API | `drf_yasg` → `/swagger/`, `/redoc/`, `/swagger.json` | `apps/core/swagger/views.py`; l'esquema es genera un cop per procés |
+| Docs API | `drf_yasg` → `/swagger/`, `/redoc/`, `/swagger.json` | `apps/core/swagger/schema.py` (es carrega a la primera visita, des de `views.py`); l'esquema es genera un cop per procés |
 | Servidor | gunicorn (1 worker sync, timeout 30 s) + whitenoise | `gunicorn.conf.py:12-19`, `refugis_lliures/settings.py:68` |
 | Deploy | Render (`render.yaml`), CI a GitHub Actions | vegeu [integrations/render-deploy-ci.md](integrations/render-deploy-ci.md) |
 

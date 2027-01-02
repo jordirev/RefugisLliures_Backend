@@ -4,7 +4,7 @@ import pytest
 from drf_yasg import openapi
 from drf_yasg.generators import OpenAPISchemaGenerator
 
-from apps.core.swagger.views import _spec
+from apps.core.swagger.schema import _spec
 
 
 def needs_db(test):

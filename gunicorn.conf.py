@@ -1,7 +1,10 @@
+import gc
 import os
 import re
 
 from gunicorn.glogging import Logger
+
+gc.disable()
 
 bind = f"0.0.0.0:{os.environ.get('PORT', '8000')}"
 backlog = 2048
@@ -42,6 +45,15 @@ logger_class = PrivateLogger
 proc_name = "refugis_lliures"
 
 preload_app = True
+
+
+def when_ready(server):
+    from django.urls import get_resolver
+    get_resolver().url_patterns
+    gc.freeze()
+    gc.enable()
+
+
 daemon = False
 pidfile = None
 user = None

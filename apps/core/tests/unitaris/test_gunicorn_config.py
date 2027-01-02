@@ -1,8 +1,10 @@
 import datetime
+import gc
 import os
 import runpy
 import sys
 from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from django.conf import settings
@@ -17,7 +19,8 @@ def config(monkeypatch):
     if os.name == 'nt':
         for name in ('fcntl', 'grp', 'pwd'):
             monkeypatch.setitem(sys.modules, name, ModuleType(name))
-    return runpy.run_path(str(settings.BASE_DIR / 'gunicorn.conf.py'))
+    yield runpy.run_path(str(settings.BASE_DIR / 'gunicorn.conf.py'))
+    gc.enable()
 
 
 @pytest.mark.parametrize('path, masked', [
@@ -53,3 +56,10 @@ def test_una_peticio_mal_formada_no_tomba_el_worker(config):
     """Amb dues `Content-Length`, gunicorn registra un 400 amb un `environ` sense `PATH_INFO`, fora de cap `try`."""
     environ = {'REQUEST_METHOD': 'POST', 'RAW_URI': f'/api/users/{UID}/', 'SERVER_PROTOCOL': 'HTTP/1.1'}
     assert _access_line(config, SimpleNamespace(status='400', headers=[]), environ, 0) == 'POST - 400 - 0ms'
+
+
+def test_el_recollector_de_memoria_nomes_s_atura_mentre_s_arrenca(config):
+    assert not gc.isenabled()
+    with patch('gc.freeze'):
+        config['when_ready'](None)
+    assert gc.isenabled()

@@ -16,6 +16,9 @@ from PIL import Image, ImageOps
 
 from apps.core.timezone_utils import make_madrid_aware
 from apps.uploads.media import heif_boxes
+from apps.uploads.media.media_types import (
+    IMAGE_MAX_BYTES, MB, REASON_INVALID_TYPE, REASON_PROCESSING_ERROR, REASON_TOO_LARGE, VIDEO_MAX_BYTES,
+    MediaRejected, ProcessedMedia, kind_for_content_type, max_bytes_for_kind)
 
 logger = logging.getLogger(__name__)
 
@@ -40,32 +43,13 @@ IMAGE_MAX_READS = 200_000
 # Cada perfil ICC d'un PNG pot descomprimir 1 MB a partir d'1 kB. El format només en permet un.
 PNG_MAX_ICC_PROFILES = 4
 
-MB = 1024 * 1024
-IMAGE_MAX_BYTES = 15 * MB
-VIDEO_MAX_BYTES = 50 * MB
-
-MEDIA_TYPE_IMAGE = 'image'
-MEDIA_TYPE_VIDEO = 'video'
-
-ALLOWED_IMAGE_CONTENT_TYPES = ('image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif')
 # Pillow només prova aquests descodificadors (MPO: el JPEG amb una segona imatge incrustada); la resta ni s'executen
 PILLOW_FORMATS = ('JPEG', 'PNG', 'WEBP') + (('HEIF',) if HEIF_SUPPORTED else ())
-ALLOWED_VIDEO_CONTENT_TYPES = ('video/mp4', 'video/quicktime', 'video/webm')
-CONTENT_TYPE_ALIASES = {'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg'}
 
 MAIN_MAX_EDGE = 2048
 THUMB_MAX_EDGE = 400
 AVATAR_MAX_EDGE = 512
 WEBP_QUALITY = 80
-
-REASON_MISSING_OBJECT = 'missing_object'
-REASON_TOO_LARGE = 'too_large'
-REASON_INVALID_TYPE = 'invalid_type'
-REASON_PROCESSING_ERROR = 'processing_error'
-REASON_MODERATION_BLOCKED = 'moderation_blocked'
-REASON_RETRY_LATER = 'retry_later'
-FAILURE_REASONS = (REASON_MISSING_OBJECT, REASON_TOO_LARGE, REASON_INVALID_TYPE,
-                   REASON_PROCESSING_ERROR, REASON_MODERATION_BLOCKED, REASON_RETRY_LATER)
 
 FFMPEG_TIMEOUT_SECONDS = 10
 # La sortida d'ffmpeg porta les metadades de qui puja el fitxer i els errors de cada paquet (poden ser centenars de MB):
@@ -89,53 +73,10 @@ _VIDEO_OUTPUT = {
 }
 
 
-class MediaRejected(Exception):
-    def __init__(self, reason: str, message: str = ''):
-        super().__init__(message or reason)
-        self.reason = reason
-
-
 @dataclass
 class DetectedType:
     kind: str
     fmt: str
-
-
-@dataclass
-class ProcessedMedia:
-    media_type: str
-    content_type: str
-    extension: str
-    main_bytes: bytes
-    thumb_bytes: Optional[bytes]
-    width: int
-    height: int
-    blurhash: Optional[str]
-    taken_at: Optional[str]
-    sha256: str
-    phash: Optional[str]
-
-    @property
-    def size(self) -> int:
-        return len(self.main_bytes)
-
-
-def normalize_content_type(content_type: Optional[str]) -> str:
-    ct = (content_type or '').split(';')[0].strip().lower()
-    return CONTENT_TYPE_ALIASES.get(ct, ct)
-
-
-def kind_for_content_type(content_type: Optional[str]) -> Optional[str]:
-    ct = normalize_content_type(content_type)
-    if ct in ALLOWED_IMAGE_CONTENT_TYPES:
-        return MEDIA_TYPE_IMAGE
-    if ct in ALLOWED_VIDEO_CONTENT_TYPES:
-        return MEDIA_TYPE_VIDEO
-    return None
-
-
-def max_bytes_for_kind(kind: str) -> int:
-    return VIDEO_MAX_BYTES if kind == MEDIA_TYPE_VIDEO else IMAGE_MAX_BYTES
 
 
 def detect_media_type(data: bytes) -> Optional[DetectedType]:

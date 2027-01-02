@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable, Optional, Union
 
 from django.db import connection, connections, transaction
-from firebase_admin import exceptions, instance_id, messaging
 
 from apps.accounts.models import UserPublicProfile
 from apps.core.rls import system_context
@@ -51,6 +50,7 @@ def forget_installations(tokens: Iterable[str]) -> None:
 
 
 def _delete_installations(installations: Iterable[str]) -> None:
+    from firebase_admin import exceptions, instance_id
     for installation in installations:
         try:
             instance_id.delete_instance_id(installation)
@@ -111,6 +111,7 @@ def deliver(event: Event, uids, path: str, *, refuge_id=None, refuge_name='', da
 
 
 def _send(event: Event, path: str, devices: list, values: dict) -> None:
+    from firebase_admin import messaging
     gone = []
     for start in range(0, len(devices), FCM_BATCH):
         batch = devices[start:start + FCM_BATCH]
@@ -125,7 +126,8 @@ def _send(event: Event, path: str, devices: list, values: dict) -> None:
             PushDevice.objects.filter(pk__in=gone).delete()
 
 
-def _message(event: Event, path: str, token: str, language: str, values: dict) -> messaging.Message:
+def _message(event: Event, path: str, token: str, language: str, values: dict):
+    from firebase_admin import messaging
     title, body = render(event, language, **values)
     return messaging.Message(
         token=token,

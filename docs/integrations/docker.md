@@ -4,7 +4,7 @@
 
 ## Imatge (`Dockerfile`) [FET]
 - Dues etapes sobre `python:3.14-slim-trixie`: les dependències s'instal·len en un virtualenv i la imatge final hi afegeix `libgdal36` (porta GEOS i PROJ). `ffmpeg` ja ve dins d'`imageio-ffmpeg`.
-- S'executa amb un usuari sense privilegis (`app`, UID 1000), i `collectstatic` es fa en construir-la.
+- S'executa amb un usuari sense privilegis (`app`, UID 1000), i `collectstatic` i la compilació del codi (`compileall`) es fan en construir-la.
 - `.dockerignore` en deixa fora `env/`, `.env*`, `.git/`, `docs/` i els tests: **la imatge no porta cap secret**.
 - El `HEALTHCHECK` només obre el port. No crida `/api/health/`, que consulta Postgres i no deixaria adormir Neon.
 - **No aplica migracions**: es fan a part amb `python manage.py migrate --database=migrator` ([neon.md](neon.md)).

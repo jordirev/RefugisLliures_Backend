@@ -43,7 +43,8 @@ COPY --chown=app:app . .
 # Estàtics (admin, Swagger) dins la imatge; whitenoise els serveix. Sense secrets: els valors per defecte de
 # settings.py basten, i TESTING=true (només en aquesta ordre) evita inicialitzar Firebase Admin.
 RUN TESTING=true python manage.py collectstatic --no-input \
-    && chown -R app:app /app/staticfiles
+    && chown -R app:app /app/staticfiles \
+    && python -m compileall -q -f --invalidation-mode checked-hash apps refugis_lliures
 
 USER app
 

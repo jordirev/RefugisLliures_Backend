@@ -1,33 +1,23 @@
 from functools import lru_cache
 
-from django.http import HttpResponse
-from drf_yasg import openapi
-from drf_yasg.renderers import _SpecRenderer
-from drf_yasg.views import get_schema_view
-from rest_framework import permissions
 
-API_INFO = openapi.Info(
-    title="Refugis Lliures API",
-    default_version='v1',
-    description="API per a la gestió de refugis de muntanya i usuaris. Els endpoints d'usuaris requereixen "
-                "autenticació amb token JWT de Firebase.",
-    terms_of_service="https://www.google.com/policies/terms/",
-    contact=openapi.Contact(email="contact@refugislliures.local"),
-    license=openapi.License(name="BSD License"),
-)
+def _deferred(factory, **options):
+    """drf-yasg arrossega el validador d'esquemes: no es carrega fins que algú obre la documentació."""
+    @lru_cache(maxsize=None)
+    def schema_view():
+        from .schema import SchemaView
+        return getattr(SchemaView, factory)(**options)
+
+    def view(request, **kwargs):
+        return schema_view()(request, **kwargs)
+    return view
 
 
-@lru_cache(maxsize=None)
-def _spec(renderer_class):
-    schema = SchemaView.generator_class(API_INFO).get_schema(request=None, public=True)
-    return renderer_class().render(schema)
+class SchemaView:
+    @staticmethod
+    def without_ui(**options):
+        return _deferred('without_ui', **options)
 
-
-class SchemaView(get_schema_view(API_INFO, public=True, permission_classes=(permissions.AllowAny,))):
-    # La memòria cau de drf-yasg (`cache_timeout`) no serveix: la clau inclou la query i les capçaleres del client.
-    def get(self, request, version='', format=None):
-        renderer = request.accepted_renderer
-        if isinstance(renderer, _SpecRenderer):
-            return HttpResponse(_spec(type(renderer)),
-                                content_type=f'{renderer.media_type}; charset={renderer.charset}')
-        return super().get(request, version, format)
+    @staticmethod
+    def with_ui(renderer, **options):
+        return _deferred('with_ui', renderer=renderer, **options)

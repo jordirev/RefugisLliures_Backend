@@ -4,7 +4,7 @@
 
 ## Render (`render.yaml`)
 - Servei web `refugis-lliures-backend`, `env: python` (L1-4).
-- Build: `./build.sh` → `pip install -r requirements.txt` + `python manage.py collectstatic --no-input` (`build.sh`). **No** executa migracions **[FET]**.
+- Build: `./build.sh` → `pip install -r requirements.txt` + `python manage.py collectstatic --no-input` + `compileall` del codi propi (`build.sh`; sense això cada arrencada el torna a compilar; `checked-hash` perquè segueixi valent encara que la còpia canviï la data dels fitxers). **No** executa migracions **[FET]**.
 - Start: `gunicorn --config=gunicorn.conf.py refugis_lliures.wsgi:application` (L6).
 - Variables definides al YAML: `RENDER="1"`, `DJANGO_SETTINGS_MODULE` (L7-11). La resta (comentades a L12-22) es configuren al dashboard → **[NO VERIFICAT]**: `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `CORS_*`, `SECURE_SSL_REDIRECT`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`; a més el codi necessita `FIREBASE_SERVICE_ACCOUNT_KEY` (només Auth) i `R2_*`. `REDIS_URL` ja no cal (D43).
 - Límit de peticions: `UPSTASH_REDIS_REST_URL` i `UPSTASH_REDIS_REST_TOKEN` (sense elles, compta en memòria). Fora de Render cal també `RATE_LIMIT_IP_HEADER` ([flux 14](../flows/14-rate-limiting.md)) **[FET]**.
@@ -13,6 +13,8 @@
 
 ## Gunicorn (`gunicorn.conf.py`)
 `bind 0.0.0.0:$PORT`, **1 worker** `sync`, `timeout 30`, `max_requests 10000` (+jitter 1000; en reciclar-se el worker es pot tallar una petició i els comptadors en memòria tornen a zero), `preload_app=True`, logs a stdout/stderr.
+
+**Arrencada**: el recollector de memòria de Python s'atura mentre es carrega el codi, i `when_ready` carrega les rutes abans de crear el worker, el torna a engegar i deixa fora de les passades el que ja hi ha carregat (`gc.freeze`). El que no cal per atendre una petició es carrega el primer cop que es fa servir: Pillow i HEIC (`image_processing_service`; les constants són a `apps/uploads/media/media_types.py`), els avisos de Firebase (`firebase_admin.messaging`, `instance_id`) i l'esquema de Swagger (`apps/core/swagger/schema.py`). Ho comprova `apps/core/tests/unitaris/test_startup_imports.py`. Firebase Admin s'inicialitza igualment en arrencar **[FET]**.
 
 El registre d'accés només té hora, mètode, camí, estat, mida i mil·lisegons. Al camí, tot el que no és una paraula fixa de les rutes surt com a `*` (`GET /api/users/*/visits/ 200`): ni UID, ni query, ni IP, ni navegador. Una petició HTTP mal formada hi surt sense camí (`POST - 400`) i, a part, gunicorn n'escriu un avís al registre d'errors que sí que porta la IP. Per lligar una petició amb un error serveix l'`error_id` de les respostes 500 **[FET]**.
 
