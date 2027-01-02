@@ -51,6 +51,7 @@ La llista blanca **autoritativa** és la d'`image_processing_service` (imatges j
 | Mètode | Comportament |
 |---|---|
 | `presign(key)` (funció del mòdul) | GET presignat d'1 h; és el que passen les vistes als serializers. Sense res a signar no cal configuració d'R2 |
+| `presigner()` (funció del mòdul) | Una funció com `presign` que llegeix la configuració i l'hora un sol cop: per a respostes amb molts enllaços |
 | `generate_presigned_url(key, expiration=3600)` | GET presignat (`presigned_get_url`, vegeu [Signatura de lectura](#signatura-de-lectura)) |
 | `generate_presigned_put_url(key, content_type, content_length, expiration=600)` | PUT presignat amb `ContentType` i `ContentLength` signats (R2 rebutja un altre tipus o mida) |
 | `build_media_key(entity_id, ext, suffix='', media_id=None)` | clau UUID dins del prefix del servei |

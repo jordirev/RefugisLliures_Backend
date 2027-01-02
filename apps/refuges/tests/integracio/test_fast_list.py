@@ -1,0 +1,114 @@
+import json
+from datetime import timedelta
+
+import pytest
+from django.contrib.gis.geos import Point
+from rest_framework.renderers import JSONRenderer
+
+from apps.accounts.models import VisitedRefuge
+from apps.core.rls import rls_context, system_context
+from apps.refuges import selectors
+from apps.refuges.models import Refuge, RefugeMedia
+from apps.refuges.serializers import RefugiSerializer, media_to_dict, refuge_to_dict
+from apps.refuges.tests.helpers import (
+    T0, QueryCounter, admin_claims, api_get, as_owner, make_media, make_refuge, make_user, user_claims)
+from apps.refuges.translations import LANGUAGES, translation_hashes
+
+pytestmark = [pytest.mark.db_infra, pytest.mark.django_db, pytest.mark.views, pytest.mark.integration]
+
+URL = '/api/refuges/'
+FILTERS = {'altitude_min=0': {'altitude_min': 0}, 'places_max=5': {'places_max': 5}, 'name=refugi': {'name': 'refugi'},
+           'type=orri': {'type': ['orri']}, 'condition=2': {'condition': [2]},
+           'name=refugi&altitude_max=1500&places_min=1': {'name': 'refugi', 'altitude_max': 1500, 'places_min': 1}}
+VIEWERS = {'anònim': None, 'autor': user_claims('u1'), 'altre': user_claims('u2'), 'admin': admin_claims()}
+
+
+@pytest.fixture
+def catalog():
+    make_user('u1')
+    make_user('u2')
+    text = 'Cabane « dé "berger" »\n\t\\ \u2028 🏔️ </script>\x7f\x01'
+    texts = {lang: f'{text} {lang}' for lang in LANGUAGES[1:]}
+    full = dict(description=text, description_translations=texts,
+                description_translation_hashes=translation_hashes(text, LANGUAGES), region='Ariège', departement='É"',
+                modified_at='2024-05-17', places=5, altitude=1200, type='orri', condition=1.5,
+                num_contributed_conditions=1, amenities={'eau': True, 'lits': True})
+    refuges = [
+        make_refuge('Refugi complet', links=['https://x.org/b?a=1&c=é', 'https://x.org/a'], **full),
+        make_refuge('Refugi buit', lat=43.0, long=-1.0),
+        make_refuge('Refugi negatiu', lat=42.123456789012345, long=-0.000012345, altitude=0, places=0, condition=2.5,
+                    num_contributed_conditions=1),
+        make_refuge('Refugi editat', **{**full, 'description': 'Text nou'}),
+        make_refuge('Refugi sense hash', **{**full, 'description_translation_hashes': {}}),
+        make_refuge('Refugi amb traducció buida', **{**full, 'description_translations': {'ca': '', 'fr': 'estrany'}}),
+        make_refuge('Refugi sense text', **{**full, 'description': '',
+                                            'description_translation_hashes': translation_hashes('x', LANGUAGES)}),
+        make_refuge('Refugi repetit', altitude=1), make_refuge('Refugi repetit', altitude=1)]
+    with as_owner():
+        refuges.append(Refuge.objects.create(name='Refugi sense serveis', altitude=3, coord=Point(1, 42, srid=4326)))
+    for i, refuge in enumerate(refuges[:6]):
+        make_media(refuge, 'u1', key=f'k/{i}/visible é.webp', minutes=1, thumb_key=f'k/{i}/t.webp', width=8, height=6,
+                   blurhash='LE"HV', taken_at=T0 - timedelta(days=200))
+        if i % 2:
+            make_media(refuge, 'u1', key=f'k/{i}/oculta.webp', minutes=2, status='hidden_pending_review')
+            make_media(refuge, 'u2', key=f'k/{i}/retirada.webp', minutes=3, status='removed')
+        make_media(refuge, 'u2', key=f'k/{i}/video.mp4', minutes=9, media_type='video', content_type='video/mp4')
+    make_media(refuges[7], 'u1', key='k/7/privada.webp', status='hidden_pending_review',
+               external_source_url='https://www.pyrenees-refuges.com/a?b=1&c=<é>')
+    with system_context():
+        for uid in ('u2', 'u1'):
+            VisitedRefuge.objects.create(user_id=uid, refuge=refuges[0])
+    return refuges
+
+
+def presign(key):
+    return f'https://r2.test/{key}?sig=1'
+
+
+def body_from_models(filters, language, claims):
+    uid, admin = (claims or {}).get('uid'), (claims or {}).get('role') == 'admin'
+    results = []
+    with rls_context(uid=uid, is_admin=admin):
+        for pk in selectors.search_queryset(filters).values_list('pk', flat=True):
+            covers = selectors.cover_photos(
+                RefugeMedia.objects.filter(selectors.media_visible_to(uid, admin), refuge_id=pk))
+            data = refuge_to_dict(selectors.get_refuge(pk), language=language,
+                                  media=[media_to_dict(m, presign) for m in covers] if claims else None,
+                                  visitors=selectors.get_visitor_uids(pk) if admin else None)
+            results.append(RefugiSerializer(data, context={'is_authenticated': bool(claims)}).data)
+    return JSONRenderer().render({'count': len(results), 'results': results})
+
+
+@pytest.mark.parametrize('viewer', VIEWERS)
+@pytest.mark.parametrize('query', FILTERS)
+def test_la_llista_es_identica_byte_a_byte_a_la_dels_models(client, catalog, monkeypatch, viewer, query):
+    monkeypatch.setattr(selectors, 'MAX_IDS_IN_QUERY', 3)
+    for language in LANGUAGES:
+        response = api_get(client, f'{URL}?{query}', VIEWERS[viewer], HTTP_ACCEPT_LANGUAGE=language)
+        assert response.content == body_from_models(FILTERS[query], language, VIEWERS[viewer]), language
+        assert json.loads(response.content)['count'] > 0
+
+
+def test_la_bd_nomes_envia_la_descripcio_de_l_idioma_demanat(catalog):
+    with QueryCounter() as q:
+        rows = selectors.search_refuges({'name': 'Refugi complet'}, 'ca')
+    assert q.count == 1 and rows[0].description_in.endswith(' ca')
+    assert 'description_translations' not in rows[0]._fields and not any(isinstance(v, dict) for v in rows[0])
+
+
+@pytest.mark.parametrize('max_ids', [0, 100], ids=['repetint la cerca', 'pels ids'])
+def test_les_portades_nomes_son_dels_refugis_trobats(catalog, monkeypatch, max_ids):
+    monkeypatch.setattr(selectors, 'MAX_IDS_IN_QUERY', max_ids)
+    filters = {'altitude_min': 1200}
+    with rls_context(uid='u2'):
+        rows = selectors.search_refuges(filters)
+        with QueryCounter() as q:
+            covers = selectors.covers_by_refuge(filters, rows, 'u2', False)
+    assert q.count == 1 and {row.pk_text for row in rows} > covers.keys() and str(catalog[2].pk) not in covers
+    assert covers[str(catalog[0].pk)].key == 'k/0/visible é.webp'
+
+
+def test_una_cerca_sense_resultats_no_demana_portades(client, catalog):
+    with QueryCounter() as q:
+        response = api_get(client, f'{URL}?places_min=9999', user_claims('u1'))
+    assert response.content == b'{"count":0,"results":[]}' and q.count == 1

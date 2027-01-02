@@ -1,14 +1,15 @@
 import uuid
 import logging
 from datetime import datetime
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Tuple
 from botocore.exceptions import BotoCoreError, ClientError
-from .r2_config import get_r2_client, get_r2_bucket_name, presigned_get_url
+from .r2_config import get_r2_client, get_r2_bucket_name, presigned_get_url, url_signer
 
 logger = logging.getLogger(__name__)
 
 # `ClientError` = R2 respon amb un error; `BotoCoreError` = xarxa (connexió, timeout). Cap deriva de l'altra.
 R2_ERRORS = (ClientError, BotoCoreError)
+PRESIGN_SECONDS = 3600
 DELETE_BATCH_SIZE = 1000        # màxim de claus per petició de DeleteObjects
 
 
@@ -18,7 +19,7 @@ class R2MediaService:
         self.client = get_r2_client()
         self.bucket_name = get_r2_bucket_name()
     
-    def generate_presigned_url(self, key: str, expiration: int = 3600) -> str:
+    def generate_presigned_url(self, key: str, expiration: int = PRESIGN_SECONDS) -> str:
         return presigned_get_url(key, expiration)
     
     def delete_file(self, key: str) -> bool:
@@ -150,6 +151,12 @@ def get_refugi_media_service() -> R2MediaService:
 
 def get_user_avatar_service() -> R2MediaService:
     return R2MediaService('users-avatars')
+
+
+def presigner() -> Callable[[str], str]:
+    """Com `presign`, però llegeix la configuració un sol cop per a tots els enllaços d'una resposta."""
+    get_r2_client()
+    return url_signer(PRESIGN_SECONDS)
 
 
 def presign(key: str) -> str:

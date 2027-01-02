@@ -1,5 +1,6 @@
 import logging
 import math
+from uuid import UUID
 
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -37,6 +38,7 @@ from .serializers import (
     RefugiSerializer,
     media_to_dict,
     refuge_to_dict,
+    row_to_dict,
 )
 from .translations import LANGUAGES, request_language, vary_on_language
 
@@ -128,23 +130,20 @@ class RefugeCollectionAPIView(APIView):
 
         authenticated, uid, admin = _viewer(request)
         try:
-            refuges = selectors.search_refuges(filters, viewer_uid=uid, authenticated=authenticated, is_admin=admin)
-            visitors = selectors.get_visitor_uids_by_refuge([r.pk for r in refuges]) if admin else None
+            refuges = selectors.search_refuges(filters, request_language(request))
+            covers = selectors.covers_by_refuge(filters, refuges, uid, admin) if authenticated else {}
+            visitors = selectors.get_visitor_uids_by_refuge([row.pk_text for row in refuges]) if admin else {}
         except Exception as exc:
             return server_error(ERR_SEARCH, exc, logger=logger)
-        language = request_language(request)
         try:
-            results = [
-                refuge_to_dict(
-                    r, language=language,
-                    media=([media_to_dict(m, r2_media_service.presign) for m in selectors.media_of(r)]
-                           if authenticated else None),
-                    visitors=visitors.get(r.pk, []) if admin else None)
-                for r in refuges]
+            presign = r2_media_service.presigner() if covers else None
+            covers = {pk: [media_to_dict(media, presign)] for pk, media in covers.items()}
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
-        return vary_on_language(Response(RefugiSearchResponseSerializer(
-            {'count': len(results), 'results': results}, context={'is_authenticated': authenticated}).data))
+        results = [row_to_dict(row, media=covers.get(row.pk_text, []) if authenticated else None,
+                               visitors=visitors.get(UUID(row.pk_text), []) if admin else None)
+                   for row in refuges]
+        return vary_on_language(Response({'count': len(results), 'results': results}))
 
 
 class RefugeDetailAPIView(APIView):

@@ -95,3 +95,14 @@ def test_presign_signa_amb_el_client_compartit_i_una_hora(monkeypatch):
     with patch.object(r2_media_service, 'get_r2_client', get_r2_client):
         url = r2_media_service.presign('refugis-lliures/r/k.webp')
     assert '/test-bucket/refugis-lliures/r/k.webp?' in url and 'X-Amz-Expires=3600' in url
+
+
+def test_presigner_dona_el_mateix_enllac_que_presign_i_exigeix_la_configuracio(monkeypatch):
+    monkeypatch.setattr('apps.uploads.media.r2_media_service.presigned_get_url', presigned_get_url)
+    monkeypatch.setattr('apps.uploads.media.r2_config.time.time', lambda: 1_798_891_200)
+    with patch.object(r2_media_service, 'get_r2_client', get_r2_client):
+        sign = r2_media_service.presigner()
+        assert sign('k/é.webp') == r2_media_service.presign('k/é.webp')
+        monkeypatch.delenv('R2_BUCKET_NAME')
+        with pytest.raises(ValueError):
+            r2_media_service.presigner()

@@ -35,12 +35,12 @@ sequenceDiagram
         SEL->>DB: SELECT id, name, coord, ST_GeoHash(coord::geometry, 5) FROM refuges.refuges ORDER BY name, id   (1 consulta, sense joins)
         V-->>C: 200 {count, results:[{id, name, coord, geohash}]}
     else amb filtres
-        V->>SEL: search_refuges(filters, viewer, authenticated)
-        SEL->>DB: Q1: refuges + amenities (JOIN) + ARRAY(links) amb WHERE (nom trigram, type, places, altitude, round_half_even(condition))
+        V->>SEL: search_refuges(filters, language) + covers_by_refuge(filters, rows, viewer, admin)
+        SEL->>DB: Q1: una fila plana per refugi (description només en l'idioma demanat, ST_X/ST_Y, amenities amb JOIN, ARRAY(links)) amb WHERE (nom trigram, type, places, altitude, round_half_even(condition))
         opt autenticat
-            SEL->>DB: Q2: la foto més recent de cada refugi trobat (Prefetch amb DISTINCT ON); la resta, al detall i a /media/
+            SEL->>DB: Q2: la foto més recent de cada refugi trobat (covers_by_refuge, DISTINCT ON); la resta, al detall i a /media/
         end
-        V-->>C: 200 {count, results:[RefugiSerializer]}
+        V-->>C: 200 {count, results:[row_to_dict]}
     end
 ```
 
@@ -52,7 +52,7 @@ sequenceDiagram
    - `type IN (…)`, `places >=/<=`, `altitude >=/<=` (els `NULL` no compleixen cap rang) — tot al `WHERE`.
    - `condition IN (…)` sobre `core.round_half_even(condition)` (0–3); els refugis sense valoració (`NULL`) no coincideixen amb cap filtre.
    - Els serveis (`info_comp`) venen del `JOIN` amb `refuge_amenities`; els enllaços, d'un `ARRAY(subconsulta)` ordenat per `position`: cap consulta addicional per refugi.
-4. **Serialització** — `refuge_to_dict` + `RefugiSerializer` (`apps/refuges/serializers.py`): `description` en l'idioma de la petició (`translations.py`); `coord` → `{lat, long}`; `info_comp` → 12 enters 0/1; `condition` → **enter arrodonit half-to-even** (`round()` de Python, el mateix que `core.round_half_even`) o `null`; `modified_at` ISO; `surname` no s'emet mai, ni `remarque` (columna eliminada, decisió S-6 del PO). Anònim: sense `images_metadata` ni `visitors`. Autenticat: `images_metadata` (mitjans visibles + propis; tots per a admins). **`visitors` només per als admins** (hi serà la llista de `user_visited_refuges` quan arribi el chunk 3; fins llavors és sempre `[]`).
+4. **Serialització** — `row_to_dict` (`apps/refuges/serializers.py`) fa la resposta directament de cada fila de `refuge_rows`, sense models, GEOS ni serialitzador. La traducció i el seu hash es comproven al SQL (`_description_in`), i de la BD només surt un idioma. `RefugiSerializer` descriu la mateixa forma per a Swagger i per a la foto de les propostes (amb `refuge_to_dict`); `test_fast_list.py` comprova que els dos camins donen els mateixos bytes, i un camp nou s'ha d'afegir a tots dos. `description` en l'idioma de la petició (`translations.py`); `coord` → `{lat, long}`; `info_comp` → 12 enters 0/1; `condition` → **enter arrodonit half-to-even** (`round()` de Python, el mateix que `core.round_half_even`) o `null`; `modified_at` ISO; `surname` no s'emet mai, ni `remarque` (columna eliminada, decisió S-6 del PO). Anònim: sense `images_metadata` ni `visitors`. Autenticat: `images_metadata` (mitjans visibles + propis; tots per a admins). **`visitors` només per als admins** (hi serà la llista de `user_visited_refuges` quan arribi el chunk 3; fins llavors és sempre `[]`).
 5. **Detall** — `selectors.get_refuge(id)`: 1 consulta (refugi + amenities + enllaços); +1 de mitjans si és autenticat; un admin hi suma +1 a qualsevol ruta (el hook de RLS mira si el seu compte està bloquejat) i +1 dels visitants al detall. Pressupost: llista sense filtres 1 · amb filtres 1 (+1 autenticat) · detall 1 (+1 autenticat). Els tests ho comproven (`apps/refuges/tests/integracio/test_query_counts.py`).
 
 ## Errors

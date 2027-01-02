@@ -82,11 +82,18 @@ def _path_signer(_second, access_key_id, secret_access_key, base, expiration):
     return sign if sign('mostra') == request.url else None
 
 
-def presigned_get_url(key, expiration):
-    """El mateix enllaç que `client.generate_presigned_url('get_object', ...)`, amb molta menys CPU."""
+def url_signer(expiration):
+    """Una funció que signa la lectura de cada clau amb la configuració i l'hora d'ara."""
     sign = _path_signer(int(time.time()), os.getenv('R2_ACCESS_KEY_ID'), os.getenv('R2_SECRET_ACCESS_KEY'),
                         f"{os.getenv('R2_ENDPOINT')}/{get_r2_bucket_name()}/", expiration)
-    return sign(quote(key, safe='/~')) if sign else _botocore_get_url(key, expiration)
+    if sign is None:
+        return lambda key: _botocore_get_url(key, expiration)
+    return lambda key: sign(quote(key, safe='/~'))
+
+
+def presigned_get_url(key, expiration):
+    """El mateix enllaç que `client.generate_presigned_url('get_object', ...)`, amb molta menys CPU."""
+    return url_signer(expiration)(key)
 
 
 def get_r2_bucket_name():
