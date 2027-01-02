@@ -85,3 +85,5 @@ Fins a l'octubre de 2026 hi havia una carpeta `DOCUMENTATION/` amb documentació
 ## Fora d'abast
 - Frontend (`TFG/RefugisLliures_Frontend`) i integració frontend↔backend: es documentaran a part.
 - Valors de secrets: mai es documenten. De `env/` només s'esmenten noms de variables.
+
+[`OPTIMIZACION.md`](../OPTIMIZACION.md): mesures de velocitat, què s'ha accelerat i què queda.
