@@ -15,8 +15,11 @@ pytest apps/accounts/tests/integracio/test_views_users.py      # un fitxer
 pytest apps/accounts/tests/integracio/test_views_users.py::test_y   # un test
 pytest -k "create"                       # per nom
 pytest -m views                          # per marker
+scripts/dev/test_parallel.sh -j 4        # tots, repartits entre 4 processos (sense coverage)
 tox                                      # com a CI: pytest + coverage.xml
 ```
+`test_parallel.sh` no necessita cap dependència: reparteix les apps entre processos de `pytest`, cadascun amb la seva BD local (`refugisdb_test_p1`, `_p2`…, que prepara `setup_local_postgres.sh`). Els arguments de més passen a `pytest`. Cal Bash i les eines GNU (Linux o el contenidor de proves). Un sol procés no aprofita els nuclis: mentre Postgres treballa, Python espera, i a l'inrevés **[FET]**.
+
 Markers declarats a `pytest.ini` (amb `--strict-markers`, un marker no declarat fa fallar): vegeu el fitxer; els que s'usen de debò són `views`, `slow`, `db_infra`, `rls`, `real_audit_log` i `real_permissions`.
 
 Depuració: `pytest -x` (atura al primer error), `--maxfail=3`, `--tb=long`, `-s` (mostra `print`), `--pdb`.
