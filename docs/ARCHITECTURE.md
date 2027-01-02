@@ -89,7 +89,7 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `doubts/<doubt_id>/` | `apps.doubts.views.DoubtDetailAPIView` | DELETE | IsAuthenticated + HasProfile; propietat al service (creador o admin; si no, 403 `not_owner`) |
 | `doubts/<doubt_id>/answers/` | `apps.doubts.views.AnswerListAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | `doubts/<doubt_id>/answers/<answer_id>/` | `apps.doubts.views.AnswerReplyAPIView` | POST, DELETE | POST: + IsNotBlocked + IsAgeConfirmed; DELETE: propietat al service (creador de la resposta o admin: 403 `not_owner`; esborra el subarbre) |
-| `users/` | `apps.accounts.views.UsersCollectionAPIView` | POST | IsAuthenticated (**sense** `HasProfile`: crea el perfil) |
+| `users/` | `apps.accounts.views.UsersCollectionAPIView` | GET, POST | GET (`?uids=a,b,c`, màxim 50): IsAuthenticated + HasProfile, només la forma pública; POST: IsAuthenticated (**sense** `HasProfile`: crea el perfil) |
 | `users/<uid>/` | `apps.accounts.views.UserDetailAPIView` | GET, PATCH, DELETE | GET: IsAuthenticated + HasProfile (d'un altre: només `{uid, username, avatar_metadata}`); PATCH: + IsSameUser; **DELETE: IsAuthenticated + IsSameUser, sense HasProfile** (idempotent, 204 també sense fila; D42) |
 | `users/<uid>/avatar/` | `apps.accounts.views.UserAvatarAPIView` | DELETE | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/age-confirmation/` | `apps.accounts.views.UserAgeConfirmationAPIView` | PATCH | IsAuthenticated + HasProfile + IsSameUser |

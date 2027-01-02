@@ -3,11 +3,12 @@ from datetime import datetime
 from rest_framework import serializers
 
 from apps.uploads.serializers import MediaItemSerializer
+from apps.core.rate_limit import MAX_USERS_PER_REQUEST
 from apps.core.serializers import PastDateField
 from apps.core.timezone_utils import get_madrid_today, isoformat_madrid
 from apps.refuges.serializers import CoordinatesSerializer, media_to_dict
 
-from .models import Language
+from .models import Language, UserAccount
 
 USERNAME_HELP = "Nom d'usuari (buit o de 2 a 255 caràcters)"
 LANGUAGE_HELP = "Idioma preferit: un codi del catàleg `users.languages` (ca, es, en, fr, eu, gl, oc, pt)"
@@ -61,6 +62,23 @@ class AgeConfirmationSerializer(serializers.Serializer):
 
     def validate_birth_date(self, value):
         return validate_birth_date_value(value)
+
+
+class UserLookupSerializer(serializers.Serializer):
+    uids = serializers.CharField(help_text=f"UIDs separats per comes, sense repetir-ne cap (màxim {MAX_USERS_PER_REQUEST})")
+
+    def validate_uids(self, value):
+        uids = value.split(',')
+        if len(self.initial_data.getlist('uids')) > 1:
+            raise serializers.ValidationError("El paràmetre `uids` només hi pot ser un cop")
+        if len(uids) > MAX_USERS_PER_REQUEST:
+            raise serializers.ValidationError(f'Com a màxim {MAX_USERS_PER_REQUEST} usuaris per petició')
+        max_length = UserAccount._meta.pk.max_length
+        if any(not uid or uid != uid.strip() or len(uid) > max_length for uid in uids):
+            raise serializers.ValidationError('Hi ha un UID no vàlid')
+        if len(set(uids)) != len(uids):
+            raise serializers.ValidationError('Hi ha UIDs repetits')
+        return uids
 
 
 class RefugeIdSerializer(serializers.Serializer):
@@ -147,6 +165,16 @@ class UserSerializer(serializers.Serializer):
     num_renovated_refuges = serializers.IntegerField()
     created_at = serializers.CharField()
     age_confirmed = serializers.BooleanField()
+
+
+class PublicUserSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    username = serializers.CharField(allow_blank=True)
+    avatar_metadata = MediaItemSerializer(allow_null=True)
+
+
+class PublicUserListSerializer(serializers.Serializer):
+    results = PublicUserSerializer(many=True)
 
 
 class UserRefugeInfoSerializer(serializers.Serializer):

@@ -83,11 +83,19 @@ ROUTES = {
     ('GET', 'schema-redoc'): 'docs',
 }
 IP_ONLY = {'signup'}
+MAX_USERS_PER_REQUEST = 50
 
 
 def bucket_for(method, url_name):
     method = 'GET' if method == 'HEAD' else method
     return ROUTES.get((method, url_name)) or ('read' if method == 'GET' else 'write')
+
+
+def _request_cost(request, url_name):
+    if url_name != 'users_collection' or request.method not in ('GET', 'HEAD'):
+        return 1
+    uids = sum(value.count(',') + 1 for value in request.GET.getlist('uids'))
+    return min(max(uids, 1), MAX_USERS_PER_REQUEST)
 
 
 _TAKE = """
@@ -382,17 +390,23 @@ class _Caller:
             _block(self.identity)
 
 
+def _charge_gate(request, cost=1):
+    caller = _Caller(request, ip_only=True)
+    rejection = take_local(Charge(_key('gate', caller.identity), IP_GATE, cost))
+    if rejection is None:
+        return None
+    caller.rejected('gate')
+    return _too_many(rejection.seconds)
+
+
 class IpGateMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         if settings.RATE_LIMIT_ENABLED and request.method != 'OPTIONS':
-            caller = _Caller(request, ip_only=True)
-            rejection = take_local(Charge(_key('gate', caller.identity), IP_GATE))
-            if rejection:
-                caller.rejected('gate')
-                return _too_many(rejection.seconds)
+            if (rejected := _charge_gate(request)) is not None:
+                return rejected
         return self.get_response(request)
 
 
@@ -419,12 +433,15 @@ class RateLimitMiddleware:
             _alert('anonymous')
             return _too_many(rejection.seconds)
 
+        cost = _request_cost(request, url_name)
+        if cost > 1 and (rejected := _charge_gate(request, cost - 1)) is not None:
+            return rejected
         bucket = _scaled(BUCKETS[name], ADMIN_FACTOR) if caller.is_admin else BUCKETS[name]
-        charges = [Charge(_key(name, caller.identity), bucket)]
+        charges = [Charge(_key(name, caller.identity), bucket, cost)]
         shared = None
         if not caller.is_admin:
             total = TOTAL if caller.uid else _scaled(TOTAL, IP_FACTOR)
-            charges.append(Charge(_key('total', caller.identity), total))
+            charges.append(Charge(_key('total', caller.identity), total, cost))
             if caller.uid and name in SHARED_BY_IP:
                 charges.append(Charge(_key(f'{name}_ip', f'ip:{caller.ip}'), _scaled(BUCKETS[name], SHARED_FACTOR)))
         if is_open and name == 'catalog':

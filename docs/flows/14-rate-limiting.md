@@ -30,6 +30,7 @@ A més, compten alhora:
 | `anonymous_catalog` | El catàleg sense sessió, de totes les IP juntes | 300 | 30 s |
 
 - **Qui compta:** l'UID verificat; sense sessió, la IP. Dos usuaris de la mateixa xarxa no es molesten, llevat de l'alta i dels cubells per IP.
+- **Usuaris de cop:** `GET /users/?uids=…` gasta una fitxa de `read`, de `total` i de `gate` per cada UID (fins a 50), igual que demanar-los un a un. Així no és més fàcil recórrer usuaris. Una ruta nova que en torni uns quants de cop ha de fer el mateix (`_request_cost`).
 - **Admins:** cinc vegades més, sense `total` ni `photos`, i no es bloquegen mai.
 - **Canviar un límit:** `BUCKETS` i les constants del costat. **Posar una ruta a un altre cubell:** `ROUTES`.
 

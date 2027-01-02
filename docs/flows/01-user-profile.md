@@ -10,6 +10,7 @@ L'usuari es registra a **Firebase Auth des del client** (el backend no crea comp
 | Mètode | URL | Vista | Permisos |
 |---|---|---|---|
 | POST | `/api/users/` | `UsersCollectionAPIView.post` | `IsAuthenticated` (**sense** `HasProfile`: és l'única via per crear-lo) |
+| GET | `/api/users/?uids=a,b,c` | `UsersCollectionAPIView.get` | `IsAuthenticated` + `HasProfile` |
 | GET | `/api/users/{uid}/` | `UserDetailAPIView.get` | `IsAuthenticated` + `HasProfile` |
 | PATCH | `/api/users/{uid}/` | `.patch` | `IsAuthenticated` + `HasProfile` + `IsSameUser` |
 | DELETE | `/api/users/{uid}/` | `.delete` | `IsAuthenticated` + `IsSameUser` (sense `HasProfile`, D42; vista `non_atomic_requests`) |
@@ -20,6 +21,7 @@ Taules (schema `users`, [postgres-schema §2.1–2.4](../design/postgres-schema.
 ## Forma de la resposta
 - **Perfil propi** (`uid == token`): `{uid, username, avatar_metadata, language, favourite_refuges[], visited_refuges[], uploaded_photos_keys[], num_shared_experiences, num_renovated_refuges, created_at, age_confirmed}` (`own_profile_to_dict`). Una sola consulta (`selectors.get_own_profile`: JOIN al perfil + `ArraySubquery` per a llistes i claus de fotos + subconsulta JSON per a l'avatar) **[FET]**.
 - **Perfil d'un altre usuari** (també si qui crida és admin, D23): només `{uid, username, avatar_metadata}` (`selectors.get_public_profile`, 1 consulta). Ja no exposa llistes, claus de fotos ni comptadors (abans: [TECH_DEBT B3](../TECH_DEBT.md), resolt) **[FET]**.
+- **Uns quants usuaris de cop** (`GET /api/users/?uids=a,b,c`): `{"results": [...]}` amb la forma pública, també per al propi UID, en l'ordre demanat i en 1 consulta (`selectors.list_public_profiles`). Els que no existeixen s'ometen. Entre 1 i 50 UIDs, sense repetits, buits ni espais; si no, 400. Cada UID gasta una lectura del [límit de peticions](14-rate-limiting.md) **[FET]**.
 - `favourite_refuges`/`visited_refuges`: IDs (UUID com a string) ordenats de més recent a menys per `(created_at DESC, refuge_id DESC)`; `uploaded_photos_keys`: claus de `refuges.refuge_media` amb `creator_uid = uid` (tots els estats), ordenades de més recent a menys per `(uploaded_at DESC, key DESC)` (D19).
 - `num_renovated_refuges` (chunk 5): **SQL**, `apps.renovations.selectors.RENOVATED_REFUGES_SQL` (reformes creades + reformes on participa, passades incloses, expulsats no), subconsulta de `selectors.get_profile_counts`. Pressupost del perfil propi: ≤ 3 consultes (D35).
 - `num_shared_experiences` (chunk 7): `count(*)` d'`activity.experiences` del creador (totes, de qualsevol refugi). `selectors.get_profile_counts` calcula els **dos comptadors en una sola consulta SQL** (subconsulta d'experiències + `RENOVATED_REFUGES_SQL`); el perfil propi (GET, PATCH) ja no toca Firestore. Si la BD falla → 500 «Error de base de dades en obtenir els comptadors de l'usuari» (no es mostren zeros falsos). El `POST` retorna 0/0 sense consultar-los (usuari nou). Resol [TECH_DEBT U1](../TECH_DEBT.md) **[FET]**.

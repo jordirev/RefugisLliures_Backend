@@ -41,8 +41,17 @@ def get_own_profile(uid: str) -> Optional[UserAccount]:
             .first())
 
 
+def _public_profiles():
+    return UserPublicProfile.objects.annotate(avatar_json=_avatar_json())
+
+
 def get_public_profile(uid: str) -> Optional[UserPublicProfile]:
-    return UserPublicProfile.objects.filter(pk=uid).annotate(avatar_json=_avatar_json()).first()
+    return _public_profiles().filter(pk=uid).first()
+
+
+def list_public_profiles(uids: list) -> list:
+    found = {profile.pk: profile for profile in _public_profiles().filter(pk__in=uids)}
+    return [found[uid] for uid in uids if uid in found]
 
 
 def get_avatar(uid: str) -> Optional[UserAvatar]:
