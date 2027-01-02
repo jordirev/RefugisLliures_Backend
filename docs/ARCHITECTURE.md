@@ -10,8 +10,8 @@
 | Base de dades relacional (migració) | **PostgreSQL 17 + PostGIS** (Neon) com a BD `default` de Django amb el rol `app` (`ATOMIC_REQUESTS`, subjecte a RLS) i l'àlies `migrator` (DDL); `psycopg[binary]` 3.2.9, GeoDjango | `refugis_lliures/settings.py` (`DATABASES`), [integrations/neon.md](integrations/neon.md) |
 | Autenticació | Firebase Auth (ID tokens JWT) + custom claim `role`; `firebase-admin` s'usa **només** per a Auth (Firestore eliminat al chunk 11, D43) | `apps/auth/middleware.py`, `apps/auth/permissions.py` |
 | Media | Cloudflare R2 (API S3) via `boto3` | `apps/uploads/media/r2_config.py`, `apps/uploads/media/r2_media_service.py` |
-| Cache | Cap cache de dades; `CACHES` = `LocMemCache` per defecte (Redis eliminat al chunk 11, D43) | `refugis_lliures/settings.py` (`CACHES`) |
-| Docs API | `drf_yasg` → `/swagger/`, `/redoc/`, `/swagger.json` | `apps/core/swagger/views.py`; l'esquema es genera un cop per procés |
+| Cache | Cap cache de dades, excepte el catàleg públic de refugis en memòria del procés (`apps/refuges/catalog.py`, [GOTCHAS #110](GOTCHAS.md)); `CACHES` = `LocMemCache` per defecte (Redis eliminat al chunk 11, D43) | `refugis_lliures/settings.py` (`CACHES`) |
+| Docs API | `drf_yasg` → `/swagger/`, `/redoc/`, `/swagger.json` | `apps/core/swagger/schema.py` (es carrega a la primera visita, des de `views.py`); l'esquema es genera un cop per procés |
 | Servidor | gunicorn (1 worker sync, timeout 30 s) + whitenoise | `gunicorn.conf.py:12-19`, `refugis_lliures/settings.py:68` |
 | Deploy | Render (`render.yaml`), CI a GitHub Actions | vegeu [integrations/render-deploy-ci.md](integrations/render-deploy-ci.md) |
 
@@ -89,7 +89,7 @@ Les apps usen excepcions de domini que la vista tradueix a HTTP (i `apps.core.db
 | `doubts/<doubt_id>/` | `apps.doubts.views.DoubtDetailAPIView` | DELETE | IsAuthenticated + HasProfile; propietat al service (creador o admin; si no, 403 `not_owner`) |
 | `doubts/<doubt_id>/answers/` | `apps.doubts.views.AnswerListAPIView` | POST | IsAuthenticated + HasProfile + IsNotBlocked + IsAgeConfirmed |
 | `doubts/<doubt_id>/answers/<answer_id>/` | `apps.doubts.views.AnswerReplyAPIView` | POST, DELETE | POST: + IsNotBlocked + IsAgeConfirmed; DELETE: propietat al service (creador de la resposta o admin: 403 `not_owner`; esborra el subarbre) |
-| `users/` | `apps.accounts.views.UsersCollectionAPIView` | POST | IsAuthenticated (**sense** `HasProfile`: crea el perfil) |
+| `users/` | `apps.accounts.views.UsersCollectionAPIView` | GET, POST | GET (`?uids=a,b,c`, màxim 50): IsAuthenticated + HasProfile, només la forma pública; POST: IsAuthenticated (**sense** `HasProfile`: crea el perfil) |
 | `users/<uid>/` | `apps.accounts.views.UserDetailAPIView` | GET, PATCH, DELETE | GET: IsAuthenticated + HasProfile (d'un altre: només `{uid, username, avatar_metadata}`); PATCH: + IsSameUser; **DELETE: IsAuthenticated + IsSameUser, sense HasProfile** (idempotent, 204 també sense fila; D42) |
 | `users/<uid>/avatar/` | `apps.accounts.views.UserAvatarAPIView` | DELETE | IsAuthenticated + HasProfile + IsSameUser |
 | `users/<uid>/age-confirmation/` | `apps.accounts.views.UserAgeConfirmationAPIView` | PATCH | IsAuthenticated + HasProfile + IsSameUser |
@@ -142,7 +142,7 @@ Detall complet a [flows/00-auth-request-pipeline.md](flows/00-auth-request-pipel
 
 ## 6. Cache i health check (resum)
 
-**No hi ha cap cache de dades ni Redis** (D43): `CACHES` és un `LocMemCache` per defecte perquè Django en necessita un, i l'aplicació no hi desa res. Les rutes `/api/cache/*` han desaparegut. `GET /api/health/` (`AllowAny`) respon `{status, message, firebase, database}`: `database` = consulta trivial a PostgreSQL amb el rol `app`; `firebase` = Firebase Admin inicialitzat (comprovació local, sense xarxa); 200 si tot va bé, 503 si no; mai exposa el text d'una excepció. Detall: [flows/11](flows/11-admin-cache-health.md).
+**No hi ha cap cache de dades ni Redis** (D43), excepte el catàleg públic de refugis en memòria del procés ([GOTCHAS #110](GOTCHAS.md)): `CACHES` és un `LocMemCache` per defecte perquè Django en necessita un, i l'aplicació no hi desa res. Les rutes `/api/cache/*` han desaparegut. `GET /api/health/` (`AllowAny`) respon `{status, message, firebase, database}`: `database` = consulta trivial a PostgreSQL amb el rol `app`; `firebase` = Firebase Admin inicialitzat (comprovació local, sense xarxa); 200 si tot va bé, 503 si no; mai exposa el text d'una excepció. Detall: [flows/11](flows/11-admin-cache-health.md).
 
 ## 7. Patrons de disseny presents [FET]
 

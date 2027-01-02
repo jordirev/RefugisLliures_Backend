@@ -140,3 +140,12 @@ def test_detall_de_refugi_admin_com_a_molt_4_consultes_amb_molts_visitants(clien
     assert c <= 4, queries
     visitors_queries = [s for s in queries if 'user_visited_refuges' in s]
     assert len(visitors_queries) == 1
+
+
+@pytest.mark.parametrize('kind', [FAV, VIS])
+def test_la_llista_no_porta_de_la_bd_les_descripcions_ni_les_traduccions(client, kind):
+    populate(2, kind)
+    _, _, queries = measure(lambda: api_get(client, url('u1', kind), user_claims('u1')))
+    refuges = [s for s in queries if '"refuges"."refuges"' in s]
+    assert len(refuges) == 1 and '"name"' in refuges[0]
+    assert 'description' not in refuges[0], refuges

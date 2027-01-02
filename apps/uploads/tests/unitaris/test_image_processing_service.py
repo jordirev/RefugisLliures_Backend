@@ -5,9 +5,10 @@ from PIL import Image
 
 from apps.uploads.media.image_processing_service import (
     image_processing_service, detect_media_type, process_image, MediaRejected,
-    normalize_content_type, kind_for_content_type, extract_taken_at, IMAGE_MAX_BYTES,
+    extract_taken_at, IMAGE_MAX_BYTES,
     AVATAR_MAX_EDGE, MAIN_MAX_EDGE, THUMB_MAX_EDGE,
 )
+from apps.uploads.media.media_types import kind_for_content_type, normalize_content_type
 from apps.uploads.tests.media_helpers import make_jpeg_with_gps, make_png, make_mp4, ffmpeg_metadata_dump, GPS_IFD
 
 

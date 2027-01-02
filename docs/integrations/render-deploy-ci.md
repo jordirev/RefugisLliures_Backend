@@ -4,7 +4,7 @@
 
 ## Render (`render.yaml`)
 - Servei web `refugis-lliures-backend`, `env: python` (L1-4).
-- Build: `./build.sh` → `pip install -r requirements.txt` + `python manage.py collectstatic --no-input` (`build.sh`). **No** executa migracions **[FET]**.
+- Build: `./build.sh` → `pip install -r requirements.txt` + `python manage.py collectstatic --no-input` + `compileall` del codi propi (`build.sh`; sense això cada arrencada el torna a compilar; `checked-hash` perquè segueixi valent encara que la còpia canviï la data dels fitxers). **No** executa migracions **[FET]**.
 - Start: `gunicorn --config=gunicorn.conf.py refugis_lliures.wsgi:application` (L6).
 - Variables definides al YAML: `RENDER="1"`, `DJANGO_SETTINGS_MODULE` (L7-11). La resta (comentades a L12-22) es configuren al dashboard → **[NO VERIFICAT]**: `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `CORS_*`, `SECURE_SSL_REDIRECT`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`; a més el codi necessita `FIREBASE_SERVICE_ACCOUNT_KEY` (només Auth) i `R2_*`. `REDIS_URL` ja no cal (D43).
 - Límit de peticions: `UPSTASH_REDIS_REST_URL` i `UPSTASH_REDIS_REST_TOKEN` (sense elles, compta en memòria). Fora de Render cal també `RATE_LIMIT_IP_HEADER` ([flux 14](../flows/14-rate-limiting.md)) **[FET]**.
@@ -14,7 +14,28 @@
 ## Gunicorn (`gunicorn.conf.py`)
 `bind 0.0.0.0:$PORT`, **1 worker** `sync`, `timeout 30`, `max_requests 10000` (+jitter 1000; en reciclar-se el worker es pot tallar una petició i els comptadors en memòria tornen a zero), `preload_app=True`, logs a stdout/stderr.
 
+**Arrencada**: el recollector de memòria de Python s'atura mentre es carrega el codi, i `when_ready` carrega les rutes abans de crear el worker, el torna a engegar i deixa fora de les passades el que ja hi ha carregat (`gc.freeze`). El que no cal per atendre una petició es carrega el primer cop que es fa servir: Pillow i HEIC (`image_processing_service`; les constants són a `apps/uploads/media/media_types.py`), els avisos de Firebase (`firebase_admin.messaging`, `instance_id`) i l'esquema de Swagger (`apps/core/swagger/schema.py`). Ho comprova `apps/core/tests/unitaris/test_startup_imports.py`. Firebase Admin s'inicialitza igualment en arrencar **[FET]**.
+
 El registre d'accés només té hora, mètode, camí, estat, mida i mil·lisegons. Al camí, tot el que no és una paraula fixa de les rutes surt com a `*` (`GET /api/users/*/visits/ 200`): ni UID, ni query, ni IP, ni navegador. Una petició HTTP mal formada hi surt sense camí (`POST - 400`) i, a part, gunicorn n'escriu un avís al registre d'errors que sí que porta la IP. Per lligar una petició amb un error serveix l'`error_id` de les respostes 500 **[FET]**.
+
+### Dos workers quan hi hagi 1 GB
+Amb `workers = 2` (`sync`, `preload_app` i `gc.freeze`) l'API contesta mentre l'altre procés confirma fotos. **No s'ha activat perquè a 512 MB es queda sense memòria més sovint que amb un worker.** Mesurat a 0,1 CPU amb l'API simulada **[FET]**:
+
+| Cas | Un worker (API d'abans de les millores) | Dos workers |
+|---|---|---|
+| Lectura mentre es confirmen 10 fotos de l'app, mediana · màxim | 9,5 s · 12,2 s | 0,1 s · 0,3 s |
+| Lectura mentre tres persones confirmen 4 fotos, màxim | 33,3 s | 12,9 s |
+| Memòria amb fotos de l'app, una i tres persones | 234 MB | 211 i 269 MB |
+| Tres WebP de 20 MP, 512 MB | 511 MB, cap caiguda | 531 MB, 2 caigudes (i 2 més a cada una de dues repeticions que tornaven la memòria al sistema després de cada foto) |
+| Dos JPEG progressius de 79 MP, 512 MB | 505 MB, cap caiguda | 530 MB, 1 caiguda, tornant la memòria al sistema |
+| 20 MP o 79 MP i una llista sencera en bucle, 1 GB | 535 MB | 562 i 580 MB, cap caiguda |
+
+Per activar-ho cal, a més de `workers = 2`:
+1. Processar un sol fitxer alhora entre processos: `fcntl.flock` no bloquejant, reintentat fins a `start_before` i, si no arriba el torn, `retry_later`. El sistema l'allibera si el procés mor. Cada torn ha d'obrir el fitxer: amb un descriptor heretat del procés pare, els dos fills compartirien el pany.
+2. Respondre `retry_later`, i no un 500, quan `_lock_intents` topa amb el `lock_timeout` de 5 s: el mòbil pot repetir una confirmació que l'altre procés encara té a mitges.
+3. Comptar dues connexions a Postgres (i una més per procés mentre s'envien avisos), i que el límit de peticions en memòria, el de quan Upstash no respon, és per procés: deixaria passar fins al doble.
+
+Si dues persones confirmen alhora, la segona ocupa l'altre worker mentre espera torn (10 s com a màxim) i la resta s'espera, com avui.
 
 ## Selecció d'entorn (`refugis_lliures/settings.py:20-34`)
 Si `RENDER` o `PRODUCTION` valen `true`/`1`/`yes`/`on` (sense distingir majúscules; `PRODUCTION=false` **no** compta, igual que a `firebase_config`) → `env/.env.production`; si no → `env/.env.development`; si el fitxer no existeix → `decouple.config` normal (variables d'entorn). A Render, `env/` no existeix (no versionat) → es llegeixen les variables d'entorn del servei **[INFERÈNCIA]**.

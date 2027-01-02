@@ -194,8 +194,18 @@ def test_usuari_inexistent(me, uid):
     assert set(response.json()) == {'error'}
 
 
+def test_uns_quants_usuaris_de_cop(me, anonymous):
+    biel, anna = seed_uid('biel'), seed_uid('anna')
+    response = me.get('/users/', params={'uids': f'{biel},no-existeix,{anna}'})
+    assert response.status_code == 200
+    assert response.json() == {'results': [me.get(f'/users/{uid}/').json() for uid in (biel, anna)]}
+    assert me.get('/users/').status_code == 400
+    assert me.get('/users/', params={'uids': ','.join(f'u{n}' for n in range(51))}).status_code == 400
+    assert anonymous.get('/users/', params={'uids': biel}).status_code == 401
+
+
 def test_metodes_no_permesos(me):
-    for method, path in (('GET', '/users/'), ('PUT', f'/users/{me.uid}/'), ('POST', f'/users/{me.uid}/'),
+    for method, path in (('PUT', '/users/'), ('PUT', f'/users/{me.uid}/'), ('POST', f'/users/{me.uid}/'),
                          ('PATCH', f'/users/{me.uid}/avatar/'), ('GET', f'/users/{me.uid}/age-confirmation/'),
                          ('PUT', f'/users/{me.uid}/favorite-refuges/'),
                          ('DELETE', f'/users/{me.uid}/visited-refuges/')):

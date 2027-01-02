@@ -1,4 +1,7 @@
+import glob
 import hashlib
+import importlib.machinery
+import importlib.util
 import io
 import logging
 import os
@@ -10,12 +13,17 @@ import time
 import warnings
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from typing import Optional, Tuple
 
+import numpy as np
 from PIL import Image, ImageOps
 
 from apps.core.timezone_utils import make_madrid_aware
 from apps.uploads.media import heif_boxes
+from apps.uploads.media.media_types import (
+    IMAGE_MAX_BYTES, MB, REASON_INVALID_TYPE, REASON_PROCESSING_ERROR, REASON_TOO_LARGE, VIDEO_MAX_BYTES,
+    MediaRejected, ProcessedMedia, kind_for_content_type, max_bytes_for_kind)
 
 logger = logging.getLogger(__name__)
 
@@ -40,32 +48,13 @@ IMAGE_MAX_READS = 200_000
 # Cada perfil ICC d'un PNG pot descomprimir 1 MB a partir d'1 kB. El format només en permet un.
 PNG_MAX_ICC_PROFILES = 4
 
-MB = 1024 * 1024
-IMAGE_MAX_BYTES = 15 * MB
-VIDEO_MAX_BYTES = 50 * MB
-
-MEDIA_TYPE_IMAGE = 'image'
-MEDIA_TYPE_VIDEO = 'video'
-
-ALLOWED_IMAGE_CONTENT_TYPES = ('image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif')
 # Pillow només prova aquests descodificadors (MPO: el JPEG amb una segona imatge incrustada); la resta ni s'executen
 PILLOW_FORMATS = ('JPEG', 'PNG', 'WEBP') + (('HEIF',) if HEIF_SUPPORTED else ())
-ALLOWED_VIDEO_CONTENT_TYPES = ('video/mp4', 'video/quicktime', 'video/webm')
-CONTENT_TYPE_ALIASES = {'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg'}
 
 MAIN_MAX_EDGE = 2048
 THUMB_MAX_EDGE = 400
 AVATAR_MAX_EDGE = 512
 WEBP_QUALITY = 80
-
-REASON_MISSING_OBJECT = 'missing_object'
-REASON_TOO_LARGE = 'too_large'
-REASON_INVALID_TYPE = 'invalid_type'
-REASON_PROCESSING_ERROR = 'processing_error'
-REASON_MODERATION_BLOCKED = 'moderation_blocked'
-REASON_RETRY_LATER = 'retry_later'
-FAILURE_REASONS = (REASON_MISSING_OBJECT, REASON_TOO_LARGE, REASON_INVALID_TYPE,
-                   REASON_PROCESSING_ERROR, REASON_MODERATION_BLOCKED, REASON_RETRY_LATER)
 
 FFMPEG_TIMEOUT_SECONDS = 10
 # La sortida d'ffmpeg porta les metadades de qui puja el fitxer i els errors de cada paquet (poden ser centenars de MB):
@@ -89,53 +78,10 @@ _VIDEO_OUTPUT = {
 }
 
 
-class MediaRejected(Exception):
-    def __init__(self, reason: str, message: str = ''):
-        super().__init__(message or reason)
-        self.reason = reason
-
-
 @dataclass
 class DetectedType:
     kind: str
     fmt: str
-
-
-@dataclass
-class ProcessedMedia:
-    media_type: str
-    content_type: str
-    extension: str
-    main_bytes: bytes
-    thumb_bytes: Optional[bytes]
-    width: int
-    height: int
-    blurhash: Optional[str]
-    taken_at: Optional[str]
-    sha256: str
-    phash: Optional[str]
-
-    @property
-    def size(self) -> int:
-        return len(self.main_bytes)
-
-
-def normalize_content_type(content_type: Optional[str]) -> str:
-    ct = (content_type or '').split(';')[0].strip().lower()
-    return CONTENT_TYPE_ALIASES.get(ct, ct)
-
-
-def kind_for_content_type(content_type: Optional[str]) -> Optional[str]:
-    ct = normalize_content_type(content_type)
-    if ct in ALLOWED_IMAGE_CONTENT_TYPES:
-        return MEDIA_TYPE_IMAGE
-    if ct in ALLOWED_VIDEO_CONTENT_TYPES:
-        return MEDIA_TYPE_VIDEO
-    return None
-
-
-def max_bytes_for_kind(kind: str) -> int:
-    return VIDEO_MAX_BYTES if kind == MEDIA_TYPE_VIDEO else IMAGE_MAX_BYTES
 
 
 def detect_media_type(data: bytes) -> Optional[DetectedType]:
@@ -222,7 +168,9 @@ def _to_rgb(img: Image.Image) -> Image.Image:
 
 def _strip_metadata(img: Image.Image) -> Image.Image:
     img = _to_rgb(img)
-    return Image.frombytes(img.mode, img.size, img.tobytes())
+    clean = Image.new(img.mode, img.size)
+    clean.paste(img)
+    return clean
 
 
 def _encode_webp(img: Image.Image) -> bytes:
@@ -238,14 +186,16 @@ def _fit(size: Tuple[int, int], max_edge: int) -> Tuple[int, int]:
 
 def _resized(img: Image.Image, max_edge: int) -> Image.Image:
     """
-    RGB o RGBA reduïda al costat llarg `max_edge`. El canvi de mode i la reducció horitzontal es fan per franges: a mida
-    original només hi ha `img`. No s'usa `thumbnail()`: redueix *in situ* i un HEIF amb diverses imatges torna a la mida
-    original al següent `load()`.
+    RGB o RGBA reduïda al costat llarg `max_edge`. Si cal canviar el mode, es fa per franges amb la reducció horitzontal:
+    a mida original només hi ha `img`. No s'usa `thumbnail()`: redueix *in situ* i un HEIF amb diverses imatges torna a
+    la mida original al següent `load()`.
     """
     width, height = img.size
     size = _fit(img.size, max_edge)
     if size == img.size:
         return _to_rgb(img)
+    if img.mode == 'RGB':
+        return img.resize(size, Image.Resampling.LANCZOS)
     rows, narrow = max(1, BAND_PIXELS // width), None
     for top in range(0, height, rows):
         band = _to_rgb(img.crop((0, top, width, min(top + rows, height))))
@@ -273,9 +223,33 @@ def compute_blurhash(img: Image.Image) -> Optional[str]:
         return None
 
 
+@lru_cache(maxsize=1)
+def _scipy_dct():
+    """
+    La DCT compilada de SciPy sense importar el paquet, que costa mig segon de CPU i 36 MB. Ha de ser la mateixa: a les
+    imatges planes o simètriques, l'arrodoniment d'una altra canvia bits del pHash. `None` si SciPy l'ha canviada de lloc.
+    """
+    try:
+        [root] = importlib.util.find_spec('scipy').submodule_search_locations
+        [path] = glob.glob(f'{root}/fft/_duccfft/pyduccfft.*')
+        loader = importlib.machinery.ExtensionFileLoader('pyduccfft', path)
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(module)
+        return module.dct
+    except Exception:
+        logger.warning("No s'ha trobat la DCT de SciPy: el pHash es calcula amb imagehash", exc_info=True)
+        return None
+
+
 def compute_phash(img: Image.Image) -> str:
-    import imagehash
-    return str(imagehash.phash(img.convert('RGB')))
+    dct = _scipy_dct()
+    if dct is None:
+        import imagehash
+        return str(imagehash.phash(img.convert('RGB')))
+    small = img.convert('RGB').convert('L').resize((32, 32), Image.Resampling.LANCZOS)
+    columns = dct(np.asarray(small, float), 2, (0,), 0, None, 1, None)
+    lowest = dct(columns, 2, (1,), 0, None, 1, None)[:8, :8]
+    return np.packbits(lowest > np.median(lowest)).tobytes().hex()
 
 
 # Marcador JPEG amb segment (i el final, EOI). Els altres no porten longitud: farciment, TEM, RSTn, SOI i els reservats

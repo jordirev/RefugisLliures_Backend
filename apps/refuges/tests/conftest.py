@@ -10,6 +10,7 @@ def r2_sense_xarxa():
     from apps.uploads.media.r2_media_service import R2MediaService
     with patch.object(R2MediaService, 'generate_presigned_url',
                       lambda self, key, expiration=3600: f'https://r2.test/{key}?sig=1'), \
+            patch('apps.uploads.media.r2_media_service.presigner', lambda: 'https://r2.test/{}?sig=1'.format), \
             patch.object(R2MediaService, 'delete_file', lambda self, key: True), \
             patch.object(R2MediaService, 'delete_files',
                          lambda self, keys: {'deleted': list(keys), 'failed': []}):

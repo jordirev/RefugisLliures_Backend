@@ -228,3 +228,9 @@ def test_altitud_amb_coordenades_invalides(seeded, params):
     response = seeded('anna').get('/refuges/elevation/', params=params)
     assert response.status_code == 400
     assert set(response.json()) == {'error'}
+
+
+def test_tots_els_refugis_complets_en_una_peticio(anonymous, catalog):
+    points, complete = results(anonymous), results(anonymous, all=1)
+    assert [refuge['id'] for refuge in complete] == [refuge['id'] for refuge in points]
+    assert all(DETAIL_FIELDS <= set(refuge) for refuge in complete)

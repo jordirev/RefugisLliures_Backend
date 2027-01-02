@@ -37,8 +37,10 @@ from apps.core.timezone_utils import isoformat_madrid
 from . import data_export, selectors, services
 from .serializers import (
     AgeConfirmationSerializer,
+    PublicUserListSerializer,
     RefugeIdSerializer,
     UserCreateSerializer,
+    UserLookupSerializer,
     UserRefugeInfoSerializer,
     UserRefugeListSerializer,
     UserSerializer,
@@ -59,6 +61,7 @@ PROTECTED_ACCOUNT_MESSAGE = "Aquest compte està protegit i no es pot eliminar"
 NOT_AUTHENTICATED = {'error': 'No autenticat', 'message': "UID no trobat al token d'autenticació"}
 
 ERR_PROFILE_DB = "Error de base de dades en obtenir l'usuari"
+ERR_LOOKUP_DB = 'Error de base de dades en obtenir els usuaris'
 ERR_COUNTS = "Error de base de dades en obtenir els comptadors de l'usuari"
 ERR_PRESIGN = "Error en generar la URL de l'avatar"
 ERR_CREATE = "Error de base de dades en crear l'usuari"
@@ -96,6 +99,33 @@ def _fetch_own_profile(uid):
 
 class UsersCollectionAPIView(APIView):
     permission_classes = [IsAuthenticated]
+
+    def get_permissions(self):
+        permissions = super().get_permissions()
+        return [*permissions, HasProfile()] if self.request.method in ('GET', 'HEAD') else permissions
+
+    @swagger_auto_schema(
+        tags=['Users'],
+        operation_description=(
+            "Obté de cop fins a 50 usuaris, amb la forma pública de `GET /users/{uid}/` (també per al propi UID) i en "
+            "l'ordre demanat. Els que no existeixen s'ometen. Cada UID gasta una lectura del límit de peticions. "
+            "\nRequereix autenticació."),
+        query_serializer=UserLookupSerializer,
+        responses={200: openapi.Response(description='Usuaris trobats', schema=PublicUserListSerializer),
+                   400: ERROR_400_INVALID_DATA, 401: ERROR_401_UNAUTHORIZED, 403: ERROR_403_FORBIDDEN,
+                   500: ERROR_500_INTERNAL_ERROR})
+    def get(self, request):
+        serializer = UserLookupSerializer(data=request.query_params)
+        if not serializer.is_valid():
+            return invalid_data(serializer.errors)
+        try:
+            profiles = selectors.list_public_profiles(serializer.validated_data['uids'])
+        except Exception as exc:
+            return server_error(ERR_LOOKUP_DB, exc, logger=logger)
+        try:
+            return Response({'results': [public_profile_to_dict(p, r2_media_service.presign) for p in profiles]})
+        except Exception as exc:
+            return server_error(ERR_PRESIGN, exc, logger=logger)
 
     @swagger_auto_schema(
         tags=['Users'],

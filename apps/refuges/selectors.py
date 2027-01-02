@@ -7,14 +7,15 @@ from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
 from django.db.models import (
-    Case, CharField, F, FloatField, Func, IntegerField, OuterRef, Prefetch, Q, QuerySet, Value, When)
-from django.db.models.functions import Cast
-from django.db.models.functions import Coalesce, Greatest
+    Case, CharField, F, FloatField, Func, IntegerField, OuterRef, Q, QuerySet, TextField, Value, When)
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import MD5, Cast, Coalesce, Greatest, NullIf
 
 from apps.accounts.models import VisitedRefuge
 from apps.core.ids import parse_uuid
 
-from .models import Refuge, RefugeLink, RefugeMedia, RefugeType, norm_name
+from .models import Refuge, RefugeAmenities, RefugeLink, RefugeMedia, RefugeType, norm_name
+from .translations import BASE_LANGUAGE
 
 
 def media_visible_to(viewer_uid: Optional[str], is_admin: bool) -> Q:
@@ -28,6 +29,8 @@ def media_visible_to(viewer_uid: Optional[str], is_admin: bool) -> Q:
 
 SHOWN_AT = Case(When(taken_at__lte=F('uploaded_at'), then=F('taken_at')), default=F('uploaded_at'))
 NEWEST_FIRST = (SHOWN_AT.desc(), '-uploaded_at', '-key')
+MEDIA_FIELDS = ('key', 'thumb_key', 'media_type', 'width', 'height', 'blurhash', 'creator_id', 'uploaded_at', 'taken_at',
+                'experience_id', 'renovation_id', 'external_source_url')
 
 
 def ordered_media(viewer_uid: Optional[str], is_admin: bool) -> QuerySet:
@@ -38,17 +41,39 @@ def cover_photos(media: QuerySet) -> QuerySet:
     return media.filter(media_type='image').order_by('refuge_id', *NEWEST_FIRST).distinct('refuge_id')
 
 
-def _with_links(qs: QuerySet) -> QuerySet:
-    links = ArraySubquery(
-        RefugeLink.objects.filter(refuge=OuterRef('pk')).order_by('position').values('url'))
-    return qs.select_related('amenities').annotate(links_list=links)
+def _links() -> ArraySubquery:
+    return ArraySubquery(RefugeLink.objects.filter(refuge=OuterRef('pk')).order_by('position').values('url'))
 
 
 def get_refuge(refuge_id) -> Optional[Refuge]:
     pk = parse_uuid(refuge_id)
     if pk is None:
         return None
-    return _with_links(Refuge.objects.filter(pk=pk)).first()
+    return Refuge.objects.filter(pk=pk).select_related('amenities').annotate(links_list=_links()).first()
+
+
+def _description_in(language: str) -> Case:
+    up_to_date = Q(hash_in=MD5('description'))
+    translation = NullIf(KeyTextTransform(language, 'description_translations'), Value(''), output_field=TextField())
+    return Case(When(up_to_date, then=Coalesce(translation, 'description')), default=F('description'))
+
+
+def refuge_rows(qs: QuerySet, language: str) -> QuerySet:
+    """Cada refugi en una fila plana per a `row_to_dict`, només amb la descripció en l'idioma demanat."""
+    return (qs.alias(hash_in=KeyTextTransform(language, 'description_translation_hashes'))
+            .annotate(pk_text=Cast('pk', TextField()), long=_longitude(), lat=_latitude(),
+                      description_in=_description_in(language), links_list=_links())
+            .values_list(
+                'pk_text', 'name', 'long', 'lat', 'altitude', 'places', 'description_in', 'links_list', 'type_id',
+                'modified_at', 'region', 'departement', 'condition',
+                *(f'amenities__{field}' for field in RefugeAmenities.AMENITY_FIELDS), named=True))
+
+
+def get_refuge_row(refuge_id, language: str = BASE_LANGUAGE) -> Optional[tuple]:
+    pk = parse_uuid(refuge_id)
+    if pk is None:
+        return None
+    return refuge_rows(Refuge.objects.filter(pk=pk), language).first()
 
 
 def nearest_place(point: Point, radius_m: int) -> Optional[tuple]:
@@ -63,7 +88,8 @@ def refuge_exists(refuge_id) -> bool:
 
 
 def get_refuge_media(refuge_id, viewer_uid: Optional[str] = None, is_admin: bool = False) -> list:
-    return list(ordered_media(viewer_uid, is_admin).filter(refuge_id=refuge_id))
+    media = ordered_media(viewer_uid, is_admin).filter(refuge_id=refuge_id)
+    return list(media.values_list(*MEDIA_FIELDS, named=True))
 
 
 def get_visitor_uids_by_refuge(refuge_ids: Iterable) -> dict:
@@ -93,11 +119,19 @@ def _geometry(field):
     return Cast(F(field), GeometryField(srid=4326))
 
 
+def _latitude():
+    return Func(_geometry('coord'), function='ST_Y', output_field=FloatField())
+
+
+def _longitude():
+    return Func(_geometry('coord'), function='ST_X', output_field=FloatField())
+
+
 def list_map_points() -> list:
     return list(
         Refuge.objects.annotate(
-            lat=Func(_geometry('coord'), function='ST_Y', output_field=FloatField()),
-            lng=Func(_geometry('coord'), function='ST_X', output_field=FloatField()),
+            lat=_latitude(),
+            lng=_longitude(),
             geohash=Func(_geometry('coord'), Value(5), function='ST_GeoHash', output_field=CharField()),
         ).order_by('name', 'id').values('id', 'name', 'lat', 'lng', 'geohash'))
 
@@ -123,7 +157,7 @@ def filter_name_similar(qs: QuerySet, name: str) -> QuerySet:
 
 
 def search_queryset(filters: dict) -> QuerySet:
-    qs = _with_links(Refuge.objects.all())
+    qs = Refuge.objects.all()
 
     name = (filters.get('name') or '').strip()
     if name:
@@ -149,14 +183,19 @@ def search_queryset(filters: dict) -> QuerySet:
     return qs
 
 
-def search_refuges(filters: dict, viewer_uid: Optional[str] = None, authenticated: bool = False,
-                   is_admin: bool = False) -> list:
-    qs = search_queryset(filters)
-    if authenticated:
-        covers = cover_photos(RefugeMedia.objects.filter(media_visible_to(viewer_uid, is_admin)))
-        qs = qs.prefetch_related(Prefetch('media', queryset=covers, to_attr='media_list'))
-    return list(qs)
+MAX_IDS_IN_QUERY = 100
 
 
-def media_of(refuge: Refuge) -> Iterable[RefugeMedia]:
-    return getattr(refuge, 'media_list', [])
+def search_refuges(filters: dict, language: str = BASE_LANGUAGE) -> list:
+    return list(refuge_rows(search_queryset(filters), language))
+
+
+def covers_by_refuge(filters: dict, rows: list, viewer_uid: Optional[str], is_admin: bool) -> dict:
+    """La portada de cada fila. Amb molts refugis, repetir la cerca costa menys que passar-ne els ids."""
+    if not rows:
+        return {}
+    found = ([row.pk_text for row in rows] if len(rows) <= MAX_IDS_IN_QUERY
+             else search_queryset(filters).order_by().values('pk'))
+    media = RefugeMedia.objects.filter(media_visible_to(viewer_uid, is_admin), refuge__in=found)
+    covers = cover_photos(media).annotate(refuge_text=Cast('refuge_id', TextField()))
+    return {cover.refuge_text: cover for cover in covers.values_list('refuge_text', *MEDIA_FIELDS, named=True)}

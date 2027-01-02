@@ -9,10 +9,10 @@ from django.db.models import BooleanField, ExpressionWrapper, Q
 
 from apps.audit import services as audit
 from apps.uploads.media import r2_media_service
-from apps.uploads.media.image_processing_service import (
+from apps.uploads.media.media_types import (
     REASON_MISSING_OBJECT, REASON_MODERATION_BLOCKED, REASON_PROCESSING_ERROR, REASON_RETRY_LATER,
-    REASON_TOO_LARGE, VIDEO_MAX_BYTES, MediaRejected, ProcessedMedia, image_processing_service, kind_for_content_type,
-    max_bytes_for_kind, normalize_content_type)
+    REASON_TOO_LARGE, VIDEO_MAX_BYTES, MediaRejected, ProcessedMedia, kind_for_content_type, max_bytes_for_kind,
+    normalize_content_type)
 from apps.core.timezone_utils import get_madrid_timezone
 from apps.accounts import selectors as account_selectors
 from apps.accounts import services as account_services
@@ -273,6 +273,7 @@ def _discard_quarantine(service, q_key: str) -> None:
 def process_and_publish(*, data: bytes, declared_content_type: Optional[str], target: str, uid: str, upload_id: str,
                         refuge_id=None, experience_id=None, renovation_id=None, rights_confirmed_at=None,
                         external_source_url=None, taken_at: Optional[datetime] = None) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    from apps.uploads.media.image_processing_service import image_processing_service
     try:
         processed = image_processing_service.process(data, declared_content_type, avatar=(target == UploadTarget.AVATAR))
     except MediaRejected as exc:

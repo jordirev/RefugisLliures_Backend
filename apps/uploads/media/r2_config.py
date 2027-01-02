@@ -1,6 +1,9 @@
+import hmac
 import os
+import time
 from functools import lru_cache
-from urllib.parse import quote
+from hashlib import sha256
+from urllib.parse import quote, urlsplit
 
 import boto3
 from botocore.auth import S3SigV4QueryAuth
@@ -39,15 +42,58 @@ def get_r2_client():
     return _build_client(r2_access_key_id, r2_secret_access_key, r2_endpoint)
 
 
-def presigned_get_url(key, expiration):
-    """
-    El mateix enllaç que `client.generate_presigned_url('get_object', ...)`, amb el signador de botocore cridat
-    directament: 5 vegades menys CPU, que és el que més pesa a les respostes amb centenars de fotos.
-    """
+def _botocore_get_url(key, expiration):
     request = AWSRequest('GET', f"{os.getenv('R2_ENDPOINT')}/{get_r2_bucket_name()}/{quote(key, safe='/~')}")
     credentials = Credentials(os.getenv('R2_ACCESS_KEY_ID'), os.getenv('R2_SECRET_ACCESS_KEY'))
     S3SigV4QueryAuth(credentials, 's3', 'auto', expires=expiration).add_auth(request)
     return request.url
+
+
+@lru_cache(maxsize=8, typed=True)
+def _path_signer(_second, access_key_id, secret_access_key, base, expiration):
+    """
+    Botocore signa una clau de mostra i la resta de claus del mateix segon en reaprofiten tot el que no és el camí.
+    `None` si la mostra no surt idèntica: aleshores ho signa tot botocore.
+    """
+    sample = f'{base}mostra'
+    auth = S3SigV4QueryAuth(Credentials(access_key_id, secret_access_key), 's3', 'auto', expires=expiration)
+    request = AWSRequest('GET', sample)
+    auth.add_auth(request)
+    unsigned_url = request.url.rpartition('&X-Amz-Signature=')[0]
+    path = urlsplit(sample).path
+    canonical = auth.canonical_request(AWSRequest('GET', unsigned_url))
+    if not (path.endswith('/mostra') and unsigned_url.startswith(f'{sample}?')
+            and canonical.startswith(f'GET\n{path}\n')):
+        return None
+
+    query = unsigned_url[len(sample):]
+    canonical_head = f"GET\n{path.removesuffix('mostra')}"
+    canonical_tail = canonical[len(f'GET\n{path}'):]
+    to_sign_head = auth.string_to_sign(request, '').rpartition('\n')[0]
+    signing_key = f'AWS4{secret_access_key}'.encode()
+    for part in (request.context['timestamp'][:8], 'auto', 's3', 'aws4_request'):
+        signing_key = hmac.digest(signing_key, part.encode(), 'sha256')
+
+    def sign(quoted_key):
+        digest = sha256(f'{canonical_head}{quoted_key}{canonical_tail}'.encode()).hexdigest()
+        signature = hmac.digest(signing_key, f'{to_sign_head}\n{digest}'.encode(), 'sha256').hex()
+        return f'{base}{quoted_key}{query}&X-Amz-Signature={signature}'
+
+    return sign if sign('mostra') == request.url else None
+
+
+def url_signer(expiration):
+    """Una funció que signa la lectura de cada clau amb la configuració i l'hora d'ara."""
+    sign = _path_signer(int(time.time()), os.getenv('R2_ACCESS_KEY_ID'), os.getenv('R2_SECRET_ACCESS_KEY'),
+                        f"{os.getenv('R2_ENDPOINT')}/{get_r2_bucket_name()}/", expiration)
+    if sign is None:
+        return lambda key: _botocore_get_url(key, expiration)
+    return lambda key: sign(quote(key, safe='/~'))
+
+
+def presigned_get_url(key, expiration):
+    """El mateix enllaç que `client.generate_presigned_url('get_object', ...)`, amb molta menys CPU."""
+    return url_signer(expiration)(key)
 
 
 def get_r2_bucket_name():

@@ -1,6 +1,6 @@
 import logging
 import re
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from django.db import DatabaseError, connection, transaction
@@ -215,7 +215,7 @@ def test_errors_de_r2_i_presign_no_filtren_secrets_ni_a_la_resposta_ni_al_missat
     make_media(r, 'u1', key=key)
     boom = RuntimeError('bucket=secret-bucket host=r2.cloudflarestorage.com AKIA123 password=hunter2')
     with caplog.at_level(logging.ERROR), \
-            patch.object(R2MediaService, 'generate_presigned_url', side_effect=boom), \
+            patch('apps.uploads.media.r2_media_service.presigner', lambda: MagicMock(side_effect=boom)), \
             patch.object(R2MediaService, 'delete_file', side_effect=boom):
         for resp in (api_get(client, f'{URL}{r.pk}/media/', user_claims('u1')),
                      api_get(client, f'{URL}{r.pk}/', user_claims('u1')),

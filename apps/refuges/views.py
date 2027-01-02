@@ -1,6 +1,8 @@
 import logging
 import math
+from uuid import UUID
 
+from django.http import HttpResponse
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import status
@@ -27,7 +29,7 @@ from apps.core.swagger.examples import (
 
 from apps.core.errors import not_found, server_error
 
-from . import elevation, selectors, services
+from . import catalog, elevation, selectors, services
 from .serializers import (
     RefugeMapResponseSerializer,
     RefugeMediaDeleteResponseSerializer,
@@ -36,7 +38,7 @@ from .serializers import (
     RefugiSearchResponseSerializer,
     RefugiSerializer,
     media_to_dict,
-    refuge_to_dict,
+    row_to_dict,
 )
 from .translations import LANGUAGES, request_language, vary_on_language
 
@@ -52,6 +54,19 @@ def _viewer(request):
     authenticated = bool(user and getattr(user, 'is_authenticated', False))
     return (authenticated, getattr(request, 'user_uid', None) if authenticated else None,
             authenticated and is_firebase_admin(request))
+
+
+def _with_urls(media):
+    if not media:
+        return []
+    presign = r2_media_service.presigner()
+    return [media_to_dict(item, presign) for item in media]
+
+
+def _is_whole_catalog(request, filters):
+    """Tots els refugis, o tots els que tenen altitud, en el JSON compacte que demana l'app."""
+    active = {name: value for name, value in filters.items() if value not in ('', [], None)}
+    return active in ({}, {'altitude_min': 0}) and request.accepted_media_type == 'application/json'
 
 
 ERR_MAP = 'Error de base de dades en obtenir el mapa de refugis'
@@ -72,6 +87,7 @@ class RefugeCollectionAPIView(APIView):
         operation_description=(
             "Obté una llista de refugis amb filtres opcionals. "
             "\n- Sense filtres: coordenades de tots els refugis. "
+            "\n- Amb `all=1`: tots els refugis complets, també els que no tenen altitud. "
             "\n- Amb filtres: els refugis complets que els compleixen. "
             "\n- `name` cerca (parcial, sense accents ni majúscules) pel nom i l'àlies; "
             "`type` i `condition` accepten diversos valors separats per comes. "
@@ -80,6 +96,8 @@ class RefugeCollectionAPIView(APIView):
         ),
         manual_parameters=[
             _language_param,
+            openapi.Parameter('all', openapi.IN_QUERY, description='Tots els refugis complets en una sola petició',
+                              type=openapi.TYPE_STRING, enum=['1'], required=False),
             openapi.Parameter('name', openapi.IN_QUERY, description='Nom del refugi (cerca parcial)',
                               type=openapi.TYPE_STRING, required=False),
             openapi.Parameter('type', openapi.IN_QUERY, description='Tipus de refugi (separats per comes)',
@@ -117,7 +135,7 @@ class RefugeCollectionAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_SEARCH, exc, logger=logger)
         filters = filters_serializer.validated_data
-        if not selectors.has_active_filters(filters):
+        if request.GET.get('all') != '1' and not selectors.has_active_filters(filters):
             try:
                 rows = selectors.list_map_points()
             except Exception as exc:
@@ -127,24 +145,30 @@ class RefugeCollectionAPIView(APIView):
             return Response(RefugeMapResponseSerializer({'count': len(points), 'results': points}).data)
 
         authenticated, uid, admin = _viewer(request)
+        language = request_language(request)
+        from_memory = not admin and _is_whole_catalog(request, filters)
         try:
-            refuges = selectors.search_refuges(filters, viewer_uid=uid, authenticated=authenticated, is_admin=admin)
-            visitors = selectors.get_visitor_uids_by_refuge([r.pk for r in refuges]) if admin else None
+            if from_memory:
+                refuges = catalog.public_refuges(language)
+                if filters.get('altitude_min') is not None:
+                    refuges = [refuge for refuge in refuges if refuge.altitude is not None]
+            else:
+                refuges = selectors.search_refuges(filters, language)
+            covers = selectors.covers_by_refuge(filters, refuges, uid, admin) if authenticated else {}
+            visitors = selectors.get_visitor_uids_by_refuge([row.pk_text for row in refuges]) if admin else {}
         except Exception as exc:
             return server_error(ERR_SEARCH, exc, logger=logger)
-        language = request_language(request)
         try:
-            results = [
-                refuge_to_dict(
-                    r, language=language,
-                    media=([media_to_dict(m, r2_media_service.presign) for m in selectors.media_of(r)]
-                           if authenticated else None),
-                    visitors=visitors.get(r.pk, []) if admin else None)
-                for r in refuges]
+            covers = {pk: [media] for pk, media in zip(covers, _with_urls(covers.values()))}
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
-        return vary_on_language(Response(RefugiSearchResponseSerializer(
-            {'count': len(results), 'results': results}, context={'is_authenticated': authenticated}).data))
+        if from_memory:
+            return vary_on_language(HttpResponse(catalog.render_list(refuges, covers if authenticated else None),
+                                                 content_type='application/json'))
+        results = [row_to_dict(row, media=covers.get(row.pk_text, []) if authenticated else None,
+                               visitors=visitors.get(UUID(row.pk_text), []) if admin else None)
+                   for row in refuges]
+        return vary_on_language(Response({'count': len(results), 'results': results}))
 
 
 class RefugeDetailAPIView(APIView):
@@ -168,28 +192,27 @@ class RefugeDetailAPIView(APIView):
     )
     def get(self, request, id):
         try:
-            refuge = selectors.get_refuge(id)
+            refuge = selectors.get_refuge_row(id, request_language(request))
         except Exception as exc:
             return server_error(ERR_DETAIL, exc, logger=logger)
         if refuge is None:
             return not_found('Refugi not found')
         authenticated, uid, admin = _viewer(request)
         try:
-            visitors = selectors.get_visitor_uids(refuge.pk) if admin else None
+            visitors = selectors.get_visitor_uids(refuge.pk_text) if admin else None
         except Exception as exc:
             return server_error(ERR_DETAIL, exc, logger=logger)
         media = None
         if authenticated:
             try:
-                rows = selectors.get_refuge_media(refuge.pk, uid, admin)
+                rows = selectors.get_refuge_media(refuge.pk_text, uid, admin)
             except Exception as exc:
                 return server_error(ERR_MEDIA_DB, exc, logger=logger)
             try:
-                media = [media_to_dict(m, r2_media_service.presign) for m in rows]
+                media = _with_urls(rows)
             except Exception as exc:
                 return server_error(ERR_PRESIGN, exc, logger=logger)
-        data = refuge_to_dict(refuge, media=media, visitors=visitors, language=request_language(request))
-        return vary_on_language(Response(RefugiSerializer(data, context={'is_authenticated': authenticated}).data))
+        return vary_on_language(Response(row_to_dict(refuge, media=media, visitors=visitors)))
 
 
 class RefugeElevationAPIView(APIView):
@@ -251,11 +274,11 @@ class RefugeMediaListAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_MEDIA_DB, exc, logger=logger)
         try:
-            media = [media_to_dict(m, r2_media_service.presign) for m in rows]
+            media = _with_urls(rows)
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
         audit.audit_log_service.log(uid, audit.ACTION_MEDIA_LIST, 'refuge', str(id), {'count': len(media)})
-        return Response(RefugeMediaListResponseSerializer({'media': media}).data)
+        return Response({'media': media})
 
 
 class RefugeMediaDetailAPIView(APIView):

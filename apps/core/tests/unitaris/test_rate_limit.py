@@ -179,8 +179,8 @@ def small():
         yield
 
 
-def _middleware(method, url_name, uid=None, role=None, ip='203.0.113.7'):
-    request = getattr(RequestFactory(), method.lower())('/', REMOTE_ADDR=ip)
+def _middleware(method, url_name, uid=None, role=None, ip='203.0.113.7', path='/'):
+    request = getattr(RequestFactory(), method.lower())(path, REMOTE_ADDR=ip)
     request.resolver_match = Mock(url_name=url_name)
     if uid:
         request.user_uid, request.user_claims = uid, {'role': role}
@@ -229,6 +229,43 @@ class TestPeticio:
     def test_es_pot_apagar(self, small, clock):
         for _ in range(5):
             assert _middleware('GET', 'x') is None
+
+
+class TestUsuarisDeCop:
+    """Demanar N usuaris de cop ha de gastar el mateix que demanar-los un a un: si no, seria més fàcil recórrer-los."""
+
+    def _lookup(self, n, uid='anna', ip='203.0.113.7', method='GET', role=None):
+        path = '/?uids=' + ','.join(f'x{i}' for i in range(n))
+        response = _middleware(method, 'users_collection', uid, role, ip, path)
+        return response.status_code if response else 200
+
+    @pytest.mark.parametrize('method', ['GET', 'HEAD'])
+    def test_cada_uid_gasta_una_lectura(self, clock, method):
+        assert [self._lookup(50, method=method) for _ in range(7)] == [200] * 6 + [429]
+        clock.return_value += 5
+        assert [self._lookup(10), self._lookup(1)] == [200, 429]
+
+    def test_comparteix_el_cubell_amb_la_ruta_individual(self, clock):
+        assert [self._lookup(50) for _ in range(5)] == [200] * 5
+        assert _hammer(51, 'GET', 'user_detail', 'anna') == [200] * 50 + [429]
+
+    def test_tambe_gasta_el_total_del_compte(self, clock):
+        with patch.object(rate_limit, 'TOTAL', Bucket(60, 1000)):
+            assert [self._lookup(50), self._lookup(50), self._lookup(10)] == [200, 429, 200]
+
+    def test_molts_comptes_d_una_ip_gasten_el_cubell_de_la_ip(self, clock, audited):
+        with patch.object(rate_limit, 'IP_GATE', Bucket(98, 10)):
+            codes = [self._lookup(50, uid=f'u{i}') for i in range(3)]
+            assert codes == [200, 200, 429]
+            assert self._lookup(50, uid='u9', ip='198.51.100.1') == 200
+
+    def test_massa_uids_es_cobren_com_el_maxim_i_la_vista_els_rebutja(self, clock):
+        assert [self._lookup(5000) for _ in range(7)] == [200] * 6 + [429]
+
+    def test_sense_uids_o_en_crear_el_perfil_val_u(self, clock):
+        assert _hammer(301, 'GET', 'users_collection', 'anna') == [200] * 300 + [429]
+        assert [_middleware('POST', 'users_collection', 'anna', path='/?uids=' + ',' * 49) for _ in range(20)] == \
+            [None] * 20
 
 
 def _hammer(times, *args, **kwargs):

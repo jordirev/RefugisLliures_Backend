@@ -6,7 +6,7 @@ from rest_framework import serializers
 
 from apps.core.serializers import BoundedListField
 from apps.core.timezone_utils import make_madrid_aware
-from apps.uploads.media.image_processing_service import (
+from apps.uploads.media.media_types import (
     ALLOWED_IMAGE_CONTENT_TYPES, ALLOWED_VIDEO_CONTENT_TYPES, FAILURE_REASONS, kind_for_content_type,
     max_bytes_for_kind, normalize_content_type)
 

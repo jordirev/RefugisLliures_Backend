@@ -56,6 +56,32 @@ def refuge_to_dict(refuge, media=None, visitors=None, language=BASE_LANGUAGE):
     return data
 
 
+def row_to_dict(row, media=None, visitors=None):
+    """La resposta ja feta a partir d'una fila de `selectors.refuge_rows`: la mateixa que dona `RefugiSerializer`."""
+    (pk, name, long, lat, altitude, places, description, links, type_id, modified_at, region, departement, condition,
+     *amenities) = row
+    data = {
+        'id': pk,
+        'name': name,
+        'coord': {'long': long, 'lat': lat},
+        'altitude': altitude,
+        'places': places,
+        'info_comp': dict(zip(RefugeAmenities.AMENITY_FIELDS, map(int, map(bool, amenities)))),
+        'description': description,
+        'links': links,
+        'type': type_id,
+        'modified_at': modified_at.isoformat() if modified_at else None,
+        'region': region,
+        'departement': departement,
+        'condition': None if condition is None else round(condition),
+    }
+    if visitors is not None:
+        data['visitors'] = visitors
+    if media is not None:
+        data['images_metadata'] = media
+    return data
+
+
 class CoordinatesSerializer(serializers.Serializer):
     long = serializers.FloatField()
     lat = serializers.FloatField()

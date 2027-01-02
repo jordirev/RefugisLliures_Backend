@@ -38,6 +38,7 @@ AUTHENTICATED = [
     ('get', '/api/renovations/', None),
     ('get', '/api/experiences/?refuge_id=x', None),
     ('get', '/api/doubts/?refuge_id=x', None),
+    ('get', '/api/users/?uids=other', None),
     ('get', '/api/my-refuges-proposals/', None),
 ]
 
