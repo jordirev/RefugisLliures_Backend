@@ -62,7 +62,7 @@ sequenceDiagram
 - Crear dubte: `services.create_doubt` → `refuge_exists` (404 `Refuge not found`) + `INSERT`: 2 consultes.
 - Crear resposta: `get_doubt` (+ `get_answer` si és rèplica) + `INSERT`; no hi ha cap comptador a actualitzar.
 - Esborrar dubte o resposta: lectura + comprovació de propietat + 1 `DELETE`. Si un esborrat concurrent ja l'ha eliminat, 404.
-- Llistar: `selectors.list_doubts` fa **2 consultes** amb qualsevol nombre de files (dubtes + `Prefetch` de les respostes; `answers_count` és un `len()` en memòria, perquè un `Count` a la BD llegia les respostes dues vegades), sense N+1. Sense cache.
+- Llistar: `selectors.list_doubts` fa **2 consultes** amb qualsevol nombre de files (dubtes + `Prefetch` de les respostes; `answers_count` és un `len()` en memòria, perquè un `Count` a la BD llegia les respostes dues vegades), sense N+1. Els serializers de sortida escriuen el diccionari directament: amb camps de DRF, cada dubte els tornava a construir i gastava el doble de CPU. Sense cache.
 - Esborrat d'usuari: `DELETE users.users` cascadeja els seus dubtes i respostes (FK `creator_uid`); ja no és un pas de Firestore ([deep-dive](../deep-dives/user-deletion.md)). Esborrar un refugi a PostgreSQL cascadeja també els seus dubtes.
 
 Respondre envia una notificació a qui ha preguntat ([flux 16](16-push-notifications.md)).

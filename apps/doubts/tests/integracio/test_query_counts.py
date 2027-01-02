@@ -1,4 +1,7 @@
+from unittest.mock import patch
+
 import pytest
+from rest_framework import serializers
 
 from apps.doubts.tests.helpers import (
     DOUBTS, QueryCounter, answers_url, answer_url, api_delete, api_get, api_post, doubt_url, list_url, make_answer,
@@ -93,3 +96,12 @@ def test_delete_resposta_un_sol_delete_per_a_un_subarbre_gran(client, world):
     resp, q = measure(lambda: api_delete(client, answer_url(d, root), user_claims('u2')))
     assert resp.status_code == 204
     assert len([s for s in q.queries if s.upper().startswith('DELETE')]) == 1 and q.count <= 4, q.queries
+
+
+def test_la_llista_no_torna_a_construir_els_camps_per_a_cada_dubte(client, world):
+    populate(world[0], 5)
+    with patch.object(serializers.Serializer, 'get_fields', autospec=True,
+                      side_effect=serializers.Serializer.get_fields) as get_fields:
+        resp = api_get(client, list_url(world[0].pk), user_claims('u1'))
+    assert resp.status_code == 200 and len(resp.json()) == 5
+    assert get_fields.call_count == 0
