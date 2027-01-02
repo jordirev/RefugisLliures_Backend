@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.contrib.gis.geos import Point
@@ -9,8 +10,9 @@ from apps.accounts.models import VisitedRefuge
 from apps.core import rate_limit
 from apps.core.rls import rls_context, system_context
 from apps.refuges import selectors
-from apps.refuges.models import Refuge, RefugeMedia
-from apps.refuges.serializers import RefugiSerializer, media_to_dict, refuge_to_dict
+from apps.refuges.models import Refuge
+from apps.refuges.serializers import (
+    RefugeMediaListResponseSerializer, RefugiSerializer, media_to_dict, refuge_to_dict)
 from apps.refuges.tests.helpers import (
     T0, QueryCounter, admin_claims, api_get, as_owner, make_media, make_refuge, make_user, user_claims)
 from apps.refuges.translations import LANGUAGES, translation_hashes
@@ -66,17 +68,25 @@ def presign(key):
     return f'https://r2.test/{key}?sig=1'
 
 
-def body_from_models(filters, language, claims):
+def refuge_from_models(pk, language, claims, covers_only):
     uid, admin = (claims or {}).get('uid'), (claims or {}).get('role') == 'admin'
-    results = []
-    with rls_context(uid=uid, is_admin=admin):
-        for pk in selectors.search_queryset(filters).values_list('pk', flat=True):
-            covers = selectors.cover_photos(
-                RefugeMedia.objects.filter(selectors.media_visible_to(uid, admin), refuge_id=pk))
-            data = refuge_to_dict(selectors.get_refuge(pk), language=language,
-                                  media=[media_to_dict(m, presign) for m in covers] if claims else None,
-                                  visitors=selectors.get_visitor_uids(pk) if admin else None)
-            results.append(RefugiSerializer(data, context={'is_authenticated': bool(claims)}).data)
+    media = selectors.ordered_media(uid, admin).filter(refuge_id=pk)
+    if covers_only:
+        media = media.filter(media_type='image')[:1]
+    data = refuge_to_dict(selectors.get_refuge(pk), language=language,
+                          media=[media_to_dict(m, presign) for m in media] if claims else None,
+                          visitors=selectors.get_visitor_uids(pk) if admin else None)
+    return RefugiSerializer(data, context={'is_authenticated': bool(claims)}).data
+
+
+def context_of(claims):
+    return rls_context(uid=(claims or {}).get('uid'), is_admin=(claims or {}).get('role') == 'admin')
+
+
+def body_from_models(filters, language, claims):
+    with context_of(claims):
+        results = [refuge_from_models(pk, language, claims, covers_only=True)
+                   for pk in selectors.search_queryset(filters).values_list('pk', flat=True)]
     return JSONRenderer().render({'count': len(results), 'results': results})
 
 
@@ -148,3 +158,31 @@ def test_all_compta_al_mateix_limit_que_la_llista_completa(client, catalog, sett
     statuses = [api_get(client, f'{URL}?{query}', user_claims('u2')).status_code
                 for query in ['all=1', 'altitude_min=0'] * (capacity // 2) + ['all=1', 'altitude_min=0']]
     assert statuses == [200] * capacity + [429, 429]
+
+
+@pytest.mark.parametrize('viewer', VIEWERS)
+def test_la_fitxa_es_identica_byte_a_byte_a_la_dels_models(client, catalog, viewer):
+    claims = VIEWERS[viewer]
+    for refuge in catalog:
+        for language in LANGUAGES:
+            response = api_get(client, f'{URL}{refuge.pk}/', claims, HTTP_ACCEPT_LANGUAGE=language)
+            with context_of(claims):
+                expected = refuge_from_models(refuge.pk, language, claims, covers_only=False)
+            assert response.content == JSONRenderer().render(expected), (refuge.name, language)
+
+
+@pytest.mark.parametrize('viewer', ['autor', 'altre', 'admin'])
+def test_els_mitjans_son_identics_byte_a_byte_als_del_serialitzador(client, catalog, viewer):
+    claims = VIEWERS[viewer]
+    for refuge in catalog:
+        response = api_get(client, f'{URL}{refuge.pk}/media/', claims)
+        with context_of(claims):
+            media = [media_to_dict(m, presign) for m in
+                     selectors.ordered_media(claims['uid'], viewer == 'admin').filter(refuge_id=refuge.pk)]
+        assert response.content == JSONRenderer().render(RefugeMediaListResponseSerializer({'media': media}).data)
+
+
+def test_sense_fotos_no_cal_configuracio_d_r2(client, catalog):
+    with patch('apps.refuges.views.r2_media_service.presigner', side_effect=ValueError):
+        for path in (f'{URL}{catalog[8].pk}/', f'{URL}{catalog[8].pk}/media/', f'{URL}?name=repetit&altitude_max=1'):
+            assert api_get(client, path, user_claims('u2')).status_code == 200

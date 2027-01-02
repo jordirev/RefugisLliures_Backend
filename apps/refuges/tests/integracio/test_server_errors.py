@@ -34,7 +34,7 @@ def test_cerca_amb_error_de_bd(client, RM, caplog):
 
 def test_detall_amb_error_de_bd(client, RM, caplog):
     r = make_refuge()
-    with patch('apps.refuges.views.selectors.get_refuge', side_effect=DatabaseError(SECRET)), \
+    with patch('apps.refuges.views.selectors.get_refuge_row', side_effect=DatabaseError(SECRET)), \
             caplog.at_level(logging.ERROR):
         assert_traced(api_get(client, f'{URL}{r.pk}/'), 'Error de base de dades en obtenir el refugi', caplog)
 
@@ -59,7 +59,7 @@ def test_detall_amb_error_en_generar_la_url(client, RM, caplog):
     make_user('u1')
     r = make_refuge()
     make_media(r, 'u1')
-    with patch('apps.refuges.views.r2_media_service.presign', side_effect=RuntimeError(SECRET)), \
+    with patch('apps.refuges.views.r2_media_service.presigner', side_effect=RuntimeError(SECRET)), \
             caplog.at_level(logging.ERROR):
         assert_traced(api_get(client, f'{URL}{r.pk}/', user_claims('u2')), 'Error en generar la URL de la imatge',
                       caplog)

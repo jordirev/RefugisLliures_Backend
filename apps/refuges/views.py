@@ -37,7 +37,6 @@ from .serializers import (
     RefugiSearchResponseSerializer,
     RefugiSerializer,
     media_to_dict,
-    refuge_to_dict,
     row_to_dict,
 )
 from .translations import LANGUAGES, request_language, vary_on_language
@@ -54,6 +53,13 @@ def _viewer(request):
     authenticated = bool(user and getattr(user, 'is_authenticated', False))
     return (authenticated, getattr(request, 'user_uid', None) if authenticated else None,
             authenticated and is_firebase_admin(request))
+
+
+def _with_urls(media):
+    if not media:
+        return []
+    presign = r2_media_service.presigner()
+    return [media_to_dict(item, presign) for item in media]
 
 
 ERR_MAP = 'Error de base de dades en obtenir el mapa de refugis'
@@ -139,8 +145,7 @@ class RefugeCollectionAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_SEARCH, exc, logger=logger)
         try:
-            presign = r2_media_service.presigner() if covers else None
-            covers = {pk: [media_to_dict(media, presign)] for pk, media in covers.items()}
+            covers = {pk: [media] for pk, media in zip(covers, _with_urls(covers.values()))}
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
         results = [row_to_dict(row, media=covers.get(row.pk_text, []) if authenticated else None,
@@ -170,28 +175,27 @@ class RefugeDetailAPIView(APIView):
     )
     def get(self, request, id):
         try:
-            refuge = selectors.get_refuge(id)
+            refuge = selectors.get_refuge_row(id, request_language(request))
         except Exception as exc:
             return server_error(ERR_DETAIL, exc, logger=logger)
         if refuge is None:
             return not_found('Refugi not found')
         authenticated, uid, admin = _viewer(request)
         try:
-            visitors = selectors.get_visitor_uids(refuge.pk) if admin else None
+            visitors = selectors.get_visitor_uids(refuge.pk_text) if admin else None
         except Exception as exc:
             return server_error(ERR_DETAIL, exc, logger=logger)
         media = None
         if authenticated:
             try:
-                rows = selectors.get_refuge_media(refuge.pk, uid, admin)
+                rows = selectors.get_refuge_media(refuge.pk_text, uid, admin)
             except Exception as exc:
                 return server_error(ERR_MEDIA_DB, exc, logger=logger)
             try:
-                media = [media_to_dict(m, r2_media_service.presign) for m in rows]
+                media = _with_urls(rows)
             except Exception as exc:
                 return server_error(ERR_PRESIGN, exc, logger=logger)
-        data = refuge_to_dict(refuge, media=media, visitors=visitors, language=request_language(request))
-        return vary_on_language(Response(RefugiSerializer(data, context={'is_authenticated': authenticated}).data))
+        return vary_on_language(Response(row_to_dict(refuge, media=media, visitors=visitors)))
 
 
 class RefugeElevationAPIView(APIView):
@@ -253,11 +257,11 @@ class RefugeMediaListAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_MEDIA_DB, exc, logger=logger)
         try:
-            media = [media_to_dict(m, r2_media_service.presign) for m in rows]
+            media = _with_urls(rows)
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
         audit.audit_log_service.log(uid, audit.ACTION_MEDIA_LIST, 'refuge', str(id), {'count': len(media)})
-        return Response(RefugeMediaListResponseSerializer({'media': media}).data)
+        return Response({'media': media})
 
 
 class RefugeMediaDetailAPIView(APIView):

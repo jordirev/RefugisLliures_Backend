@@ -29,6 +29,8 @@ def media_visible_to(viewer_uid: Optional[str], is_admin: bool) -> Q:
 
 SHOWN_AT = Case(When(taken_at__lte=F('uploaded_at'), then=F('taken_at')), default=F('uploaded_at'))
 NEWEST_FIRST = (SHOWN_AT.desc(), '-uploaded_at', '-key')
+MEDIA_FIELDS = ('key', 'thumb_key', 'media_type', 'width', 'height', 'blurhash', 'creator_id', 'uploaded_at', 'taken_at',
+                'experience_id', 'renovation_id', 'external_source_url')
 
 
 def ordered_media(viewer_uid: Optional[str], is_admin: bool) -> QuerySet:
@@ -67,6 +69,13 @@ def refuge_rows(qs: QuerySet, language: str) -> QuerySet:
                 *(f'amenities__{field}' for field in RefugeAmenities.AMENITY_FIELDS), named=True))
 
 
+def get_refuge_row(refuge_id, language: str = BASE_LANGUAGE) -> Optional[tuple]:
+    pk = parse_uuid(refuge_id)
+    if pk is None:
+        return None
+    return refuge_rows(Refuge.objects.filter(pk=pk), language).first()
+
+
 def nearest_place(point: Point, radius_m: int) -> Optional[tuple]:
     return (Refuge.objects.filter(coord__dwithin=(point, D(m=radius_m))).filter(Q(region__gt='') | Q(departement__gt=''))
             .annotate(distance=Distance('coord', point)).order_by('distance', 'id')
@@ -79,7 +88,8 @@ def refuge_exists(refuge_id) -> bool:
 
 
 def get_refuge_media(refuge_id, viewer_uid: Optional[str] = None, is_admin: bool = False) -> list:
-    return list(ordered_media(viewer_uid, is_admin).filter(refuge_id=refuge_id))
+    media = ordered_media(viewer_uid, is_admin).filter(refuge_id=refuge_id)
+    return list(media.values_list(*MEDIA_FIELDS, named=True))
 
 
 def get_visitor_uids_by_refuge(refuge_ids: Iterable) -> dict:
@@ -173,8 +183,6 @@ def search_queryset(filters: dict) -> QuerySet:
     return qs
 
 
-MEDIA_FIELDS = ('key', 'thumb_key', 'media_type', 'width', 'height', 'blurhash', 'creator_id', 'uploaded_at', 'taken_at',
-                'experience_id', 'renovation_id', 'external_source_url')
 MAX_IDS_IN_QUERY = 100
 
 
