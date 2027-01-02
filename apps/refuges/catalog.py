@@ -8,9 +8,12 @@ from . import selectors
 from .serializers import row_to_dict
 
 # Cada escriptura de Postgres crea una versió nova de la fila, amb un `xmin` que no es repeteix mentre el servidor viu.
-_VERSION = "(SELECT concat(count(*), '.', sum(hashtextextended(concat(ctid, '/', xmin), 0))) FROM {})"
-FINGERPRINT_SQL = "SELECT concat_ws(' ', pg_postmaster_start_time()::text, {})".format(', '.join(
-    _VERSION.format(table) for table in ('refuges.refuges', 'refuges.refuge_amenities', 'refuges.refuge_links')))
+FINGERPRINT_SQL = """
+    SELECT concat_ws(' ', pg_postmaster_start_time()::text,
+        (SELECT concat(count(*), '.', sum(hashtextextended(concat(ctid, '/', xmin), 0))) FROM refuges.refuges),
+        (SELECT concat(count(*), '.', sum(hashtextextended(concat(ctid, '/', xmin), 0))) FROM refuges.refuge_amenities),
+        (SELECT concat(count(*), '.', sum(hashtextextended(concat(ctid, '/', xmin), 0))) FROM refuges.refuge_links))
+"""
 
 
 class PublicRefuge(NamedTuple):
