@@ -12,6 +12,7 @@ from apps.refuges.selectors import cover_photos
 from .models import FavouriteRefuge, UserAccount, UserAvatar, UserPublicProfile, VisitedRefuge
 
 LIST_MODELS = {'favourite': FavouriteRefuge, 'visited': VisitedRefuge}
+LONG_TEXTS = ('refuge__description', 'refuge__description_translations', 'refuge__description_translation_hashes')
 
 
 def get_user(uid: str) -> Optional[UserAccount]:
@@ -60,7 +61,7 @@ def get_avatar(uid: str) -> Optional[UserAvatar]:
 
 def list_refuges(kind: str, uid: str) -> list:
     rows = list(LIST_MODELS[kind].objects.filter(user_id=uid).select_related('refuge')
-                .order_by('-created_at', '-refuge_id'))
+                .defer(*LONG_TEXTS).order_by('-created_at', '-refuge_id'))
     first = first_visible_media([r.refuge_id for r in rows])
     return [(r, first.get(r.refuge_id)) for r in rows]
 
