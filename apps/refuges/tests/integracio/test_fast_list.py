@@ -6,6 +6,7 @@ from django.contrib.gis.geos import Point
 from rest_framework.renderers import JSONRenderer
 
 from apps.accounts.models import VisitedRefuge
+from apps.core import rate_limit
 from apps.core.rls import rls_context, system_context
 from apps.refuges import selectors
 from apps.refuges.models import Refuge, RefugeMedia
@@ -112,3 +113,38 @@ def test_una_cerca_sense_resultats_no_demana_portades(client, catalog):
     with QueryCounter() as q:
         response = api_get(client, f'{URL}?places_min=9999', user_claims('u1'))
     assert response.content == b'{"count":0,"results":[]}' and q.count == 1
+
+
+@pytest.mark.parametrize('viewer', VIEWERS)
+def test_all_dona_tots_els_refugis_complets_tambe_sense_altitud(client, catalog, viewer):
+    response = api_get(client, f'{URL}?all=1', VIEWERS[viewer], HTTP_ACCEPT_LANGUAGE='ca')
+    assert response.content == body_from_models({}, 'ca', VIEWERS[viewer])
+    results = response.json()['results']
+    assert [r['id'] for r in results] == [p['id'] for p in api_get(client, URL).json()['results']]
+    assert len(results) == len(catalog) and any(r['altitude'] is None for r in results)
+    assert 'Accept-Language' in response['Vary']
+
+
+@pytest.mark.parametrize('claims, queries', [(None, 1), (user_claims('u2'), 2)])
+def test_all_no_fa_mes_consultes_que_una_cerca(client, catalog, claims, queries):
+    with QueryCounter() as q:
+        assert api_get(client, f'{URL}?all=1', claims).status_code == 200
+    assert q.count == queries
+
+
+def test_all_amb_filtres_es_la_cerca_de_sempre(client, catalog):
+    for query in FILTERS:
+        assert api_get(client, f'{URL}?all=1&{query}').content == api_get(client, f'{URL}?{query}').content
+
+
+@pytest.mark.parametrize('query', ['all=0', 'all=', 'all=true', 'all=x', 'ALL=1'])
+def test_qualsevol_altre_valor_dona_els_punts_del_mapa(client, catalog, query):
+    assert api_get(client, f'{URL}?{query}').content == api_get(client, URL).content
+
+
+def test_all_compta_al_mateix_limit_que_la_llista_completa(client, catalog, settings):
+    settings.RATE_LIMIT_ENABLED = True
+    capacity = rate_limit.BUCKETS['catalog'].capacity
+    statuses = [api_get(client, f'{URL}?{query}', user_claims('u2')).status_code
+                for query in ['all=1', 'altitude_min=0'] * (capacity // 2) + ['all=1', 'altitude_min=0']]
+    assert statuses == [200] * capacity + [429, 429]

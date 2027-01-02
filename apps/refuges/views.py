@@ -74,6 +74,7 @@ class RefugeCollectionAPIView(APIView):
         operation_description=(
             "Obté una llista de refugis amb filtres opcionals. "
             "\n- Sense filtres: coordenades de tots els refugis. "
+            "\n- Amb `all=1`: tots els refugis complets, també els que no tenen altitud. "
             "\n- Amb filtres: els refugis complets que els compleixen. "
             "\n- `name` cerca (parcial, sense accents ni majúscules) pel nom i l'àlies; "
             "`type` i `condition` accepten diversos valors separats per comes. "
@@ -82,6 +83,8 @@ class RefugeCollectionAPIView(APIView):
         ),
         manual_parameters=[
             _language_param,
+            openapi.Parameter('all', openapi.IN_QUERY, description='Tots els refugis complets en una sola petició',
+                              type=openapi.TYPE_STRING, enum=['1'], required=False),
             openapi.Parameter('name', openapi.IN_QUERY, description='Nom del refugi (cerca parcial)',
                               type=openapi.TYPE_STRING, required=False),
             openapi.Parameter('type', openapi.IN_QUERY, description='Tipus de refugi (separats per comes)',
@@ -119,7 +122,7 @@ class RefugeCollectionAPIView(APIView):
         except Exception as exc:
             return server_error(ERR_SEARCH, exc, logger=logger)
         filters = filters_serializer.validated_data
-        if not selectors.has_active_filters(filters):
+        if request.GET.get('all') != '1' and not selectors.has_active_filters(filters):
             try:
                 rows = selectors.list_map_points()
             except Exception as exc:
