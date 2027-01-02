@@ -51,7 +51,7 @@ La llista blanca **autoritativa** és la d'`image_processing_service` (imatges j
 | Mètode | Comportament |
 |---|---|
 | `presign(key)` (funció del mòdul) | GET presignat d'1 h; és el que passen les vistes als serializers. Sense res a signar no cal configuració d'R2 |
-| `generate_presigned_url(key, expiration=3600)` | GET presignat |
+| `generate_presigned_url(key, expiration=3600)` | GET presignat (`presigned_get_url`, vegeu [Signatura de lectura](#signatura-de-lectura)) |
 | `generate_presigned_put_url(key, content_type, content_length, expiration=600)` | PUT presignat amb `ContentType` i `ContentLength` signats (R2 rebutja un altre tipus o mida) |
 | `build_media_key(entity_id, ext, suffix='', media_id=None)` | clau UUID dins del prefix del servei |
 | `head_object(key)` / `get_object_bytes(key, max_bytes)` | `None` si no existeix (404/NoSuchKey); `max_bytes` llegeix com a molt `max_bytes+1` |
@@ -75,6 +75,12 @@ La llista blanca **autoritativa** és la d'`image_processing_service` (imatges j
 ├── quarantine/{upload_id}                                     pujades directes pendents (lifecycle 1 dia)
 └── moderation-hold/...                                        evidència retinguda 5 anys (accés restringit, sense lifecycle)
 ```
+
+## Signatura de lectura
+`presigned_get_url` (`r2_config.py`) dona la mateixa URL que botocore, byte a byte, amb unes 14 vegades menys CPU (4 µs en lloc de 60) **[FET]**. Una resposta pot dur milers d'enllaços i d'un a l'altre només canvia el camí: botocore signa una clau de mostra i la resta de claus del mateix segon en reaprofiten les capçaleres, la *query* i la clau de signatura.
+- El signador preparat es desa en memòria per segon, credencials, endpoint, bucket i expiració: quan canvia qualsevol d'aquests valors se'n fa un de nou. No desa cap clau de fitxer ni cap URL.
+- Si la signatura pròpia de la mostra no és idèntica a la de botocore (endpoint que botocore reescriu, o una versió nova que signi diferent), totes les URL d'aquella configuració les signa botocore.
+- Els tests (`apps/uploads/tests/unitaris/test_fast_presign.py`) ho comparen amb boto3 i amb botocore.
 
 ## Gotchas
 - `delete_file` no llança: comprova el booleà (els rollbacks del codi ja ho fan des de la feature *images*) **[FET]**.
