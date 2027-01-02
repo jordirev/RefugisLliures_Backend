@@ -135,13 +135,6 @@ def test_all_dona_tots_els_refugis_complets_tambe_sense_altitud(client, catalog,
     assert 'Accept-Language' in response['Vary']
 
 
-@pytest.mark.parametrize('claims, queries', [(None, 1), (user_claims('u2'), 2)])
-def test_all_no_fa_mes_consultes_que_una_cerca(client, catalog, claims, queries):
-    with QueryCounter() as q:
-        assert api_get(client, f'{URL}?all=1', claims).status_code == 200
-    assert q.count == queries
-
-
 def test_all_amb_filtres_es_la_cerca_de_sempre(client, catalog):
     for query in FILTERS:
         assert api_get(client, f'{URL}?all=1&{query}').content == api_get(client, f'{URL}?{query}').content

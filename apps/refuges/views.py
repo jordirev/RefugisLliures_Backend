@@ -2,6 +2,7 @@ import logging
 import math
 from uuid import UUID
 
+from django.http import HttpResponse
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import status
@@ -28,7 +29,7 @@ from apps.core.swagger.examples import (
 
 from apps.core.errors import not_found, server_error
 
-from . import elevation, selectors, services
+from . import catalog, elevation, selectors, services
 from .serializers import (
     RefugeMapResponseSerializer,
     RefugeMediaDeleteResponseSerializer,
@@ -60,6 +61,12 @@ def _with_urls(media):
         return []
     presign = r2_media_service.presigner()
     return [media_to_dict(item, presign) for item in media]
+
+
+def _is_whole_catalog(request, filters):
+    """Tots els refugis, o tots els que tenen altitud, en el JSON compacte que demana l'app."""
+    active = {name: value for name, value in filters.items() if value not in ('', [], None)}
+    return active in ({}, {'altitude_min': 0}) and request.accepted_media_type == 'application/json'
 
 
 ERR_MAP = 'Error de base de dades en obtenir el mapa de refugis'
@@ -138,8 +145,15 @@ class RefugeCollectionAPIView(APIView):
             return Response(RefugeMapResponseSerializer({'count': len(points), 'results': points}).data)
 
         authenticated, uid, admin = _viewer(request)
+        language = request_language(request)
+        from_memory = not admin and _is_whole_catalog(request, filters)
         try:
-            refuges = selectors.search_refuges(filters, request_language(request))
+            if from_memory:
+                refuges = catalog.public_refuges(language)
+                if filters.get('altitude_min') is not None:
+                    refuges = [refuge for refuge in refuges if refuge.altitude is not None]
+            else:
+                refuges = selectors.search_refuges(filters, language)
             covers = selectors.covers_by_refuge(filters, refuges, uid, admin) if authenticated else {}
             visitors = selectors.get_visitor_uids_by_refuge([row.pk_text for row in refuges]) if admin else {}
         except Exception as exc:
@@ -148,6 +162,9 @@ class RefugeCollectionAPIView(APIView):
             covers = {pk: [media] for pk, media in zip(covers, _with_urls(covers.values()))}
         except Exception as exc:
             return server_error(ERR_PRESIGN, exc, logger=logger)
+        if from_memory:
+            return vary_on_language(HttpResponse(catalog.render_list(refuges, covers if authenticated else None),
+                                                 content_type='application/json'))
         results = [row_to_dict(row, media=covers.get(row.pk_text, []) if authenticated else None,
                                visitors=visitors.get(UUID(row.pk_text), []) if admin else None)
                    for row in refuges]
